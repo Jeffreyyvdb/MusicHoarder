@@ -78,9 +78,6 @@ public sealed class TranscriptionAllowanceInsight(
             Requests: lastDay.Count);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadAsync(context, ct));
 

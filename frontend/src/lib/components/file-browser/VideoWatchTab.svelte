@@ -35,7 +35,7 @@
   import { tick, untrack } from 'svelte';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { glide } from '#lib/components/file-browser/now-playing/mode-motion.ts';
-  import { createVideoFollower } from '#lib/video-follow.ts';
+  import { createVideoFollower, createVideoRetry } from '#lib/video-follow.ts';
   import { modalContain } from '#lib/actions/modal-contain.ts';
   import { releaseMedia } from '#lib/actions/release-media.ts';
   import {
@@ -58,7 +58,6 @@
   import {
     canHideControls,
     dismissResumeChip,
-    isChromePinned,
     type ResumeDismissReason
   } from '#lib/video-player/chrome.ts';
   import { buildCaptionsVtt } from '#lib/video-player/captions-vtt.ts';
@@ -148,7 +147,11 @@
   let trackEl = $state<HTMLTrackElement | null>(null);
   let videoFailed = $state(false);
   let clipOver = $state(false);
-  let videoLoadRetries = 0; // non-reactive: only read inside the onerror handler
+  const videoRetry = createVideoRetry({
+    songId: () => songId,
+    reload: () => videoEl?.load(),
+    giveUp: () => (videoFailed = true)
+  });
 
   // The frame takes the clip's own shape, fitted into the stage less the caption: the biggest box
   // of that ratio that fits, never a cap in pixels, so a big screen gets a big picture. The ratio
@@ -176,24 +179,8 @@
     if (el.videoWidth > 0 && el.videoHeight > 0) ratio = el.videoWidth / el.videoHeight;
   }
 
-  // A dropped stream request (proxy blip, API restarting) used to write off the tab with "could
-  // not be played" — give the <video> a couple of reloads before giving up.
-  const VIDEO_LOAD_RETRY_DELAYS_MS = [1000, 3000];
-  function onVideoError() {
-    const attempt = videoLoadRetries;
-    if (attempt >= VIDEO_LOAD_RETRY_DELAYS_MS.length) {
-      videoFailed = true;
-      return;
-    }
-    videoLoadRetries = attempt + 1;
-    const id = songId;
-    setTimeout(() => {
-      if (songId === id) videoEl?.load();
-    }, VIDEO_LOAD_RETRY_DELAYS_MS[attempt]);
-  }
-
   async function retryVideo() {
-    videoLoadRetries = 0;
+    videoRetry.reset();
     videoFailed = false;
     await tick();
     videoEl?.load();
@@ -341,7 +328,7 @@
   $effect(() => {
     void songId;
     void generation;
-    videoLoadRetries = 0;
+    videoRetry.reset();
     videoFailed = false;
     clipOver = false;
     follower.reset();
@@ -425,14 +412,9 @@
     };
   });
 
-  $effect(() => () => {
-    if (idleTimer) clearTimeout(idleTimer);
-  });
-
   let barFocused = $state(false);
   let osdFocused = $state(false);
   let osdHovered = $state(false);
-  const chromePinned = $derived(isChromePinned({ barFocused, osdFocused, osdHovered }));
 
   function scheduleHide() {
     if (idleTimer) clearTimeout(idleTimer);
@@ -550,15 +532,6 @@
       untrack(() => {
         clearResumeChip('song-change');
       });
-    }
-  });
-
-  // Browsers do not fire focusout/pointerleave when an element unmounts, so reset chip flags
-  // whenever resumedAt clears.
-  $effect(() => {
-    if (resumedAt === null) {
-      osdFocused = false;
-      osdHovered = false;
     }
   });
 
@@ -1081,7 +1054,7 @@
     style:width={expanded ? undefined : `${fit.width}px`}
     style:height={expanded ? undefined : `${fit.height}px`}
     onpointerleave={(e) => {
-      if (e.pointerType === 'mouse' && scrub === null && !chromePinned) hideControls();
+      if (e.pointerType === 'mouse') hideControls();
     }}
     role={expanded ? 'dialog' : 'presentation'}
     aria-modal={expanded ? 'true' : undefined}
@@ -1099,7 +1072,7 @@
       onresize={readRatio}
       onloadstart={() => (buffering = true)}
       onloadeddata={() => {
-        videoLoadRetries = 0;
+        videoRetry.reset();
         buffering = false;
       }}
       onwaiting={() => (buffering = true)}
@@ -1109,7 +1082,7 @@
       oncanplay={() => (buffering = false)}
       onplay={onVideoPlay}
       onpause={onVideoPause}
-      onerror={onVideoError}
+      onerror={videoRetry.onError}
       use:releaseMedia
     >
       {#if generatedTrackUrl}

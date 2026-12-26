@@ -11,22 +11,20 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { countEnabledProviders } from '#lib/components/settings/provider-order.ts';
-  import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
+  import { copyTextAnnounced } from '#lib/components/settings/copy-text.ts';
   import {
     resolveSettingsView,
     sectionHref,
     visibleSections,
     type SectionId
   } from '#lib/components/settings/sections.ts';
-  import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
+  import { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
-  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-  import { toast } from 'svelte-sonner';
   import {
     ArrowDownToLine,
     Check,
@@ -45,7 +43,7 @@
     Users
   } from '@lucide/svelte';
 
-  const settingsState = createSettingsState();
+  const settingsState = new SettingsState();
 
   // ── sections ─────────────────────────────────────────────────────────────────
   // Which section shows is a pure function of the URL (sections.ts): on a phone a section is a
@@ -201,11 +199,6 @@
     leaveDialogOpen = true;
   });
 
-  function cancelLeave() {
-    leaveDialogOpen = false;
-    pendingLeaveHref = null;
-  }
-
   function confirmLeave() {
     const target = pendingLeaveHref;
     leaveDialogOpen = false;
@@ -234,19 +227,8 @@
   let updateCmdCopied = $state(false);
 
   async function copyUpdateCommand() {
-    if (!(await copyText(UPDATE_CMD))) {
-      toast.error(COPY_FAILED_MESSAGE);
-      liveAnnouncer.announce(COPY_FAILED_MESSAGE, {
-        politeness: 'assertive',
-        channel: 'settings-copy'
-      });
-      return;
-    }
+    if (!(await copyTextAnnounced(UPDATE_CMD, 'Update command copied.', 'settings-copy'))) return;
     updateCmdCopied = true;
-    liveAnnouncer.announce('Update command copied.', {
-      politeness: 'polite',
-      channel: 'settings-copy'
-    });
     setTimeout(() => (updateCmdCopied = false), 2000);
   }
 
@@ -487,7 +469,6 @@
         <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
           <LazyOverlay
             active={providersActive}
-            keepMounted={true}
             load={() => import('#lib/components/settings/ProvidersSection.svelte')}
             fallback={loadingSection}
             error={panelLoadError}
@@ -513,7 +494,6 @@
         <div class="flex w-full max-w-2xl flex-col gap-8 pt-2 pb-8 md:px-7 md:pt-6">
           <LazyOverlay
             active={section === 'instance'}
-            keepMounted={true}
             load={() => import('#lib/components/settings/InstanceSettingsCard.svelte')}
             fallback={loadingSection}
             error={panelLoadError}
@@ -548,7 +528,6 @@
           {:else if section === 'account'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/AccountSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -563,7 +542,6 @@
           {:else if section === 'playback'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/PlaybackSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -575,7 +553,6 @@
           {:else if section === 'preferences'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/PreferencesSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -587,7 +564,6 @@
           {:else if section === 'downloads'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/DownloadsSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -599,7 +575,6 @@
           {:else if section === 'sources'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/SourcesSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -611,7 +586,6 @@
           {:else if section === 'output'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/OutputSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -623,7 +597,6 @@
           {:else if section === 'people'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/PeopleCard.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -637,7 +610,6 @@
           {:else if section === 'whats-new'}
             <LazyOverlay
               active={true}
-              keepMounted={false}
               load={() => import('#lib/components/settings/WhatsNewSection.svelte')}
               fallback={loadingSection}
               error={panelLoadError}
@@ -671,7 +643,7 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel onclick={cancelLeave}>Keep editing</AlertDialog.Cancel>
+      <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
       <AlertDialog.Action variant="destructive" onclick={confirmLeave}>
         Discard changes
       </AlertDialog.Action>

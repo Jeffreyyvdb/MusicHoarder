@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
   import { untrack } from 'svelte';
@@ -8,7 +9,6 @@
     ArrowDownToLine,
     ArrowUpDown,
     Check,
-    CheckSquare,
     ExternalLink,
     FileSpreadsheet,
     FileText,
@@ -354,9 +354,6 @@
   }
 
   // ── playback ────────────────────────────────────────────────────────────────
-  function fallbackArtist(s: ApiSong): string {
-    return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
-  }
   // Each playlist remembers its own Shuffle, off until turned on.
   const shuffleScope = $derived(shuffleScopes.playlist(id));
   /**
@@ -366,7 +363,7 @@
   function playQueue(list: ApiSong[], from = 0, shuffle?: boolean) {
     if (!playlist) return;
     void playerStore.startQueue(
-      list.map((s) => toPlayerSong(s, fallbackArtist(s))),
+      list.map((s) => toPlayerSong(s, artistOf(s))),
       from,
       { shuffle, source: { label: playlist.name, href: `/playlists/${id}`, shuffleScope } }
     );
@@ -418,15 +415,6 @@
     const synced = isSynced(playlist);
     return selection.selectedSongs.filter((song) => !synced || added.has(song.id));
   });
-
-  function toggleSelectionMode() {
-    if (selection.active) {
-      bulkBar?.handoffOnDismiss();
-      selection.clear();
-    } else {
-      selection.enterMode();
-    }
-  }
 
   async function commitRemoveSongs(playlistId: number, targets: readonly ApiSong[]) {
     const pendingTargets = targets.filter((s) => pendingRemoval.has(removalKey(playlistId, s.id)));
@@ -799,7 +787,7 @@
         </span>
       {/if}
       <TrackRowCover
-        artist={fallbackArtist(song)}
+        artist={artistOf(song)}
         title={song.album ?? titleOf(song)}
         coverUrl={rowCoverUrlForSong(song)}
         fallbackUrl={rowCoverFallbackForSong(song)}
@@ -898,27 +886,7 @@
     >
       {#snippet actions()}
         {#if displayedSongs.length > 0}
-          {#if compact}
-            <Button
-              variant={selection.active ? 'secondary' : 'ghost'}
-              size="sm"
-              onclick={toggleSelectionMode}
-              class="h-9 rounded-full px-3 text-xs font-medium"
-            >
-              {selection.active ? 'Done' : 'Select'}
-            </Button>
-          {:else}
-            <Button
-              variant={selection.active ? 'secondary' : 'ghost'}
-              size="icon"
-              aria-pressed={selection.active}
-              aria-label="Select tracks"
-              title="Select tracks"
-              onclick={toggleSelectionMode}
-            >
-              <CheckSquare />
-            </Button>
-          {/if}
+          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
         {/if}
         {#if smartPlaylist}
           <Button

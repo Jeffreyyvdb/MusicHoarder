@@ -14,18 +14,17 @@
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
+  import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
   import {
     createScrubPreviewState,
     dismissScrubPreview as dismissScrubPreviewState,
-    resetScrubPreview,
     scrubPreviewDrag,
     scrubPreviewEnterOverlay,
     scrubPreviewEnterRegion,
     scrubPreviewHover,
     scrubPreviewLeaveOverlay,
-    scrubPreviewLeaveRegion,
     type ScrubPosition,
     type ScrubPreviewState
   } from '#lib/video-player/chrome.ts';
@@ -96,7 +95,7 @@
       ) {
         return;
       }
-      applyScrubPreview(resetScrubPreview());
+      applyScrubPreview(createScrubPreviewState());
     });
   }
 
@@ -111,7 +110,7 @@
   function handleScrub(at: ScrubPosition | null, dragging = false) {
     if (at === null) {
       scrubDragging = false;
-      applyScrubPreview(resetScrubPreview());
+      applyScrubPreview(createScrubPreviewState());
       return;
     }
     scrubDragging = dragging;
@@ -171,7 +170,7 @@
       }}
       onpointerleave={(e) => {
         if (e.pointerType === 'mouse' && !scrubDragging && e.buttons === 0) {
-          applyScrubPreview(scrubPreviewLeaveRegion());
+          applyScrubPreview(createScrubPreviewState());
         }
       }}
       onpointerup={() => {
@@ -206,8 +205,9 @@
         </div>
       {/if}
       <Scrubber
+        {player}
+        glass={glassSeek}
         isActive={isCurrent}
-        {playback}
         {fallbackDuration}
         onscrub={handleScrub}
         onScrubLeave={() => {}}

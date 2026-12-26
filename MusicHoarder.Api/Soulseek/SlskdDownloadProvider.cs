@@ -4,7 +4,6 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
-using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Soulseek;
 
@@ -29,13 +28,9 @@ namespace MusicHoarder.Api.Soulseek;
 public class SlskdDownloadProvider(
     SlskdFileFetcher fetcher,
     IOptionsMonitor<SlskdOptions> options,
-    ILogger<SlskdDownloadProvider> logger,
-    IProviderRegistry? providerRegistry = null) : IDownloadProvider, IUpgradeProvider
+    ILogger<SlskdDownloadProvider> logger) : IDownloadProvider, IUpgradeProvider
 {
     public string Name => "slskd";
-
-    private bool HasRuntimeConnection(SlskdOptions opts) =>
-        providerRegistry is not null ? opts.HasConnection : opts.IsConfigured;
 
     public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct) =>
         SearchAndFetchAsync(req, floor: null, ct);
@@ -44,7 +39,7 @@ public class SlskdDownloadProvider(
 
     /// <summary>Soulseek can beat any target when configured — peers may hold a higher-tier or
     /// higher-bitrate copy; the actual "is it better" filtering happens per-candidate below.</summary>
-    public bool CanUpgrade(UpgradeFloor floor) => HasRuntimeConnection(options.CurrentValue);
+    public bool CanUpgrade(UpgradeFloor floor) => options.CurrentValue.HasConnection;
 
     public Task<DownloadResult> DownloadBetterAsync(
         DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
@@ -54,7 +49,7 @@ public class SlskdDownloadProvider(
         DownloadRequest req, UpgradeFloor? floor, CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (!HasRuntimeConnection(opts))
+        if (!opts.HasConnection)
             return DownloadResult.Missing("slskd not configured");
 
         try
@@ -103,18 +98,10 @@ public class SlskdDownloadProvider(
                         lastError = rejection;
                         continue;
                     }
-                    if (floor is not null)
-                    {
-                        logger.LogInformation("slskd upgrade candidate for '{Artist} - {Title}' from {Username} ({Size} bytes)",
-                            LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
-                            LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
-                    }
-                    else
-                    {
-                        logger.LogInformation("slskd downloaded '{Artist} - {Title}' from {Username} ({Size} bytes)",
-                            LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
-                            LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
-                    }
+                    logger.LogInformation("slskd {Action} '{Artist} - {Title}' from {Username} ({Size} bytes)",
+                        floor is null ? "downloaded" : "upgrade candidate for",
+                        LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
+                        LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
                     return outcome;
                 }
                 lastError = outcome.Error;
@@ -130,16 +117,9 @@ public class SlskdDownloadProvider(
         }
         catch (Exception ex) when (ex is not ExplicitCheckUnavailableException)
         {
-            if (floor is not null)
-            {
-                logger.LogWarning(ex, "slskd upgrade search failed for '{Artist} - {Title}'",
-                    LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
-            }
-            else
-            {
-                logger.LogWarning(ex, "slskd download failed for '{Artist} - {Title}'",
-                    LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
-            }
+            logger.LogWarning(ex, "slskd {Action} failed for '{Artist} - {Title}'",
+                floor is null ? "download" : "upgrade search",
+                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             return ex is HttpRequestException
                 ? DownloadResult.ProviderUnavailable(ex.Message)
                 : DownloadResult.Failed(ex.Message);

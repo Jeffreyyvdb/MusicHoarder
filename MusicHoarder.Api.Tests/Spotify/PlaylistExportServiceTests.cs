@@ -26,9 +26,9 @@ public class PlaylistExportServiceTests
         await using var db = NewContext();
 
         // Two built library tracks (matched by Spotify id) + one matched-but-not-built song.
-        SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "2020 - Album", "01 - First.flac"));
-        SeedBuilt(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "2021 - Album", "02 - Second.flac"));
-        SeedUnbuilt(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third");
+        SeedSong(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "2020 - Album", "01 - First.flac"));
+        SeedSong(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "2021 - Album", "02 - Second.flac"));
+        SeedSong(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third", dest: null);
         Subscribe(db, ExportedPlaylistKind.LikedSongs, null, "Liked Songs");
         await db.SaveChangesAsync();
 
@@ -108,7 +108,7 @@ public class PlaylistExportServiceTests
         // direct lookup still finds it: that is not proof it is gone, so it keeps syncing.
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
+        SeedSong(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
         await db.SaveChangesAsync();
 
@@ -171,7 +171,7 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
+        SeedSong(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
         // Subscriptions export Liked Songs first, then playlists by name: "Broken" before "Works".
         Subscribe(db, ExportedPlaylistKind.Playlist, "broken", "Broken");
         Subscribe(db, ExportedPlaylistKind.Playlist, "works", "Works");
@@ -201,8 +201,8 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
-        SeedBuilt(db, 2, "sp:b", "B", "Bbb", Path.Combine(temp.Root, "B", "Album", "01 - Bbb.flac"));
+        SeedSong(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
+        SeedSong(db, 2, "sp:b", "B", "Bbb", Path.Combine(temp.Root, "B", "Album", "01 - Bbb.flac"));
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
         await db.SaveChangesAsync();
 
@@ -242,7 +242,7 @@ public class PlaylistExportServiceTests
         var nonOwner = new CurrentUser(new Guid("11111111-1111-1111-1111-111111111111"), "other@test.local", UserRole.Admin, "Other");
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(nonOwner));
 
-        SeedBuilt(db, 1, "sp:x", "DaBaby", "POP DAT THANG", Path.Combine(temp.Root, "DaBaby", "Album", "01 - POP DAT THANG.flac"));
+        SeedSong(db, 1, "sp:x", "DaBaby", "POP DAT THANG", Path.Combine(temp.Root, "DaBaby", "Album", "01 - POP DAT THANG.flac"));
         Subscribe(db, ExportedPlaylistKind.LikedSongs, null, "Liked Songs");
         await db.SaveChangesAsync();
 
@@ -263,7 +263,7 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+        SeedSong(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         await db.SaveChangesAsync();
 
         // Liked Songs available on Spotify, but the owner hasn't subscribed → opt-in means no export.
@@ -282,7 +282,7 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+        SeedSong(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         await db.SaveChangesAsync();
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { Track("sp:1", "Artist A", "First") });
@@ -301,7 +301,7 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+        SeedSong(db, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
         Subscribe(db, ExportedPlaylistKind.LikedSongs, null, "Liked Songs");
         await db.SaveChangesAsync();
 
@@ -334,7 +334,7 @@ public class PlaylistExportServiceTests
 
         await using (var seedDb = scopeFactory.CreateDb())
         {
-            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            SeedSong(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
             Subscribe(seedDb, ExportedPlaylistKind.Playlist, "pl1", "Spotify Mix");
             var localPlaylist = new Playlist
             {
@@ -398,8 +398,8 @@ public class PlaylistExportServiceTests
 
         await using (var seedDb = scopeFactory.CreateDb())
         {
-            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
-            SeedBuilt(seedDb, 2, "sp:2", "Artist B", "Second", Path.Combine(temp.Root, "Artist B", "Album", "02 - Second.flac"));
+            SeedSong(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            SeedSong(seedDb, 2, "sp:2", "Artist B", "Second", Path.Combine(temp.Root, "Artist B", "Album", "02 - Second.flac"));
             Subscribe(seedDb, ExportedPlaylistKind.Playlist, "sp123456", "Chill");
             var localPlaylist = new Playlist
             {
@@ -471,7 +471,7 @@ public class PlaylistExportServiceTests
         int subId;
         await using (var seedDb = scopeFactory.CreateDb())
         {
-            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            SeedSong(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
             var row = new ExportedPlaylist
             {
                 OwnerUserId = WellKnownUsers.OwnerId,
@@ -529,7 +529,7 @@ public class PlaylistExportServiceTests
 
         await using (var seedDb = scopeFactory.CreateDb())
         {
-            SeedBuilt(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
+            SeedSong(seedDb, 1, "sp:1", "Artist A", "First", Path.Combine(temp.Root, "Artist A", "Album", "01 - First.flac"));
             Subscribe(seedDb, ExportedPlaylistKind.Playlist, "pl1", "My Mix");
             Subscribe(seedDb, ExportedPlaylistKind.Playlist, "pl2", "Unlisted Mix");
             await seedDb.SaveChangesAsync();
@@ -612,9 +612,9 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
-        SeedBuilt(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "Second.flac"));
-        SeedBuilt(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third", dest: Path.Combine(temp.Root, "Artist C", "Third.flac"));
+        SeedSong(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
+        SeedSong(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "Second.flac"));
+        SeedSong(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third", dest: Path.Combine(temp.Root, "Artist C", "Third.flac"));
 
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl:1", "Mix One");
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl:2", "Mix Two");
@@ -683,7 +683,7 @@ public class PlaylistExportServiceTests
     {
         using var temp = new TempDir();
         await using var db = NewContext();
-        SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
+        SeedSong(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
 
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl:empty", "Empty Mix");
         Subscribe(db, ExportedPlaylistKind.Playlist, "pl:gone", "Deleted Mix");
@@ -741,7 +741,8 @@ public class PlaylistExportServiceTests
     private static SpotifyTrackItem Track(string id, string artist, string title) =>
         new(id, title, artist, "Album", null, 200_000, DateTime.UtcNow);
 
-    private static void SeedBuilt(MusicHoarderDbContext db, int id, string spotifyId, string artist, string title, string dest)
+    /// <summary>A library song: built when it has a <paramref name="dest"/>, otherwise still waiting for its build.</summary>
+    private static void SeedSong(MusicHoarderDbContext db, int id, string spotifyId, string artist, string title, string? dest)
     {
         db.Songs.Add(new SongMetadata
         {
@@ -757,29 +758,8 @@ public class PlaylistExportServiceTests
             Artist = artist,
             Title = title,
             DurationSeconds = 200,
-            LibraryBuildStatus = LibraryBuildStatus.Done,
+            LibraryBuildStatus = dest is null ? LibraryBuildStatus.Pending : LibraryBuildStatus.Done,
             DestinationPath = dest,
-        });
-    }
-
-    private static void SeedUnbuilt(MusicHoarderDbContext db, int id, string spotifyId, string artist, string title)
-    {
-        db.Songs.Add(new SongMetadata
-        {
-            Id = id,
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourcePath = $"/src/{id}.flac",
-            FileSizeBytes = 1000 + id,
-            FileName = $"{id}.flac",
-            Extension = ".flac",
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            SpotifyId = spotifyId,
-            Artist = artist,
-            Title = title,
-            DurationSeconds = 200,
-            LibraryBuildStatus = LibraryBuildStatus.Pending,
-            DestinationPath = null,
         });
     }
 

@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { untrack, type Snippet } from 'svelte';
   import { ArrowDown, ArrowUp, Check, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
-  import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -122,16 +122,6 @@
     const queue = list.map((s) => toPlayerSong(s, artistOf(s)));
     const index = list.findIndex((s) => s.id === target.id);
     void playerStore.playSong(playerSong, queue, index, playbackSource);
-  }
-
-  async function toggleLike(song: ApiSong) {
-    try {
-      await songsStore.toggleLike(song.id);
-    } catch (err) {
-      toast.error('Could not update favourites', {
-        description: err instanceof Error ? err.message : undefined
-      });
-    }
   }
 
   // One menu per rendered row; the row's touch-and-hold and right-click open it at the finger or
@@ -692,7 +682,7 @@
               <FavouriteButton
                 liked={isLiked}
                 size="icon-sm"
-                onclick={() => void toggleLike(song)}
+                onclick={() => void toggleLikeWithToast(song.id)}
                 class={cn(
                   'focus-visible:ring-ring relative z-10 grid h-7 place-items-center rounded transition-[color,opacity,transform] duration-150 ease-out hover:bg-transparent focus-visible:ring-2 focus-visible:outline-hidden active:scale-90',
                   // The column is only 28px wide and the icon 14px; on touch (an iPad) grow the hit

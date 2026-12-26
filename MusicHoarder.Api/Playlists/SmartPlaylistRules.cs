@@ -306,21 +306,8 @@ public static class SmartPlaylistValidator
 
     private static (SmartRuleNode?, string?) ValidateNumericValue(string field, string op, JsonElement rawValue)
     {
-        int number;
-        if (rawValue.ValueKind == JsonValueKind.Number)
-        {
-            if (!rawValue.TryGetInt32(out number))
-                return (null, $"Field '{field}' requires a whole number.");
-        }
-        else if (rawValue.ValueKind == JsonValueKind.String)
-        {
-            if (!int.TryParse(rawValue.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
-                return (null, $"Field '{field}' requires a whole number.");
-        }
-        else
-        {
+        if (!TryReadInt(rawValue, out var number))
             return (null, $"Field '{field}' requires a whole number.");
-        }
 
         if (number < 0)
             return (null, $"Field '{field}' cannot be negative.");
@@ -329,25 +316,22 @@ public static class SmartPlaylistValidator
         return (new SmartRuleNode(Type: "condition", Field: field, Operator: op, Value: normalized), null);
     }
 
+    /// <summary>Reads a whole number given as a JSON number or as text.</summary>
+    private static bool TryReadInt(JsonElement value, out int number)
+    {
+        if (value.ValueKind == JsonValueKind.Number)
+            return value.TryGetInt32(out number);
+        number = 0;
+        return value.ValueKind == JsonValueKind.String
+            && int.TryParse(value.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
+    }
+
     private static (SmartRuleNode?, string?) ValidateDateValue(string field, string op, JsonElement rawValue)
     {
         if (op is "inLastDays" or "notInLastDays")
         {
-            int days;
-            if (rawValue.ValueKind == JsonValueKind.Number)
-            {
-                if (!rawValue.TryGetInt32(out days))
-                    return (null, $"Operator '{op}' requires a whole number of days.");
-            }
-            else if (rawValue.ValueKind == JsonValueKind.String)
-            {
-                if (!int.TryParse(rawValue.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out days))
-                    return (null, $"Operator '{op}' requires a whole number of days.");
-            }
-            else
-            {
+            if (!TryReadInt(rawValue, out var days))
                 return (null, $"Operator '{op}' requires a whole number of days.");
-            }
 
             if (days < 1 || days > SmartPlaylistLimits.MaxRelativeDays)
                 return (null, $"Days for '{op}' must be between 1 and {SmartPlaylistLimits.MaxRelativeDays}.");

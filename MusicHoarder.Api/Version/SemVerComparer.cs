@@ -18,9 +18,6 @@ public static class SemVerComparer
         if (string.IsNullOrWhiteSpace(latest)) return false;
         if (string.IsNullOrWhiteSpace(current)) return false;
 
-        // "dev" (the assembly-version fallback for local builds) is never behind a release.
-        if (string.Equals(current.Trim(), "dev", StringComparison.OrdinalIgnoreCase)) return false;
-
         var currentVersion = Parse(current);
         var latestVersion = Parse(latest);
         if (currentVersion is null || latestVersion is null) return false;

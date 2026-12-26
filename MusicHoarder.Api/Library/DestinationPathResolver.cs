@@ -19,26 +19,19 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     public string ResolvePath(SongMetadata song) => ResolvePath(song, null);
 
-    public string ResolveDirectory(SongMetadata song)
-    {
-        var topFolder = IsVariousArtists(song.IsCompilation, song.AlbumArtist)
-            ? NormalizeSegment(_compilationFolder, "Various Artists")
-            : ResolveAlbumArtistSegment(song.AlbumArtist, song.Artist);
-
-        if (song.IsUnreleased)
-            return Path.Combine(_destinationRoot, topFolder, "Unreleased");
-
-        var album = NormalizeSegment(song.Album, "Unknown Album");
-        var albumFolder = song.Year is > 0 ? $"{song.Year.Value} - {album}" : album;
-        return Path.Combine(_destinationRoot, topFolder, albumFolder);
-    }
+    public string ResolveDirectory(SongMetadata song) => ResolveDirectory(song, null);
 
     /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity)
     {
         var title = NormalizeSegment(song.Title, TitleFallback(song));
-        var extension = NormalizeExtension(song.Extension);
+        var trackPrefix = song.IsUnreleased ? "" : BuildTrackPrefix(song);
+        return Path.Combine(
+            ResolveDirectory(song, albumIdentity), $"{trackPrefix}{title}{NormalizeExtension(song.Extension)}");
+    }
 
+    private string ResolveDirectory(SongMetadata song, AlbumIdentity? albumIdentity)
+    {
         // Album-identity fields come from the elected identity when present, else the song itself.
         var isCompilation = albumIdentity?.IsCompilation ?? song.IsCompilation;
         var albumArtist = albumIdentity is not null ? albumIdentity.AlbumArtist : song.AlbumArtist;
@@ -50,22 +43,10 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
             : ResolveAlbumArtistSegment(albumArtist, song.Artist);
 
         if (song.IsUnreleased)
-        {
-            return Path.Combine(
-                _destinationRoot,
-                topFolder,
-                "Unreleased",
-                $"{title}{extension}");
-        }
+            return Path.Combine(_destinationRoot, topFolder, "Unreleased");
 
         var album = NormalizeSegment(albumTitle, "Unknown Album");
-        var albumFolder = year is > 0
-            ? $"{year.Value} - {album}"
-            : album;
-
-        var fileName = $"{BuildTrackPrefix(song)}{title}{extension}";
-
-        return Path.Combine(_destinationRoot, topFolder, albumFolder, fileName);
+        return Path.Combine(_destinationRoot, topFolder, year is > 0 ? $"{year.Value} - {album}" : album);
     }
 
     /// <summary>

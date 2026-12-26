@@ -1,4 +1,4 @@
-using System.Threading.RateLimiting;
+using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.Notifications;
 
@@ -12,20 +12,10 @@ public sealed class PushTestLimiter : IDisposable
 {
     public const int PermitsPerMinute = 3;
 
-    private readonly PartitionedRateLimiter<Guid> _limiter = PartitionedRateLimiter.Create<Guid, Guid>(userId =>
-        RateLimitPartition.GetFixedWindowLimiter(userId, _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = PermitsPerMinute,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0,
-            AutoReplenishment = true,
-        }));
+    private readonly PerMinuteLimiter<Guid> _limiter = new(PermitsPerMinute);
 
     public bool TryAcquire(Guid userId)
-    {
-        using var lease = _limiter.AttemptAcquire(userId, 1);
-        return lease.IsAcquired;
-    }
+        => _limiter.TryAcquire(userId);
 
     public void Dispose() => _limiter.Dispose();
 }

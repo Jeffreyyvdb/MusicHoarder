@@ -284,50 +284,11 @@ public static class PlaylistsEndpoints
             return NotFound(id);
 
         var (playlistName, songIds, songsById) = loaded.Value;
-        var entries = new List<ZipTrackEntry>(songIds.Count);
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var position = 0;
-
-        foreach (var songId in songIds)
-        {
-            if (!songsById.TryGetValue(songId, out var song))
-                continue;
-
-            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
-            if (filePath is null)
-                continue;
-
-            var fileInfo = new FileInfo(filePath);
-            if (!fileInfo.Exists)
-                continue;
-
-            position++;
-            var ext = Path.GetExtension(filePath);
-            if (string.IsNullOrWhiteSpace(ext))
-                ext = song.Extension;
-
-            var entryName = DownloadFilename.UniqueZipEntryName(
-                position,
-                trackNumber: null,
-                song.Artist ?? song.AlbumArtist,
-                song.Title,
-                song.FileName,
-                ext,
-                includeArtist: true,
-                usedNames);
-
-            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
-        }
-
-        if (entries.Count == 0)
-            return Results.NotFound(new { message = "No downloadable audio files found for this playlist." });
-
-        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
-        if (limitError is not null)
-            return limitError;
-
-        var archiveName = DownloadFilename.ForPlaylistExport(playlistName, ".zip");
-        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+        return ZipArchiveStreamResult.ForSongs(
+            DownloadFilename.ForPlaylistExport(playlistName, ".zip"),
+            songIds.Where(songsById.ContainsKey).Select(id => songsById[id]).Select(s => new ZipSong(
+                s.DestinationPath, s.SourcePath, s.FileName, s.Extension, s.Title, s.Artist ?? s.AlbumArtist, TrackNumber: null)),
+            includeArtist: true, "playlist", options.Value, zipGate);
     }
 
     internal static async Task<IResult> ExportPlaylistFile(
@@ -1171,16 +1132,7 @@ public static class PlaylistsEndpoints
                 : Results.NotFound(new { message = "That song is not on this playlist." });
         }
 
-        foreach (var entry in entries)
-            playlist.Entries.Remove(entry);
-        if (itemIds.Count > 0)
-            db.WishlistSourceTracks.RemoveRange(await db.WishlistSourceTracks
-                .Where(t => t.WishlistSourceId == source!.Id && itemIds.Contains(t.WishlistItemId))
-                .ToListAsync(ct));
-        playlist.UpdatedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-        if (IsLibraryOwner(currentUser, ownerLookup))
-            exportQueue.Request();
+        await RemoveTracksAsync(db, playlist, entries, source, itemIds, currentUser, ownerLookup, exportQueue, ct);
 
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
@@ -1266,24 +1218,35 @@ public static class PlaylistsEndpoints
         var skipped = requestedSet.Count - removed;
 
         if (entriesToRemove.Count > 0 || itemIdsToRemove.Count > 0)
-        {
-            foreach (var entry in entriesToRemove)
-                playlist.Entries.Remove(entry);
-            if (itemIdsToRemove.Count > 0)
-            {
-                var sourceTracks = await db.WishlistSourceTracks
-                    .Where(t => t.WishlistSourceId == source!.Id && itemIdsToRemove.Contains(t.WishlistItemId))
-                    .ToListAsync(ct);
-                db.WishlistSourceTracks.RemoveRange(sourceTracks);
-            }
-            playlist.UpdatedAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct);
-            if (IsLibraryOwner(currentUser, ownerLookup))
-                exportQueue.Request();
-        }
+            await RemoveTracksAsync(
+                db, playlist, entriesToRemove, source, itemIdsToRemove, currentUser, ownerLookup, exportQueue, ct);
 
         var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
         return Results.Ok(new PlaylistRemoveSongsResult(removed, skipped, dto));
+    }
+
+    /// <summary>Drops the playlist's own entries and the imported source's tracks, then saves.</summary>
+    private static async Task RemoveTracksAsync(
+        MusicHoarderDbContext db,
+        Playlist playlist,
+        IReadOnlyList<PlaylistEntry> entries,
+        WishlistSource? source,
+        IReadOnlyCollection<int> wishlistItemIds,
+        ICurrentUserAccessor currentUser,
+        IOwnerLookupService ownerLookup,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        foreach (var entry in entries)
+            playlist.Entries.Remove(entry);
+        if (wishlistItemIds.Count > 0)
+            db.WishlistSourceTracks.RemoveRange(await db.WishlistSourceTracks
+                .Where(t => t.WishlistSourceId == source!.Id && wishlistItemIds.Contains(t.WishlistItemId))
+                .ToListAsync(ct));
+        playlist.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        if (IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
     }
 
     internal static async Task<IResult> ReorderSongs(

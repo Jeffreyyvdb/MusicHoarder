@@ -72,24 +72,7 @@ internal static class SpotifyCatalogJson
     }
 
     /// <summary>The first string id among a <c>type=album</c> search body's hits.</summary>
-    internal static string? ParseFirstAlbumId(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("albums", out var albums) &&
-                albums.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in items.EnumerateArray())
-                {
-                    if (item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
-                        return id.GetString();
-                }
-            }
-        }
-        catch (JsonException) { /* fall through */ }
-        return null;
-    }
+    internal static string? ParseFirstAlbumId(string json) => ParseFirstId(json, "albums");
 
     /// <summary>A <c>type=album</c> search body's hits, each with its first named artist.</summary>
     internal static IReadOnlyList<SpotifyAlbumCandidate> ParseAlbumCandidates(string json)
@@ -107,7 +90,7 @@ internal static class SpotifyCatalogJson
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 if (!item.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { } albumIdValue)
                     continue;
-                var name = item.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+                var name = item.StringOrNull("name");
                 string? artistName = null;
                 if (item.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
                 {
@@ -154,7 +137,7 @@ internal static class SpotifyCatalogJson
             foreach (var item in items.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                var artistName = item.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+                var artistName = item.StringOrNull("name");
                 // Spotify orders images largest-first: the first url is the full-size portrait, and
                 // the smallest one that still clears a 2× grid tile is the one tiles download.
                 string? large = null;
@@ -190,13 +173,15 @@ internal static class SpotifyCatalogJson
     }
 
     /// <summary>The first string id among a <c>type=track</c> search body's hits (the ISRC lookup).</summary>
-    internal static string? ParseFirstTrackId(string json)
+    internal static string? ParseFirstTrackId(string json) => ParseFirstId(json, "tracks");
+
+    private static string? ParseFirstId(string json, string section)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("tracks", out var tracks) &&
-                tracks.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            if (doc.RootElement.TryGetProperty(section, out var hits) &&
+                hits.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in items.EnumerateArray())
                 {
@@ -218,16 +203,14 @@ internal static class SpotifyCatalogJson
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
 
-            var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : null;
+            var id = root.StringOrNull("id");
             if (string.IsNullOrEmpty(id)) return null;
 
-            var name = root.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String ? nEl.GetString() : null;
-            var releaseDateStr = root.TryGetProperty("release_date", out var rdEl) && rdEl.ValueKind == JsonValueKind.String
-                ? rdEl.GetString() : null;
+            var name = root.StringOrNull("name");
+            var releaseDateStr = root.StringOrNull("release_date");
             int? year = ReleaseDateParser.ParseYear(releaseDateStr);
 
-            var label = root.TryGetProperty("label", out var lblEl) && lblEl.ValueKind == JsonValueKind.String
-                ? lblEl.GetString() : null;
+            var label = root.StringOrNull("label");
 
             string? upc = null;
             if (root.TryGetProperty("external_ids", out var extIds) && extIds.ValueKind == JsonValueKind.Object &&
@@ -241,8 +224,8 @@ internal static class SpotifyCatalogJson
                 foreach (var c in copyrightsEl.EnumerateArray())
                 {
                     if (c.ValueKind != JsonValueKind.Object) continue;
-                    var type = c.TryGetProperty("type", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() : null;
-                    var text = c.TryGetProperty("text", out var txtEl) && txtEl.ValueKind == JsonValueKind.String ? txtEl.GetString() : null;
+                    var type = c.StringOrNull("type");
+                    var text = c.StringOrNull("text");
                     if (string.IsNullOrWhiteSpace(text)) continue;
                     // Prefer the © (type "C") line; remember any line as a fallback if no © is present.
                     if (string.Equals(type, "C", StringComparison.OrdinalIgnoreCase)) { copyright = text; break; }
@@ -270,9 +253,9 @@ internal static class SpotifyCatalogJson
                     if (t.ValueKind != JsonValueKind.Object) continue;
                     var disc = t.TryGetProperty("disc_number", out var dn) && dn.ValueKind == JsonValueKind.Number ? dn.GetInt32() : 1;
                     var num = t.TryGetProperty("track_number", out var tn) && tn.ValueKind == JsonValueKind.Number ? tn.GetInt32() : 0;
-                    var tName = t.TryGetProperty("name", out var nm) && nm.ValueKind == JsonValueKind.String ? nm.GetString() : null;
+                    var tName = t.StringOrNull("name");
                     var dur = t.TryGetProperty("duration_ms", out var dms) && dms.ValueKind == JsonValueKind.Number ? dms.GetInt32() : 0;
-                    var tId = t.TryGetProperty("id", out var ti) && ti.ValueKind == JsonValueKind.String ? ti.GetString() : null;
+                    var tId = t.StringOrNull("id");
                     tracks.Add(new SpotifyAlbumTrackItem(disc, num, tName, dur, tId));
                 }
             }
@@ -296,15 +279,11 @@ internal static class SpotifyCatalogJson
         if (track.ValueKind != JsonValueKind.Object)
             return null;
 
-        var id = track.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String
-            ? idProp.GetString() ?? ""
-            : "";
+        var id = track.StringOrNull("id") ?? "";
         if (string.IsNullOrEmpty(id))
             return null;
 
-        var name = track.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
-            ? nameProp.GetString() ?? ""
-            : "";
+        var name = track.StringOrNull("name") ?? "";
 
         var durationMs = track.TryGetProperty("duration_ms", out var dur) ? dur.GetInt32() : 0;
 
@@ -333,20 +312,16 @@ internal static class SpotifyCatalogJson
         string? albumArtUrl = null;
         if (track.TryGetProperty("album", out var album) && album.ValueKind == JsonValueKind.Object)
         {
-            if (album.TryGetProperty("name", out var alName) && alName.ValueKind == JsonValueKind.String)
-                albumName = alName.GetString() ?? "";
+            albumName = album.StringOrNull("name") ?? "";
 
-            if (album.TryGetProperty("release_date", out var rd) && rd.ValueKind == JsonValueKind.String)
-                releaseYear = ReleaseDateParser.ParseYear(rd.GetString());
+            releaseYear = ReleaseDateParser.ParseYear(album.StringOrNull("release_date"));
 
-            if (album.TryGetProperty("album_type", out var at) && at.ValueKind == JsonValueKind.String)
-                albumType = at.GetString()?.ToLowerInvariant();
+            albumType = album.StringOrNull("album_type")?.ToLowerInvariant();
 
             if (album.TryGetProperty("total_tracks", out var tt) && tt.ValueKind == JsonValueKind.Number)
                 totalTracks = tt.GetInt32();
 
-            if (album.TryGetProperty("id", out var aid) && aid.ValueKind == JsonValueKind.String)
-                albumId = aid.GetString();
+            albumId = album.StringOrNull("id");
 
             // First image is the largest (640px). Used by the single-track URL-import preview.
             if (album.TryGetProperty("images", out var imgs) && imgs.ValueKind == JsonValueKind.Array)

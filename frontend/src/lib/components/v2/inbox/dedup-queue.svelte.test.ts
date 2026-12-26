@@ -78,7 +78,7 @@ describe('DedupQueueController', () => {
       expect(oncount).toHaveBeenLastCalledWith(null);
       expect(oncount).not.toHaveBeenCalledWith(0);
 
-      await controller.retry();
+      await controller.load();
       flushSync();
       expect(controller.loading).toBe(false);
       expect(controller.error).toBeNull();
@@ -116,7 +116,7 @@ describe('DedupQueueController', () => {
       flushSync();
       expect(oncount).toHaveBeenLastCalledWith(2);
 
-      const pendingRefresh = controller.refresh();
+      const pendingRefresh = controller.load();
       expect(controller.loading).toBe(false);
       expect(controller.refreshing).toBe(true);
       quietReq.reject(new Error('Reload failed'));
@@ -132,11 +132,11 @@ describe('DedupQueueController', () => {
       controller.dismissRefreshError();
       expect(controller.refreshError).toBeNull();
 
-      await controller.refresh();
+      await controller.load();
       expect(controller.error).toBeNull();
       expect(controller.refreshError).toBe('Fallback reload error');
 
-      const retrying = controller.retry();
+      const retrying = controller.load();
       expect(controller.refreshing).toBe(true);
       retryReq.resolve(() => {});
       await retrying;
@@ -172,7 +172,7 @@ describe('DedupQueueController', () => {
       await vi.waitFor(() => expect(controller.loading).toBe(false));
 
       const p1 = controller.reloadAll();
-      const p2 = controller.refresh();
+      const p2 = controller.load();
       expect(controller.refreshing).toBe(true);
 
       freshReq.resolve(() => applied.push('fresh'));

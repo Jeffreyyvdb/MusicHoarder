@@ -266,7 +266,7 @@ public static class ArtistDiscographyEndpoints
                 .ToListAsync(ct)
             : [];
         var followedKeys = follows
-            .SelectMany(f => new[] { f.ArtistKey, ArtistSuggestions.KeyOf(f.Name) })
+            .SelectMany(f => new[] { f.ArtistKey, TitleNormalizer.NormalizeForSearch(f.Name) })
             .Concat(linkedToFollowed)
             .Where(k => k.Length > 0)
             .ToHashSet(StringComparer.Ordinal);

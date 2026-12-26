@@ -509,13 +509,10 @@ public class SpotifyApiEnrichmentProviderTests
             DestinationDirectory = "/d",
         });
         spotifyOpts ??= Microsoft.Extensions.Options.Options.Create(new SpotifyOptions());
-        var scopeFactory = new FixedScopeFactory(db);
         return new SpotifyApiEnrichmentProvider(
-            scopeFactory,
+            new SpotifyAppCredentialsProvider(new FixedScopeFactory(db), new TestOwnerLookupService(), spotifyOpts),
             catalog,
-            new TestOwnerLookupService(),
             opts,
-            spotifyOpts,
             NullLogger<SpotifyApiEnrichmentProvider>.Instance);
     }
 

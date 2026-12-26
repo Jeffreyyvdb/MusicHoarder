@@ -18,8 +18,12 @@ using static MusicHoarder.Api.Tests.Endpoints.ResultReflection;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
-public class SharesEndpointsTests
+public class SharesEndpointsTests : IDisposable
 {
+    private readonly DirectoryInfo _tmpDir = Directory.CreateTempSubdirectory("mh-share-");
+
+    public void Dispose() => _tmpDir.Delete(recursive: true);
+
     private static readonly Guid OtherOwnerId = Guid.Parse("99999999-9999-9999-9999-999999999999");
 
     [Fact]
@@ -346,123 +350,107 @@ public class SharesEndpointsTests
     [Fact]
     public async Task GetSharedSongCover_CachesResolutionAcrossRequests_AndInvalidatesOnVersionChange()
     {
-        var tmpDir = Directory.CreateTempSubdirectory("mh-share-cover-");
-        try
+        var audioPath = Path.Combine(_tmpDir.FullName, "track.mp3");
+        var cover1 = Path.Combine(_tmpDir.FullName, "cover1.jpg");
+        var cover2 = Path.Combine(_tmpDir.FullName, "cover2.jpg");
+        await File.WriteAllBytesAsync(audioPath, [0x00]);
+        await File.WriteAllBytesAsync(cover1, [0xFF, 0xD8, 0xFF]);
+        await File.WriteAllBytesAsync(cover2, [0xFF, 0xD8, 0xFF]);
+
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
         {
-            var audioPath = Path.Combine(tmpDir.FullName, "track.mp3");
-            var cover1 = Path.Combine(tmpDir.FullName, "cover1.jpg");
-            var cover2 = Path.Combine(tmpDir.FullName, "cover2.jpg");
-            await File.WriteAllBytesAsync(audioPath, [0x00]);
-            await File.WriteAllBytesAsync(cover1, [0xFF, 0xD8, 0xFF]);
-            await File.WriteAllBytesAsync(cover2, [0xFF, 0xD8, 0xFF]);
-
-            var options = NewOptions();
-            await using (var seed = new MusicHoarderDbContext(options))
-            {
-                var song = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: audioPath);
-                song.HasCoverArt = true;
-                seed.Songs.Add(song);
-                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
-                await seed.SaveChangesAsync();
-            }
-
-            var resolver = new CountingCoverResolver(new ResolvedCover { FilePath = cover1, ContentType = "image/jpeg" });
-            var thumbs = new StubCoverThumbnailService();
-            var cache = new CoverResolutionCache();
-
-            // Cold request resolves and populates the cache.
-            await using (var db1 = AnonymousContext(options))
-            {
-                var http1 = new DefaultHttpContext();
-                var res1 = await SharesEndpoints.GetSharedSongCover("tok", 1, db1, resolver, thumbs, cache, http1, null, CancellationToken.None);
-                var file1 = Assert.IsType<PhysicalFileHttpResult>(res1);
-                Assert.Equal(cover1, file1.FileName);
-                Assert.Equal("private, max-age=86400", http1.Response.Headers.CacheControl.ToString());
-                Assert.Equal(1, resolver.ResolveCalls);
-            }
-
-            // Second request hits the warm cache without touching the resolver.
-            await using (var db2 = AnonymousContext(options))
-            {
-                var http2 = new DefaultHttpContext();
-                var res2 = await SharesEndpoints.GetSharedSongCover("tok", 1, db2, resolver, thumbs, cache, http2, null, CancellationToken.None);
-                var file2 = Assert.IsType<PhysicalFileHttpResult>(res2);
-                Assert.Equal(cover1, file2.FileName);
-                Assert.Equal("private, max-age=86400", http2.Response.Headers.CacheControl.ToString());
-                Assert.Equal(1, resolver.ResolveCalls);
-            }
-
-            // Updating CoverUpdatedAtUtc changes CoverVersionStamp.ForMedia(song) and invalidates the entry.
-            await using (var updateDb = new MusicHoarderDbContext(options))
-            {
-                var row = await updateDb.Songs.FirstAsync(s => s.Id == 1);
-                row.CoverUpdatedAtUtc = DateTime.UtcNow.AddSeconds(5);
-                await updateDb.SaveChangesAsync();
-            }
-
-            resolver.Cover = new ResolvedCover { FilePath = cover2, ContentType = "image/jpeg" };
-            await using (var db3 = AnonymousContext(options))
-            {
-                var res3 = await SharesEndpoints.GetSharedSongCover("tok", 1, db3, resolver, thumbs, cache, new DefaultHttpContext(), null, CancellationToken.None);
-                var file3 = Assert.IsType<PhysicalFileHttpResult>(res3);
-                Assert.Equal(cover2, file3.FileName);
-                Assert.Equal(2, resolver.ResolveCalls);
-            }
+            var song = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: audioPath);
+            song.HasCoverArt = true;
+            seed.Songs.Add(song);
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
+            await seed.SaveChangesAsync();
         }
-        finally
+
+        var resolver = new CountingCoverResolver(new ResolvedCover { FilePath = cover1, ContentType = "image/jpeg" });
+        var thumbs = new StubCoverThumbnailService();
+        var cache = new CoverResolutionCache();
+
+        // Cold request resolves and populates the cache.
+        await using (var db1 = AnonymousContext(options))
         {
-            try { tmpDir.Delete(recursive: true); } catch { }
+            var http1 = new DefaultHttpContext();
+            var res1 = await SharesEndpoints.GetSharedSongCover("tok", 1, db1, resolver, thumbs, cache, http1, null, CancellationToken.None);
+            var file1 = Assert.IsType<PhysicalFileHttpResult>(res1);
+            Assert.Equal(cover1, file1.FileName);
+            Assert.Equal("private, max-age=86400", http1.Response.Headers.CacheControl.ToString());
+            Assert.Equal(1, resolver.ResolveCalls);
+        }
+
+        // Second request hits the warm cache without touching the resolver.
+        await using (var db2 = AnonymousContext(options))
+        {
+            var http2 = new DefaultHttpContext();
+            var res2 = await SharesEndpoints.GetSharedSongCover("tok", 1, db2, resolver, thumbs, cache, http2, null, CancellationToken.None);
+            var file2 = Assert.IsType<PhysicalFileHttpResult>(res2);
+            Assert.Equal(cover1, file2.FileName);
+            Assert.Equal("private, max-age=86400", http2.Response.Headers.CacheControl.ToString());
+            Assert.Equal(1, resolver.ResolveCalls);
+        }
+
+        // Updating CoverUpdatedAtUtc changes CoverVersionStamp.ForMedia(song) and invalidates the entry.
+        await using (var updateDb = new MusicHoarderDbContext(options))
+        {
+            var row = await updateDb.Songs.FirstAsync(s => s.Id == 1);
+            row.CoverUpdatedAtUtc = DateTime.UtcNow.AddSeconds(5);
+            await updateDb.SaveChangesAsync();
+        }
+
+        resolver.Cover = new ResolvedCover { FilePath = cover2, ContentType = "image/jpeg" };
+        await using (var db3 = AnonymousContext(options))
+        {
+            var res3 = await SharesEndpoints.GetSharedSongCover("tok", 1, db3, resolver, thumbs, cache, new DefaultHttpContext(), null, CancellationToken.None);
+            var file3 = Assert.IsType<PhysicalFileHttpResult>(res3);
+            Assert.Equal(cover2, file3.FileName);
+            Assert.Equal(2, resolver.ResolveCalls);
         }
     }
 
     [Fact]
     public async Task GetSharedSongCover_SkipsCachedMusicVideoFallback_WithoutInvalidatingIt()
     {
-        var tmpDir = Directory.CreateTempSubdirectory("mh-share-vid-cover-");
-        try
+        var audioPath = Path.Combine(_tmpDir.FullName, "track.mp3");
+        var videoThumb = Path.Combine(_tmpDir.FullName, "clip.jpg");
+        await File.WriteAllBytesAsync(audioPath, [0x00]);
+        await File.WriteAllBytesAsync(videoThumb, [0xFF, 0xD8, 0xFF]);
+
+        var options = NewOptions();
+        string version;
+        await using (var seed = new MusicHoarderDbContext(options))
         {
-            var audioPath = Path.Combine(tmpDir.FullName, "track.mp3");
-            var videoThumb = Path.Combine(tmpDir.FullName, "clip.jpg");
-            await File.WriteAllBytesAsync(audioPath, [0x00]);
-            await File.WriteAllBytesAsync(videoThumb, [0xFF, 0xD8, 0xFF]);
-
-            var options = NewOptions();
-            string version;
-            await using (var seed = new MusicHoarderDbContext(options))
-            {
-                var song = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: audioPath);
-                seed.Songs.Add(song);
-                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
-                await seed.SaveChangesAsync();
-                version = CoverVersionStamp.ForSong(song);
-            }
-
-            var cache = new CoverResolutionCache();
-            cache.Store(1, new CoverResolutionEntry(
-                AudioFilePath: audioPath,
-                CoverFilePath: videoThumb,
-                CoverContentType: "image/jpeg",
-                IdentityPath: videoThumb,
-                IdentityStamp: File.GetLastWriteTimeUtc(videoThumb).Ticks,
-                VideoThumbnailPath: videoThumb,
-                Version: version,
-                LastStatAtUtc: DateTime.UtcNow));
-
-            var resolver = new CountingCoverResolver(null);
-            await using var db = AnonymousContext(options);
-
-            var result = await SharesEndpoints.GetSharedSongCover(
-                "tok", 1, db, resolver, new StubCoverThumbnailService(), cache, new DefaultHttpContext(), null, CancellationToken.None);
-
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
-            // The authenticated cover cache entry must remain intact for GetSongCover.
-            Assert.True(cache.TryGet(1, out var stillCached));
-            Assert.Equal(videoThumb, stillCached?.VideoThumbnailPath);
+            var song = Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: audioPath);
+            seed.Songs.Add(song);
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
+            await seed.SaveChangesAsync();
+            version = CoverVersionStamp.ForSong(song);
         }
-        finally
-        {
-            try { tmpDir.Delete(recursive: true); } catch { }
-        }
+
+        var cache = new CoverResolutionCache();
+        cache.Store(1, new CoverResolutionEntry(
+            AudioFilePath: audioPath,
+            CoverFilePath: videoThumb,
+            CoverContentType: "image/jpeg",
+            IdentityPath: videoThumb,
+            IdentityStamp: File.GetLastWriteTimeUtc(videoThumb).Ticks,
+            VideoThumbnailPath: videoThumb,
+            Version: version,
+            LastStatAtUtc: DateTime.UtcNow));
+
+        var resolver = new CountingCoverResolver(null);
+        await using var db = AnonymousContext(options);
+
+        var result = await SharesEndpoints.GetSharedSongCover(
+            "tok", 1, db, resolver, new StubCoverThumbnailService(), cache, new DefaultHttpContext(), null, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
+        // The authenticated cover cache entry must remain intact for GetSongCover.
+        Assert.True(cache.TryGet(1, out var stillCached));
+        Assert.Equal(videoThumb, stillCached?.VideoThumbnailPath);
     }
 
     [Fact]
@@ -495,116 +483,100 @@ public class SharesEndpointsTests
     [Fact]
     public async Task AlbumScopePointLookups_ResolveInScopeTracks_AndRejectOutOfScopeDuplicatesAndBlankAlbum()
     {
-        var tmpDir = Directory.CreateTempSubdirectory("mh-share-point-");
-        try
+        var audio1 = Path.Combine(_tmpDir.FullName, "1.mp3");
+        var audio2 = Path.Combine(_tmpDir.FullName, "2.mp3");
+        var video2 = Path.Combine(_tmpDir.FullName, "2.mp4");
+        await File.WriteAllBytesAsync(audio1, [1, 2, 3]);
+        await File.WriteAllBytesAsync(audio2, [4, 5, 6]);
+        await File.WriteAllBytesAsync(video2, [7, 8, 9]);
+
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
         {
-            var audio1 = Path.Combine(tmpDir.FullName, "1.mp3");
-            var audio2 = Path.Combine(tmpDir.FullName, "2.mp3");
-            var video2 = Path.Combine(tmpDir.FullName, "2.mp4");
-            await File.WriteAllBytesAsync(audio1, [1, 2, 3]);
-            await File.WriteAllBytesAsync(audio2, [4, 5, 6]);
-            await File.WriteAllBytesAsync(video2, [7, 8, 9]);
-
-            var options = NewOptions();
-            await using (var seed = new MusicHoarderDbContext(options))
-            {
-                seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "One More Time", trackNumber: 1, sourcePath: audio1, syncedLyrics: "[00:01.00] one"));
-                seed.Songs.Add(Song(2, TestUsers.OwnerId, "discovery", "daft punk", title: "Aerodynamic", trackNumber: 2, sourcePath: audio2, syncedLyrics: "[00:02.00] aero"));
-                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, sourcePath: audio2, syncedLyrics: "[00:03.00] dup"));
-                seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:04.00] funk"));
-                seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:05.00] other"));
-                seed.Songs.Add(Song(6, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Anchor", sourcePath: audio1, syncedLyrics: "[00:06.00] blank"));
-                seed.Songs.Add(Song(7, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Other", sourcePath: audio2, syncedLyrics: "[00:07.00] blank2"));
-                foreach (var songId in new[] { 2, 3, 4, 5 })
-                    seed.SongMusicVideos.Add(new SongMusicVideo { SongId = songId, Status = MusicVideoStatus.Ready, FilePath = video2 });
-                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "album-tok"));
-                seed.SongShares.Add(Share(2, songId: 1, ShareScope.Song, "song-tok"));
-                seed.SongShares.Add(Share(3, songId: 6, ShareScope.Album, "blank-album-tok"));
-                await seed.SaveChangesAsync();
-            }
-
-            await using var db = AnonymousContext(options);
-            var accessor = new TestCurrentUserAccessor(user: null);
-            using var tracker = new ShareVisitTracker();
-
-            // Non-anchor track in same album (case-insensitive) succeeds across all single-song handlers.
-            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSong("album-tok", 2, null, db, new FakePcmDecoder(), CancellationToken.None));
-            var lyrics = Value(await SharesEndpoints.GetSharedSongLyrics("album-tok", 2, db, CancellationToken.None));
-            Assert.Equal("[00:02.00] aero", GetProperty<string?>(lyrics, "Synced"));
-            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSongVideo("album-tok", 2, db, CancellationToken.None));
-            Assert.IsType<NoContent>(await SharesEndpoints.RecordSharePlay("album-tok", 2, Http(), db, accessor, tracker, CancellationToken.None));
-
-            // Duplicate, other album, and other owner tracks return uniform 404.
-            foreach (var badId in new[] { 3, 4, 5 })
-            {
-                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSong("album-tok", badId, null, db, new FakePcmDecoder(), CancellationToken.None)).StatusCode);
-                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("album-tok", badId, db, CancellationToken.None)).StatusCode);
-                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("album-tok", badId, db, CancellationToken.None)).StatusCode);
-                Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("album-tok", badId, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
-            }
-
-            // Song-scope rejects non-anchor tracks even in the same album.
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSong("song-tok", 2, null, db, new FakePcmDecoder(), CancellationToken.None)).StatusCode);
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("song-tok", 2, db, CancellationToken.None)).StatusCode);
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("song-tok", 2, db, CancellationToken.None)).StatusCode);
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("song-tok", 2, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
-
-            // Album-scope share anchored on a blank-album track returns only the anchor track.
-            var blankPayload = Value(await SharesEndpoints.GetSharePayload("blank-album-tok", db, CancellationToken.None));
-            Assert.Equal(6, GetProperty<int>(Assert.Single(Tracks(blankPayload)), "Id"));
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("blank-album-tok", 7, db, CancellationToken.None)).StatusCode);
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("blank-album-tok", 7, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+            seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "One More Time", trackNumber: 1, sourcePath: audio1, syncedLyrics: "[00:01.00] one"));
+            seed.Songs.Add(Song(2, TestUsers.OwnerId, "discovery", "daft punk", title: "Aerodynamic", trackNumber: 2, sourcePath: audio2, syncedLyrics: "[00:02.00] aero"));
+            seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Dup", trackNumber: 3, duplicate: true, sourcePath: audio2, syncedLyrics: "[00:03.00] dup"));
+            seed.Songs.Add(Song(4, TestUsers.OwnerId, "Homework", "Daft Punk", title: "Da Funk", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:04.00] funk"));
+            seed.Songs.Add(Song(5, OtherOwnerId, "Discovery", "Daft Punk", title: "Other", trackNumber: 1, sourcePath: audio2, syncedLyrics: "[00:05.00] other"));
+            seed.Songs.Add(Song(6, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Anchor", sourcePath: audio1, syncedLyrics: "[00:06.00] blank"));
+            seed.Songs.Add(Song(7, TestUsers.OwnerId, "   ", "Daft Punk", title: "Blank Album Other", sourcePath: audio2, syncedLyrics: "[00:07.00] blank2"));
+            foreach (var songId in new[] { 2, 3, 4, 5 })
+                seed.SongMusicVideos.Add(new SongMusicVideo { SongId = songId, Status = MusicVideoStatus.Ready, FilePath = video2 });
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "album-tok"));
+            seed.SongShares.Add(Share(2, songId: 1, ShareScope.Song, "song-tok"));
+            seed.SongShares.Add(Share(3, songId: 6, ShareScope.Album, "blank-album-tok"));
+            await seed.SaveChangesAsync();
         }
-        finally
+
+        await using var db = AnonymousContext(options);
+        var accessor = new TestCurrentUserAccessor(user: null);
+        using var tracker = new ShareVisitTracker();
+
+        // Non-anchor track in same album (case-insensitive) succeeds across all single-song handlers.
+        Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSong("album-tok", 2, null, db, new FakePcmDecoder(), CancellationToken.None));
+        var lyrics = Value(await SharesEndpoints.GetSharedSongLyrics("album-tok", 2, db, CancellationToken.None));
+        Assert.Equal("[00:02.00] aero", GetProperty<string?>(lyrics, "Synced"));
+        Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSongVideo("album-tok", 2, db, CancellationToken.None));
+        Assert.IsType<NoContent>(await SharesEndpoints.RecordSharePlay("album-tok", 2, Http(), db, accessor, tracker, CancellationToken.None));
+
+        // Duplicate, other album, and other owner tracks return uniform 404.
+        foreach (var badId in new[] { 3, 4, 5 })
         {
-            try { tmpDir.Delete(recursive: true); } catch { }
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSong("album-tok", badId, null, db, new FakePcmDecoder(), CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("album-tok", badId, db, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("album-tok", badId, db, CancellationToken.None)).StatusCode);
+            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("album-tok", badId, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
         }
+
+        // Song-scope rejects non-anchor tracks even in the same album.
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSong("song-tok", 2, null, db, new FakePcmDecoder(), CancellationToken.None)).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("song-tok", 2, db, CancellationToken.None)).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.StreamSharedSongVideo("song-tok", 2, db, CancellationToken.None)).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("song-tok", 2, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+
+        // Album-scope share anchored on a blank-album track returns only the anchor track.
+        var blankPayload = Value(await SharesEndpoints.GetSharePayload("blank-album-tok", db, CancellationToken.None));
+        Assert.Equal(6, GetProperty<int>(Assert.Single(Tracks(blankPayload)), "Id"));
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("blank-album-tok", 7, db, CancellationToken.None)).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("blank-album-tok", 7, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
     }
 
     [Fact]
     public async Task DuplicateAnchorTrack_RemainsReachableAcrossAllPublicShareEndpoints()
     {
-        var tmpDir = Directory.CreateTempSubdirectory("mh-share-dup-anchor-");
-        try
+        var audioPath = Path.Combine(_tmpDir.FullName, "anchor.mp3");
+        var videoPath = Path.Combine(_tmpDir.FullName, "anchor.mp4");
+        await File.WriteAllBytesAsync(audioPath, [1, 2, 3]);
+        await File.WriteAllBytesAsync(videoPath, [4, 5, 6]);
+
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
         {
-            var audioPath = Path.Combine(tmpDir.FullName, "anchor.mp3");
-            var videoPath = Path.Combine(tmpDir.FullName, "anchor.mp4");
-            await File.WriteAllBytesAsync(audioPath, [1, 2, 3]);
-            await File.WriteAllBytesAsync(videoPath, [4, 5, 6]);
-
-            var options = NewOptions();
-            await using (var seed = new MusicHoarderDbContext(options))
-            {
-                seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Anchor Dup", trackNumber: 1, sourcePath: audioPath, syncedLyrics: "[00:01.00] anchor", duplicate: true));
-                seed.Songs.Add(Song(2, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Clean Track", trackNumber: 2));
-                seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Other Dup", trackNumber: 3, duplicate: true));
-                seed.SongMusicVideos.Add(new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Ready, FilePath = videoPath });
-                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "dup-tok"));
-                await seed.SaveChangesAsync();
-            }
-
-            await using var db = AnonymousContext(options);
-            var accessor = new TestCurrentUserAccessor(user: null);
-            using var tracker = new ShareVisitTracker();
-
-            var payload = Value(await SharesEndpoints.GetSharePayload("dup-tok", db, CancellationToken.None));
-            var trackIds = Tracks(payload).Select(t => GetProperty<int>(t, "Id")).ToArray();
-            Assert.Equal([1, 2], trackIds);
-
-            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSong("dup-tok", 1, null, db, new FakePcmDecoder(), CancellationToken.None));
-            var lyrics = Value(await SharesEndpoints.GetSharedSongLyrics("dup-tok", 1, db, CancellationToken.None));
-            Assert.Equal("[00:01.00] anchor", GetProperty<string?>(lyrics, "Synced"));
-            Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSongVideo("dup-tok", 1, db, CancellationToken.None));
-            Assert.IsType<NoContent>(await SharesEndpoints.RecordSharePlay("dup-tok", 1, Http(), db, accessor, tracker, CancellationToken.None));
-
-            // Non-anchor duplicate remains hidden.
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("dup-tok", 3, db, CancellationToken.None)).StatusCode);
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("dup-tok", 3, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
+            seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Anchor Dup", trackNumber: 1, sourcePath: audioPath, syncedLyrics: "[00:01.00] anchor", duplicate: true));
+            seed.Songs.Add(Song(2, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Clean Track", trackNumber: 2));
+            seed.Songs.Add(Song(3, TestUsers.OwnerId, "Discovery", "Daft Punk", title: "Other Dup", trackNumber: 3, duplicate: true));
+            seed.SongMusicVideos.Add(new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Ready, FilePath = videoPath });
+            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Album, "dup-tok"));
+            await seed.SaveChangesAsync();
         }
-        finally
-        {
-            try { tmpDir.Delete(recursive: true); } catch { }
-        }
+
+        await using var db = AnonymousContext(options);
+        var accessor = new TestCurrentUserAccessor(user: null);
+        using var tracker = new ShareVisitTracker();
+
+        var payload = Value(await SharesEndpoints.GetSharePayload("dup-tok", db, CancellationToken.None));
+        var trackIds = Tracks(payload).Select(t => GetProperty<int>(t, "Id")).ToArray();
+        Assert.Equal([1, 2], trackIds);
+
+        Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSong("dup-tok", 1, null, db, new FakePcmDecoder(), CancellationToken.None));
+        var lyrics = Value(await SharesEndpoints.GetSharedSongLyrics("dup-tok", 1, db, CancellationToken.None));
+        Assert.Equal("[00:01.00] anchor", GetProperty<string?>(lyrics, "Synced"));
+        Assert.IsType<FileStreamHttpResult>(await SharesEndpoints.StreamSharedSongVideo("dup-tok", 1, db, CancellationToken.None));
+        Assert.IsType<NoContent>(await SharesEndpoints.RecordSharePlay("dup-tok", 1, Http(), db, accessor, tracker, CancellationToken.None));
+
+        // Non-anchor duplicate remains hidden.
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.GetSharedSongLyrics("dup-tok", 3, db, CancellationToken.None)).StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)await SharesEndpoints.RecordSharePlay("dup-tok", 3, Http(), db, accessor, tracker, CancellationToken.None)).StatusCode);
     }
 
     [Fact]

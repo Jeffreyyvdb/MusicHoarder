@@ -5,7 +5,7 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 
 public class AcoustIdEnrichmentProvider(
     IAcoustIdService acoustIdService,
-    IAcoustIdMatchValidator matchValidator,
+    AcoustIdMatchValidator matchValidator,
     ILogger<AcoustIdEnrichmentProvider> logger) : IEnrichmentProvider
 {
     public string Name => "AcoustID";

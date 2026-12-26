@@ -78,6 +78,7 @@ describe(`song fields across ${FILES.length} source files`, () => {
       'lib/api/album-order.ts: a.playCount',
       'lib/api/songs.ts: (song) => song.lastPlayedAtUtc',
       'lib/library-feed.ts: song.lastPlayedAtUtc',
+      'lib/library/overview-shelves.ts: (song) => song.playCount',
       'lib/stores/songs.svelte.ts: before.playCount',
       'lib/track-list-view.svelte.ts: (song) => song.playCount'
     ];

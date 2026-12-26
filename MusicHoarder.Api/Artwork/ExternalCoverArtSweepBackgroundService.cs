@@ -220,7 +220,6 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                     db, cooldowns, folder, rep, runId, opts, result,
                     flagFolder: () => DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct),
                     oldValue: null,
-                    formatNewValue: source => source == "source" ? "written" : $"fetched:{source}",
                     failedStatus: AlbumCoverFetchStatus.Failed,
                     notFoundStatus: AlbumCoverFetchStatus.NotFound,
                     ct))
@@ -296,7 +295,6 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                             db, upgradeCooldowns, folder, rep, runId, opts, result,
                             flagFolder: () => DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct),
                             oldValue: CoverArtSweepRules.CoverArtArchiveSource,
-                            formatNewValue: source => $"fetched:{source}",
                             failedStatus: AlbumCoverFetchStatus.UpgradeFailed,
                             notFoundStatus: AlbumCoverFetchStatus.UpgradeNotFound,
                             ct))
@@ -343,7 +341,6 @@ public sealed class ExternalCoverArtSweepBackgroundService(
         AlbumCoverWriteResult result,
         Func<Task> flagFolder,
         string? oldValue,
-        Func<string?, string> formatNewValue,
         AlbumCoverFetchStatus failedStatus,
         AlbumCoverFetchStatus notFoundStatus,
         CancellationToken ct)
@@ -370,7 +367,7 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                 Album = rep.Album,
                 FieldName = "Cover",
                 OldValue = oldValue,
-                NewValue = formatNewValue(result.Source),
+                NewValue = result.Source == "source" ? "written" : $"fetched:{result.Source}",
             });
         }
         else if (!result.Skipped)

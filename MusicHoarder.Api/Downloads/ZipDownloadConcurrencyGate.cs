@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Common;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 
@@ -26,19 +27,8 @@ public sealed class ZipDownloadConcurrencyGate : IDisposable
     {
         if (!await _semaphore.WaitAsync(timeout, ct))
             return null;
-        return new Releaser(_semaphore);
+        return new SemaphoreRelease(_semaphore);
     }
 
     public void Dispose() => _semaphore.Dispose();
-
-    private sealed class Releaser(SemaphoreSlim semaphore) : IDisposable
-    {
-        private int _released;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                semaphore.Release();
-        }
-    }
 }

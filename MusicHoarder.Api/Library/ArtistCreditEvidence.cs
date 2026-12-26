@@ -72,9 +72,6 @@ internal sealed class ArtistCreditEvidence
 
         foreach (var song in songs)
         {
-            if (string.IsNullOrWhiteSpace(song.Artists))
-                continue;
-
             var raw = MultiValue.Split(song.Artists);
             if (raw.Length == 0)
                 continue;
@@ -89,18 +86,7 @@ internal sealed class ArtistCreditEvidence
                 }
             }
 
-            var hasDelimiter = false;
-            for (var i = 0; i < raw.Length; i++)
-            {
-                if (ArtistCreditNormalizer.IsDelimiterToken(raw[i]))
-                {
-                    hasDelimiter = true;
-                    break;
-                }
-            }
-            var discrete = hasDelimiter
-                ? raw.Where(s => !ArtistCreditNormalizer.IsDelimiterToken(s)).ToArray()
-                : raw;
+            var discrete = raw.Where(s => !ArtistCreditNormalizer.IsDelimiterToken(s)).ToArray();
             if (discrete.Length < 2)
                 continue;
 

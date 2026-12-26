@@ -122,6 +122,7 @@ public static class CanonicalAlbumMatch
         (string Raw, string Norm, string[] Words) b,
         double threshold)
     {
+        // A symbol-only name ("¥$") normalizes to nothing; the raw comparison is all there is.
         if (a.Norm.Length == 0 || b.Norm.Length == 0)
             return FuzzyTextMatch.RatioPreNormalized(a.Norm, b.Norm, a.Raw, b.Raw) is { } raw ? raw >= threshold : null;
 
@@ -133,22 +134,8 @@ public static class CanonicalAlbumMatch
     }
 
     /// <summary>Null when one side has no text to compare.</summary>
-    private static bool? Resembles(string? a, string? b, double threshold)
-    {
-        var left = TitleNormalizer.NormalizeForSearch(a);
-        var right = TitleNormalizer.NormalizeForSearch(b);
-        // A symbol-only name ("¥$") normalizes to nothing; the raw comparison is all there is.
-        if (left.Length == 0 || right.Length == 0)
-            return FuzzyTextMatch.RatioPreNormalized(left, right, a, b) is { } raw ? raw >= threshold : null;
-
-        if (left == right || Fuzz.Ratio(left, right) >= threshold)
-            return true;
-
-        var leftWords = left.Split(' ');
-        var rightWords = right.Split(' ');
-        var (fewer, more) = leftWords.Length <= rightWords.Length ? (leftWords, rightWords) : (rightWords, leftWords);
-        return fewer.All(more.Contains);
-    }
+    private static bool? Resembles(string? a, string? b, double threshold) =>
+        ResemblesNormalized(NormalizePair(a), NormalizePair(b), threshold);
 
     private static bool IsVariousArtists(string? artist) =>
         !string.IsNullOrWhiteSpace(artist) && DestinationPathResolver.IsVariousArtistsSentinel(artist);

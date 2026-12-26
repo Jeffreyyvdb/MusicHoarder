@@ -8,7 +8,7 @@
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { BACKDROP_GIVE_UP_S, createVideoFollower } from '#lib/video-follow.ts';
+  import { BACKDROP_GIVE_UP_S, createVideoFollower, createVideoRetry } from '#lib/video-follow.ts';
   import type { VideoBackdropSource } from './VideoBackdrop.svelte';
 
   let {
@@ -38,7 +38,11 @@
   let videoReady = $state(false); // first frame decoded — until then the <video> paints nothing
   let videoEnded = $state(false);
   let videoFailed = $state(false);
-  let videoLoadRetries = 0; // non-reactive: only read inside the onerror handler
+  const videoRetry = createVideoRetry({
+    songId: () => songId,
+    reload: () => videoEl?.load(),
+    giveUp: () => (videoFailed = true)
+  });
 
   const reduceMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 
@@ -69,7 +73,7 @@
     videoReady = false;
     videoEnded = false;
     videoFailed = false;
-    videoLoadRetries = 0;
+    videoRetry.reset();
     follower.reset();
   });
 
@@ -139,22 +143,6 @@
       videoEnded = false;
     }
   });
-
-  // A dropped stream request (proxy blip, API restarting) used to flip the backdrop to artwork
-  // for the rest of the song — give the <video> a couple of reloads before giving up.
-  const VIDEO_LOAD_RETRY_DELAYS_MS = [1000, 3000];
-  function onVideoError() {
-    const attempt = videoLoadRetries;
-    if (attempt >= VIDEO_LOAD_RETRY_DELAYS_MS.length) {
-      videoFailed = true;
-      return;
-    }
-    videoLoadRetries = attempt + 1;
-    const id = songId;
-    setTimeout(() => {
-      if (songId === id) videoEl?.load();
-    }, VIDEO_LOAD_RETRY_DELAYS_MS[attempt]);
-  }
 </script>
 
 {#if showVideo}
@@ -186,10 +174,10 @@
       onloadstart={() => (videoReady = false)}
       onloadeddata={() => {
         videoReady = true;
-        videoLoadRetries = 0; // healthy again — a later mid-play blip gets fresh retries
+        videoRetry.reset(); // healthy again — a later mid-play blip gets fresh retries
       }}
       onended={() => (videoEnded = true)}
-      onerror={onVideoError}
+      onerror={videoRetry.onError}
     ></video>
     {@render scrim()}
   </div>

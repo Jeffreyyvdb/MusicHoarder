@@ -173,7 +173,7 @@ public sealed partial class AlbumDuplicateDetector(
                         continue;
                     // Differing numbering is identity, not spelling: "Yeezus" vs "Yeezus 2" and
                     // sequel/edition titles must never fuzzy-pair no matter how similar the text.
-                    if (!NumbersEqual(a.Numbers, b.Numbers))
+                    if (!a.Numbers.SequenceEqual(b.Numbers))
                         continue;
 
                     string evidence;
@@ -209,30 +209,8 @@ public sealed partial class AlbumDuplicateDetector(
 
     /// <summary>Digit runs of a dedup-normalized title (order-sensitive) —
     /// bracketed edition markers like "[V2]" are already stripped by the normalizer.</summary>
-    private static string[] ExtractNumbers(string dedupKey)
-    {
-        if (dedupKey.Length == 0)
-            return [];
-        var matches = DigitRunPattern().Matches(dedupKey);
-        if (matches.Count == 0)
-            return [];
-        var numbers = new string[matches.Count];
-        for (var i = 0; i < matches.Count; i++)
-            numbers[i] = matches[i].Value.TrimStart('0');
-        return numbers;
-    }
-
-    private static bool NumbersEqual(string[] a, string[] b)
-    {
-        if (a.Length != b.Length)
-            return false;
-        for (var i = 0; i < a.Length; i++)
-        {
-            if (!string.Equals(a[i], b[i], StringComparison.Ordinal))
-                return false;
-        }
-        return true;
-    }
+    private static string[] ExtractNumbers(string dedupKey) =>
+        [.. DigitRunPattern().Matches(dedupKey).Select(m => m.Value.TrimStart('0'))];
 
     [GeneratedRegex(@"\d+")]
     private static partial Regex DigitRunPattern();

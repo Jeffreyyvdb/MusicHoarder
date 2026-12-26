@@ -232,7 +232,7 @@ public static class FriendsEndpoints
         if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
             return Results.BadRequest(new { error = "email_required" });
 
-        var frontendBase = FrontendUrlResolver.Resolve(ctx, frontendOptions.Value);
+        var frontendBase = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
         if (string.IsNullOrEmpty(frontendBase))
             return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
 

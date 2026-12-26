@@ -123,7 +123,7 @@ public sealed class BackgroundWorkMetrics
             await using var scope = _scopes.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<HttpContextCurrentUserAccessor>()
                 .ActAs(new CurrentUser(WellKnownUsers.OwnerId, "", UserRole.Admin, null));
-            var dbFactory = scope.ServiceProvider.GetService<IDbContextFactory<MusicHoarderDbContext>>();
+            var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<MusicHoarderDbContext>>();
             var jobs = await BackgroundWorkEndpoints.ReadSummariesAsync(
                 dbFactory,
                 scope.ServiceProvider.GetServices<IBackgroundJobInsight>(),

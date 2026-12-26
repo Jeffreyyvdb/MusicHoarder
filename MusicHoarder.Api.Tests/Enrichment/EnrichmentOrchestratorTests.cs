@@ -351,8 +351,10 @@ public class EnrichmentOrchestratorTests
         Assert.False(called);
     }
 
-    [Fact]
-    public async Task ProcessSong_CooldownNotElapsed_SkipsProvider()
+    [Theory]
+    [InlineData(29)] // still cooling down
+    [InlineData(null)] // no retry planned
+    public async Task ProcessSong_CooldownNotElapsed_SkipsProvider(int? retryInDays)
     {
         await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
@@ -362,7 +364,7 @@ public class EnrichmentOrchestratorTests
             Provider = EnrichmentProvider.AcoustID,
             Status = ProviderAttemptStatus.NoMatch,
             AttemptedAtUtc = DateTime.UtcNow.AddDays(-1),
-            NextRetryAfterUtc = DateTime.UtcNow.AddDays(29), // still cooling down
+            NextRetryAfterUtc = retryInDays is { } days ? DateTime.UtcNow.AddDays(days) : null,
         });
         await db.SaveChangesAsync();
 
@@ -406,8 +408,10 @@ public class EnrichmentOrchestratorTests
         song.DeletedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
 
-        var acoustId = new StubAcoustIdService(_ => throw new InvalidOperationException("should not be called"));
-        var orchestrator = CreateOrchestrator(db, acoustId);
+        var provider = new StubEnrichmentProvider("AcoustID", 100,
+            canHandle: _ => true,
+            enrich: _ => throw new InvalidOperationException("should not be called"));
+        var orchestrator = CreateOrchestratorWithProviders(db, [provider]);
 
         var outcome = await orchestrator.ProcessSongAsync(song.Id);
 
@@ -1007,34 +1011,6 @@ public class EnrichmentOrchestratorTests
             a.Provider == EnrichmentProvider.AcoustID
             && a.Status == ProviderAttemptStatus.RateLimited
             && a.RetryAfterUtc.HasValue);
-    }
-
-    [Fact]
-    public async Task ProcessSong_ExistingTerminalAttempt_SkipsProvider()
-    {
-        await using var db = NewContext();
-        var song = AddPendingSong(db, artist: "Artist", title: "Title");
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow.AddMinutes(-5),
-        });
-        await db.SaveChangesAsync();
-
-        var wasCalled = false;
-        var provider = new StubEnrichmentProvider("AcoustID", 100,
-            canHandle: _ => true,
-            enrich: _ =>
-            {
-                wasCalled = true;
-                return Task.FromResult<ProviderOutcome>(new ProviderNoMatch());
-            });
-
-        var orchestrator = CreateOrchestratorWithProviders(db, [provider]);
-        await orchestrator.ProcessSongAsync(song.Id);
-
-        Assert.False(wasCalled);
     }
 
     [Fact]
@@ -2025,44 +2001,13 @@ public class EnrichmentOrchestratorTests
         Assert.Equal(EnrichmentOutcome.Matched, followUpOutcome);
     }
 
-    private static EnrichmentOrchestrator CreateOrchestrator(
-        MusicHoarderDbContext db,
-        IAcoustIdService acoustIdService,
-        ILrcLibService? lrcLibService = null)
-    {
-        var opts = CreateOptions();
-        var matchValidator = new AcoustIdMatchValidator();
-        var scopeFactory = new FixedScopeFactory(db);
-
-        var acoustIdProvider = new AcoustIdEnrichmentProvider(
-            acoustIdService, matchValidator,
-            NullLogger<AcoustIdEnrichmentProvider>.Instance);
-
-        IEnrichmentProvider[] providerList = [acoustIdProvider];
-        var registry = CreateProviderRegistry(providerList, opts.Value);
-        var lyricsFetcher = CreateLyricsFetcher(
-            registry,
-            lrcLibService ?? new NoOpLrcLibService(),
-            new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
-            new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)));
-
-        return new EnrichmentOrchestrator(
-            scopeFactory,
-            providerList,
-            opts,
-            TestPipelineMetrics.Create(),
-            NullLogger<EnrichmentOrchestrator>.Instance,
-            registry,
-            lyricsFetcher);
-    }
-
     internal static EnrichmentOrchestrator CreateOrchestratorWithProviders(
         MusicHoarderDbContext db,
         IEnrichmentProvider[] providerList,
         IOptions<MusicEnricherOptions>? opts = null,
         ILrcLibService? lrcLibService = null,
-        IGeniusLyricsService? geniusService = null,
-        IAppleMusicLyricsService? appleService = null)
+        ILyricsProvider? geniusService = null,
+        ILyricsProvider? appleService = null)
     {
         opts ??= CreateOptions();
         var scopeFactory = new FixedScopeFactory(db);
@@ -2114,13 +2059,13 @@ public class EnrichmentOrchestratorTests
     private static LyricsFetcher CreateLyricsFetcher(
         IProviderRegistry registry,
         ILrcLibService lrcLibService,
-        IAppleMusicLyricsService appleService,
-        IGeniusLyricsService geniusService) =>
+        ILyricsProvider appleService,
+        ILyricsProvider geniusService) =>
         new(
             [
                 new LrcLibLyricsProvider(lrcLibService),
-                new AppleMusicLyricsProvider(appleService),
-                new GeniusLyricsProvider(geniusService),
+                appleService,
+                geniusService,
             ],
             registry);
 
@@ -2138,8 +2083,10 @@ public class EnrichmentOrchestratorTests
     }
 
     private sealed class StubGeniusService(
-        Func<SongMetadata, Task<LyricsResult?>> handler) : IGeniusLyricsService
+        Func<SongMetadata, Task<LyricsResult?>> handler) : ILyricsProvider
     {
+        public string ModuleId => ProviderModuleIds.LyricsGenius;
+        public bool SupportsSyncedLyrics => false;
         public int CallCount { get; private set; }
 
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
@@ -2150,8 +2097,10 @@ public class EnrichmentOrchestratorTests
     }
 
     private sealed class StubAppleService(
-        Func<SongMetadata, Task<LyricsResult?>> handler) : IAppleMusicLyricsService
+        Func<SongMetadata, Task<LyricsResult?>> handler) : ILyricsProvider
     {
+        public string ModuleId => ProviderModuleIds.LyricsAppleMusic;
+        public bool SupportsSyncedLyrics => true;
         public int CallCount { get; private set; }
 
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)

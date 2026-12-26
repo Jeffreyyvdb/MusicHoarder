@@ -169,15 +169,9 @@ public static partial class SongSearchText
         // Structured libraries instead encode the artist as a folder (<Artist>/<Album>/NN Title) and
         // number their tracks, so this never fires for them.
         if (trackNumber is null && segments.Length == 2 && fileSplit is { } split)
-            return new Resolved(split.Artist, album, split.Title, trackNumber)
-            {
-                RawSearchText = rawSearchText,
-                FilenameCarriesArtist = true,
-                SplitArtist = split.Artist,
-                SplitTitle = split.Title,
-            };
-
-        title = StripArtistPrefix(title, artist);
+            (artist, title) = split;
+        else
+            title = StripArtistPrefix(title, artist);
 
         return new Resolved(artist, album, string.IsNullOrWhiteSpace(title) ? null : title, trackNumber)
         {

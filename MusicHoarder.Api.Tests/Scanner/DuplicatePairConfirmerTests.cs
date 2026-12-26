@@ -125,7 +125,7 @@ public class DuplicatePairConfirmerTests
 
     /// <summary>Decodes only the listed fingerprint strings, returns one fixed similarity, and
     /// counts how often each was asked.</summary>
-    private sealed class ScriptedGate(IEnumerable<string> decodable, double similarity) : IFingerprintSimilarityGate
+    internal sealed class ScriptedGate(IEnumerable<string> decodable, double similarity) : IFingerprintSimilarityGate
     {
         private readonly HashSet<string> _decodable = [.. decodable];
 

@@ -11,33 +11,19 @@ public interface ICoverThumbnailService
     string CacheDirectory { get; }
 
     /// <summary>
-    /// The cache file a thumbnail for <paramref name="identityPath"/> at <paramref name="size"/>
+    /// The cache file a thumbnail for <paramref name="identityPath"/> at <paramref name="requestedSize"/>
     /// would live in, when it already exists — without touching the source image. Null when the
     /// thumbnail isn't cached yet (the caller then goes through
-    /// <see cref="GetThumbnailAsync"/>, which generates it).
+    /// <see cref="GetThumbnailAsync"/>, which generates it). Probes the filesystem off the request thread.
     /// </summary>
-    string? GetCachedPath(string identityPath, long identityStamp, int requestedSize);
+    Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="GetCachedPath"/> keyed by the identity file's current last-write time: a cache
+    /// <see cref="GetCachedPathAsync"/> keyed by the identity file's current last-write time: a cache
     /// lookup that never loads or decodes the source cover (e.g. never opens a FLAC/MP3 with
     /// TagLib when the WebP thumbnail is already cached). Null on a miss.
     /// </summary>
-    ResolvedCover? TryGetCachedThumbnail(string identityPath, int size);
-
-    /// <summary>
-    /// Asynchronous counterpart to <see cref="GetCachedPath"/> that offloads filesystem probes
-    /// off request threads.
-    /// </summary>
-    Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default) =>
-        Task.FromResult(GetCachedPath(identityPath, identityStamp, requestedSize));
-
-    /// <summary>
-    /// Asynchronous counterpart to <see cref="TryGetCachedThumbnail"/> that offloads filesystem
-    /// probes off request threads.
-    /// </summary>
-    Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int size, CancellationToken ct = default) =>
-        Task.FromResult(TryGetCachedThumbnail(identityPath, size));
+    Task<ResolvedCover?> TryGetCachedThumbnailAsync(string identityPath, int size, CancellationToken ct = default);
 
     /// <summary>
     /// Returns a cached WebP thumbnail of <paramref name="source"/> at <paramref name="size"/> (max
@@ -98,13 +84,13 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
         return BucketSizes[^1];
     }
 
-    public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize)
+    private string? GetCachedPath(string identityPath, long identityStamp, int requestedSize)
     {
         var cacheFile = CacheFileFor(identityPath, identityStamp, requestedSize);
         return File.Exists(cacheFile) ? cacheFile : null;
     }
 
-    public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) =>
+    private ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) =>
         GetCachedPath(identityPath, SafeLastWriteTicks(identityPath), size) is { } path ? Webp(path) : null;
 
     public Task<string?> GetCachedPathAsync(string identityPath, long identityStamp, int requestedSize, CancellationToken ct = default)

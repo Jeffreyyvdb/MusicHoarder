@@ -25,12 +25,8 @@ export interface InboxQueueLoader<T = void> {
   readonly error: string | null;
   /** Error message from a failed refresh after data has already loaded. */
   readonly refreshError: string | null;
-  /** Runs an initial load (or a refresh if initial data has already loaded). */
+  /** Loads the queue, or refreshes it while keeping what is shown once a load has succeeded. */
   load(): Promise<T | undefined>;
-  /** Runs a refresh that preserves loaded data; falls back to an initial load if not yet loaded. */
-  refresh(): Promise<T | undefined>;
-  /** Retries either the failed initial load or the failed refresh. */
-  retry(): Promise<T | undefined>;
   /** Clears the inline refresh error banner without discarding loaded data. */
   dismissRefreshError(): void;
 }
@@ -116,15 +112,7 @@ export function createInboxQueueLoader<T = void>(
     get refreshError() {
       return refreshError;
     },
-    load() {
-      return run();
-    },
-    refresh() {
-      return run();
-    },
-    retry() {
-      return run();
-    },
+    load: run,
     dismissRefreshError() {
       refreshError = null;
     }

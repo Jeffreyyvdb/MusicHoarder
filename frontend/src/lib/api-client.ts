@@ -23,11 +23,13 @@ import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
   apiFetch,
   ApiError,
+  authRequest,
   isPermissionError,
   nextStreamBackoff,
   PLAYBACK_STREAM_MAX_BACKOFF_MS,
   requestJson,
   requestVoid,
+  startJob,
   throwIfFailed
 } from '#lib/api/core.ts';
 import { fetchCurrentUser, type AuthMe, type AuthRole } from '#lib/api/auth.ts';
@@ -86,6 +88,7 @@ import {
 } from '#lib/api/settings.ts';
 import {
   albumKeyForSong,
+  albumNameHref,
   artistLabelForSong,
   buildArtistGroups,
   currentGrantors,
@@ -124,6 +127,7 @@ import { fetchLatestVersion, getVersion, type LatestVersionInfo } from '#lib/api
 
 export {
   albumKeyForSong,
+  albumNameHref,
   ApiError,
   artistLabelForSong,
   buildArtistGroups,
@@ -890,19 +894,11 @@ export type RebuildAlbumResult =
  */
 export async function rebuildAlbum(artist: string, album: string): Promise<RebuildAlbumResult> {
   const qs = new URLSearchParams({ artist, album }).toString();
-  const response = await apiFetch(`/api/enrichment/rebuild/album?${qs}`, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const { response, body, refusal } = await startJob(`/api/enrichment/rebuild/album?${qs}`);
   if (response.ok) {
     return { ok: true, requeued: Number(body.requeued ?? 0), jobId: String(body.jobId ?? '') };
   }
-  return {
-    ok: false,
-    status: response.status,
-    message: (body.message as string) ?? `Request failed: ${response.status}`
-  };
+  return refusal;
 }
 
 export type PurgeStatus = 'idle' | 'running' | 'completed' | 'failed';
@@ -928,19 +924,11 @@ export type PurgeStartResult =
   | { ok: false; status: number; message: string };
 
 async function startPurge(path: string, mode: PurgeMode): Promise<PurgeStartResult> {
-  const response = await apiFetch(path, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const { response, body, refusal } = await startJob(path);
   if (response.status === 202) {
     return { ok: true, jobId: String(body.jobId ?? ''), mode };
   }
-  return {
-    ok: false,
-    status: response.status,
-    message: (body.message as string) ?? `Request failed: ${response.status}`
-  };
+  return refusal;
 }
 
 export async function purgePostFingerprint(): Promise<PurgeStartResult> {
@@ -998,19 +986,11 @@ export async function fetchStagedSourcePreview(): Promise<StagedSourceReleasePre
 }
 
 export async function startStagedSourceRelease(): Promise<StagedSourceReleaseStartResult> {
-  const response = await apiFetch('/api/enrichment/staged-sources/release', {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const { response, body, refusal } = await startJob('/api/enrichment/staged-sources/release');
   if (response.status === 202) {
     return { ok: true, jobId: String(body.jobId ?? '') };
   }
-  return {
-    ok: false,
-    status: response.status,
-    message: (body.message as string) ?? `Request failed: ${response.status}`
-  };
+  return refusal;
 }
 
 export async function fetchStagedSourceStatus(): Promise<StagedSourceReleaseSnapshot> {
@@ -3114,32 +3094,18 @@ export async function setAccountPassword(input: {
   newPassword: string;
   revokeOtherSessions?: boolean;
 }): Promise<UpdateAccountPasswordResult> {
-  const response = await apiFetch('/api/auth/password', {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
+  const { response, body, refusal } = await authRequest<{ revokedOtherSessions: number }>(
+    '/api/auth/password',
+    'password_update_failed',
+    {
       currentPassword: input.currentPassword ?? null,
       newPassword: input.newPassword,
       revokeOtherSessions: input.revokeOtherSessions ?? false
-    }),
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as {
-    error?: string;
-    revokedOtherSessions?: number;
-  };
-  if (response.ok) {
-    return {
-      ok: true,
-      hasPassword: true,
-      revokedOtherSessions: body.revokedOtherSessions ?? 0
-    };
-  }
-  return {
-    ok: false,
-    code: body.error ?? 'password_update_failed',
-    status: response.status
-  };
+    },
+    'PUT'
+  );
+  if (!response.ok) return refusal;
+  return { ok: true, hasPassword: true, revokedOtherSessions: body.revokedOtherSessions ?? 0 };
 }
 
 export type RemoveAccountPasswordResult =
@@ -3150,21 +3116,13 @@ export type RemoveAccountPasswordResult =
 export async function removeAccountPassword(
   currentPassword: string
 ): Promise<RemoveAccountPasswordResult> {
-  const response = await apiFetch('/api/auth/password', {
-    method: 'DELETE',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ currentPassword: currentPassword || null }),
-    cache: 'no-store'
-  });
-  if (response.ok) {
-    return { ok: true, hasPassword: false };
-  }
-  const body = (await response.json().catch(() => ({}))) as { error?: string };
-  return {
-    ok: false,
-    code: body.error ?? 'password_remove_failed',
-    status: response.status
-  };
+  const { response, refusal } = await authRequest(
+    '/api/auth/password',
+    'password_remove_failed',
+    { currentPassword: currentPassword || null },
+    'DELETE'
+  );
+  return response.ok ? { ok: true, hasPassword: false } : refusal;
 }
 
 /** Whether the signed-in account asked to be deleted. `onlyAdmin`: no request is taken from them. */

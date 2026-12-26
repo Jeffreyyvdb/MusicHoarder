@@ -28,9 +28,7 @@ const MAX_SCALE = 2;
 const BODY_PX = 17;
 const ROOT_PX = 16;
 
-function rootFontScale(): number {
-  if (typeof document === 'undefined') return 1;
-  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
+function rootRatio(rootPx: number): number {
   return Number.isFinite(rootPx) && rootPx > 0 ? rootPx / ROOT_PX : 1;
 }
 
@@ -43,7 +41,7 @@ export function dynamicTypeScale(): number {
   if (typeof document === 'undefined') return 1;
   const style = getComputedStyle(document.documentElement);
   const rootPx = parseFloat(style.fontSize);
-  const rootScale = Number.isFinite(rootPx) && rootPx > 0 ? rootPx / ROOT_PX : 1;
+  const rootScale = rootRatio(rootPx);
   const raw = style.getPropertyValue('--mh-dt');
   const mhDt = parseFloat(raw);
   const dt = Number.isFinite(mhDt) && mhDt > 0 ? mhDt : 1;
@@ -57,7 +55,7 @@ export function dynamicTypeScale(): number {
  */
 export function scaleForBodySize(px: number, rootPx = ROOT_PX): number {
   if (!Number.isFinite(px) || px <= 0) return 1;
-  const rootScale = Number.isFinite(rootPx) && rootPx > 0 ? rootPx / ROOT_PX : 1;
+  const rootScale = rootRatio(rootPx);
   const target = Math.min(MAX_SCALE, Math.max(MIN_SCALE, px / BODY_PX));
   const scale = target / rootScale;
   return Math.round(scale * 1000) / 1000;
@@ -89,7 +87,7 @@ export function installDynamicType(): () => void {
   let current = dynamicTypeScale();
   const measure = (): void => {
     const rootPx = parseFloat(getComputedStyle(root).fontSize);
-    const rootScale = rootFontScale();
+    const rootScale = rootRatio(rootPx);
     const nextDt = scaleForBodySize(parseFloat(getComputedStyle(probe).fontSize), rootPx);
     root.style.setProperty('--mh-dt', String(nextDt));
     const effective = Math.round(rootScale * nextDt * 1000) / 1000;

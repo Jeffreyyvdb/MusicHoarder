@@ -176,7 +176,6 @@ public class DownloadBackgroundService(
                 continue;
             }
 
-            var runStarted = false;
             var producedForLibraryOwner = false;
             var producedForOthers = false;
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, jobToken);
@@ -185,7 +184,6 @@ public class DownloadBackgroundService(
             try
             {
                 progressTracker.StartRun(jobId, pendingCount);
-                runStarted = true;
                 recoveryNeeded = true;
                 logger.LogInformation("Starting download run {RunId} with {PendingCount} pending items", jobId, pendingCount);
 
@@ -232,7 +230,7 @@ public class DownloadBackgroundService(
             // whatever the batch was awaiting, and that is the user's cancel, not a failed run.
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (runStarted) progressTracker.CompleteRun(jobId);
+                progressTracker.CompleteRun(jobId);
                 jobManager.SignalComplete(JobType.Download, jobId, cancelled: true);
                 if (stoppingToken.IsCancellationRequested)
                     logger.LogInformation("Download run {RunId} stopped with application", jobId);
@@ -241,7 +239,7 @@ public class DownloadBackgroundService(
             }
             catch (Exception ex)
             {
-                if (runStarted) progressTracker.CompleteRun(jobId);
+                progressTracker.CompleteRun(jobId);
                 jobManager.SignalFailed(JobType.Download, jobId);
                 logger.LogError(ex, "Download run {RunId} failed", jobId);
                 await Task.Delay(TimeSpan.FromSeconds(opts.DownloadIdleDelaySeconds), stoppingToken);

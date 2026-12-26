@@ -2,7 +2,6 @@
   import { untrack } from 'svelte';
   import { resolvePlaylistCoverUrl } from '#lib/api/playlists.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
-  import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { ImagePlus, Loader2, Trash2 } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -30,9 +29,6 @@
     onUploadCover?: (file: File) => Promise<void>;
     /** Called to remove the current custom cover image. */
     onRemoveCover?: () => Promise<void>;
-    description?: string;
-    /** Opened from inside Now Playing: stacks above it (z-70) in its dark media appearance. */
-    nested?: boolean;
     /** Resolves when done; a throw keeps the sheet open with the message. */
     onsubmit: (name: string, description?: string) => Promise<void>;
   };
@@ -47,8 +43,6 @@
     coverUrl = null,
     onUploadCover,
     onRemoveCover,
-    description,
-    nested = false,
     onsubmit
   }: Props = $props();
 
@@ -138,10 +132,7 @@
 
 <BottomSheet.Root
   bind:open
-  {nested}
-  class={nested ? mediaAppearance() : undefined}
   {title}
-  {description}
   onOpenAutoFocus={(e) => {
     e.preventDefault();
     input?.focus();

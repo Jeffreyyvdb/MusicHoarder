@@ -56,14 +56,8 @@ public class AlbumCompletionBackgroundService(
                 status?.Failing(BackgroundJobIds.AlbumFillAndFollows, ex, next, Source);
             }
 
-            try
-            {
-                await Task.Delay(TimeSpan.FromMinutes(minutes), stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(minutes), stoppingToken))
                 return;
-            }
         }
     }
 }

@@ -106,10 +106,10 @@ public static class SharesEndpoints
             if (playlist.IsSmart)
                 return Results.BadRequest(new { message = "A smart playlist can't be shared with a public link." });
 
-            var playlistShare = await SongShareFactory.GetOrCreatePlaylistAsync(
-                db, currentUser.UserId, playlistId, nowUtc, ct, body.Skin, updateSkin: true,
+            var playlistShare = await SongShareFactory.GetOrCreateAsync(
+                db, currentUser.UserId, songId: null, playlistId, ShareScope.Playlist, nowUtc, ct, body.Skin,
                 expiresAtUtc: targetExpiration, updateExpiration: updateExpiration);
-            return Results.Ok(ToPlaylistShareView(playlistShare, PlaylistTitleOf(playlist)));
+            return Results.Ok(ToShareView(playlistShare, PlaylistTitleOf(playlist), artist: null, album: null));
         }
 
         if (body.SongId is not { } songId)
@@ -122,9 +122,9 @@ public static class SharesEndpoints
             return Results.NotFound(new { message = $"Song with id {songId} not found." });
 
         var share = await SongShareFactory.GetOrCreateAsync(
-            db, currentUser.UserId, songId, scope, nowUtc, ct, body.Skin, updateSkin: true,
+            db, currentUser.UserId, songId, playlistId: null, scope, nowUtc, ct, body.Skin,
             expiresAtUtc: targetExpiration, updateExpiration: updateExpiration);
-        return Results.Ok(ToShareView(share, song));
+        return Results.Ok(ToShareView(share, song.Title ?? song.FileName, song.Artist, song.Album));
     }
 
     internal static async Task<IResult> ListShares(MusicHoarderDbContext db, CancellationToken ct)
@@ -370,7 +370,7 @@ public static class SharesEndpoints
             ? playlist.WishlistSource.Name
             : playlist.Name;
 
-    private static object ToShareView(SongShare share, SongMetadata song) => new
+    private static object ToShareView(SongShare share, string title, string? artist, string? album) => new
     {
         share.Id,
         share.Token,
@@ -380,24 +380,9 @@ public static class SharesEndpoints
         share.Skin,
         share.CreatedAtUtc,
         share.ExpiresAtUtc,
-        Title = song.Title ?? song.FileName,
-        song.Artist,
-        song.Album,
-    };
-
-    private static object ToPlaylistShareView(SongShare share, string playlistTitle) => new
-    {
-        share.Id,
-        share.Token,
-        Scope = share.Scope.ToString(),
-        share.SongId,
-        share.PlaylistId,
-        share.Skin,
-        share.CreatedAtUtc,
-        share.ExpiresAtUtc,
-        Title = playlistTitle,
-        Artist = (string?)null,
-        Album = (string?)null,
+        Title = title,
+        Artist = artist,
+        Album = album,
     };
 
     // ── Anonymous surface ───────────────────────────────────────────────────────────────────

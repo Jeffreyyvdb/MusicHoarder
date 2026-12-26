@@ -3,11 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Deezer;
+using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
-using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Discover;
@@ -1325,9 +1325,8 @@ public class WishlistServiceTests
         var catalog = new FakeSpotifyCatalogSearch();
         var isrcResolver = new SpotifyIsrcResolver(
             catalog,
-            scopeFactory,
-            new TestOwnerLookupService(),
-            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
+            new SpotifyAppCredentialsProvider(
+                scopeFactory, new TestOwnerLookupService(), Microsoft.Extensions.Options.Options.Create(new SpotifyOptions())),
             NullLogger<SpotifyIsrcResolver>.Instance);
 
         var batches = new List<int>();
@@ -1488,22 +1487,6 @@ public class WishlistServiceTests
             var current = Volatile.Read(ref target);
             if (candidate <= current) return;
             if (Interlocked.CompareExchange(ref target, candidate, current) == current) return;
-        }
-    }
-
-    private sealed class SaveChangesCountingInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private int _count;
-        public int Count => Volatile.Read(ref _count);
-        public void Reset() => Interlocked.Exchange(ref _count, 0);
-
-        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
-            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
-            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref _count);
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 

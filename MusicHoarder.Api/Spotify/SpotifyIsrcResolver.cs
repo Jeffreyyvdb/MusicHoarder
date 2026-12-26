@@ -36,9 +36,7 @@ public interface ISpotifyIsrcResolver
 
 public sealed class SpotifyIsrcResolver(
     ISpotifyCatalogSearchService catalog,
-    IServiceScopeFactory scopeFactory,
-    IOwnerLookupService ownerLookup,
-    IOptions<SpotifyOptions> options,
+    ISpotifyAppCredentialsProvider credentials,
     ILogger<SpotifyIsrcResolver> logger) : ISpotifyIsrcResolver
 {
     public async Task<SpotifyIsrcLookup> LookupTrackIdByIsrcAsync(string? isrc, CancellationToken ct = default)
@@ -52,18 +50,7 @@ public sealed class SpotifyIsrcResolver(
 
     public async Task<ISpotifyIsrcSession> CreateSessionAsync(CancellationToken ct = default)
     {
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-
-        // Runs from background sweeps / Task.Run continuations where the HTTP user is gone, so scope the
-        // settings read to the owner explicitly and bypass the ambient tenant filter.
-        var ownerId = ownerLookup.OwnerUserId;
-        var settings = await db.SpotifySettings
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId, ct);
-
-        var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, options.Value);
+        var (clientId, clientSecret) = await credentials.ResolveAsync(ct);
         return new SpotifyIsrcSession(catalog, clientId, clientSecret, logger);
     }
 

@@ -138,6 +138,16 @@ public static class ListeningStatsCalculator
         if (playRollups.Count == 0)
             return [];
 
+        return SongsOf(playRollups)
+            .Select(kv => new Ranked<int>(kv.Key, kv.Value.Streams, kv.Value.Seconds, kv.Value.Latest))
+            .OrderByRank()
+            .Take(TopTracksLimit)
+            .Select(r => (r.Item, r.Latest))
+            .ToList();
+    }
+
+    private static Dictionary<int, SongAccumulator> SongsOf(IReadOnlyList<PlayMetadataRollup> playRollups)
+    {
         var bySong = new Dictionary<int, SongAccumulator>();
         foreach (var r in playRollups)
         {
@@ -154,12 +164,7 @@ public static class ListeningStatsCalculator
             }
         }
 
-        return bySong
-            .Select(kv => new Ranked<int>(kv.Key, kv.Value.Streams, kv.Value.Seconds, kv.Value.Latest))
-            .OrderByRank()
-            .Take(TopTracksLimit)
-            .Select(r => (r.Item, r.Latest))
-            .ToList();
+        return bySong;
     }
 
     internal static RollupComputationResult ComputeFromRollups(
@@ -187,7 +192,7 @@ public static class ListeningStatsCalculator
         var totalStreams = 0;
         long totalSeconds = 0;
 
-        var songs = new Dictionary<int, SongAccumulator>();
+        var songs = SongsOf(playRollups);
         var artists = new Dictionary<string, ArtistAccumulator>(StringComparer.OrdinalIgnoreCase);
         var albums = new Dictionary<(string Artist, string Album), AlbumAccumulator>(PairComparer.Instance);
         var genres = new Dictionary<string, GenreAccumulator>(StringComparer.OrdinalIgnoreCase);
@@ -196,18 +201,6 @@ public static class ListeningStatsCalculator
         {
             totalStreams += r.Streams;
             totalSeconds += r.Seconds;
-
-            if (songs.TryGetValue(r.SongId, out var songAcc))
-            {
-                songAcc.Streams += r.Streams;
-                songAcc.Seconds += r.Seconds;
-                if (r.LatestPlayedAtUtc > songAcc.Latest)
-                    songAcc.Latest = r.LatestPlayedAtUtc;
-            }
-            else
-            {
-                songs[r.SongId] = new SongAccumulator(r.Streams, r.Seconds, r.LatestPlayedAtUtc);
-            }
 
             foreach (var artist in artistCache.GetArtists(r.Artist))
             {
@@ -335,9 +328,6 @@ public static class ListeningStatsCalculator
     {
         var clock = new int[24];
         var weekdays = new int[7];
-
-        if (buckets.Count == 0)
-            return (clock, weekdays, [], new ListeningFacts(null, 0, null, null, null, null));
 
         var ordered = buckets as LocalHourBucket[] ?? buckets.ToArray();
         Array.Sort(ordered, static (a, b) =>

@@ -20,8 +20,8 @@ public static class ProviderModuleServiceCollectionExtensions
     {
         // Lyrics provider modules + orchestrator
         services.AddSingleton<ILyricsProvider, LrcLibLyricsProvider>();
-        services.AddSingleton<ILyricsProvider, AppleMusicLyricsProvider>();
-        services.AddSingleton<ILyricsProvider, GeniusLyricsProvider>();
+        services.AddSingleton<ILyricsProvider>(sp => sp.GetRequiredService<AppleMusicLyricsService>());
+        services.AddSingleton<ILyricsProvider>(sp => sp.GetRequiredService<GeniusLyricsService>());
         services.AddSingleton<ILyricsFetcher, LyricsFetcher>();
 
         // Album cover provider modules + shared image downloader
@@ -55,6 +55,19 @@ public static class ProviderModuleServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>A provider switched on by <see cref="MusicEnricherOptions"/>, optionally only ready with the Spotify app's credentials.</summary>
+    private static void AddEnricherDescriptor(
+        IServiceCollection services, string id, ProviderCategory category, string name, string description,
+        int order, Func<MusicEnricherOptions, bool> enabled, bool supportsOrdering, bool needsSpotifyApp = false) =>
+        services.AddSingleton<IProviderDescriptor>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
+            var creds = needsSpotifyApp ? sp.GetRequiredService<ISpotifyAppCredentialsProvider>() : null;
+            return new ProviderModuleDescriptor(
+                id, category, name, description, () => order, () => enabled(opts.CurrentValue), supportsOrdering,
+                creds is null ? null : ct => CheckSpotifyCredsAsync(creds, ct));
+        });
+
     private static void AddEnrichmentDescriptors(IServiceCollection services)
     {
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -77,155 +90,63 @@ public static class ProviderModuleServiceCollectionExtensions
                             settingsGroup: "acoustid")));
         });
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.EnrichmentMusicBrainz,
-                ProviderCategory.Enrichment,
-                "MusicBrainz",
-                "Open music encyclopedia (MBID, ISRC and artist + title search).",
-                () => 200,
-                () => opts.CurrentValue.EnableMusicBrainzWebProvider,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.EnrichmentMusicBrainz, ProviderCategory.Enrichment, "MusicBrainz",
+            "Open music encyclopedia (MBID, ISRC and artist + title search).",
+            200, o => o.EnableMusicBrainzWebProvider, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var creds = sp.GetRequiredService<ISpotifyAppCredentialsProvider>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.EnrichmentSpotify,
-                ProviderCategory.Enrichment,
-                "Spotify",
-                "Spotify catalog matching (artist + title search and ISRC verification).",
-                () => 300,
-                () => opts.CurrentValue.EnableSpotifyApiProvider,
-                supportsOrdering: true,
-                checkReadiness: ct => CheckSpotifyCredsAsync(creds, ct));
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, "Spotify",
+            "Spotify catalog matching (artist + title search and ISRC verification).",
+            300, o => o.EnableSpotifyApiProvider, supportsOrdering: true, needsSpotifyApp: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.EnrichmentDeezer,
-                ProviderCategory.Enrichment,
-                "Deezer",
-                "Free catalog search with ISRC lookup.",
-                () => 320,
-                () => opts.CurrentValue.EnableDeezerProvider,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.EnrichmentDeezer, ProviderCategory.Enrichment, "Deezer",
+            "Free catalog search with ISRC lookup.",
+            320, o => o.EnableDeezerProvider, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.EnrichmentAppleMusic,
-                ProviderCategory.Enrichment,
-                "Apple Music",
-                "Free iTunes Search API catalog matching.",
-                () => 340,
-                () => opts.CurrentValue.EnableAppleMusicProvider,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.EnrichmentAppleMusic, ProviderCategory.Enrichment, "Apple Music",
+            "Free iTunes Search API catalog matching.",
+            340, o => o.EnableAppleMusicProvider, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.EnrichmentTracker,
-                ProviderCategory.Enrichment,
-                "Juice WRLD Tracker",
-                "Community tracker catalog for unreleased and alternate Juice WRLD tracks.",
-                () => 400,
-                () => opts.CurrentValue.EnableTrackerProvider,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.EnrichmentTracker, ProviderCategory.Enrichment, "Juice WRLD Tracker",
+            "Community tracker catalog for unreleased and alternate Juice WRLD tracks.",
+            400, o => o.EnableTrackerProvider, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.EnrichmentYeTracker,
-                ProviderCategory.Enrichment,
-                "Ye Tracker",
-                "Local community tracker catalog for Kanye West unreleased tracks and eras.",
-                () => 410,
-                () => opts.CurrentValue.EnableYeTrackerProvider,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.EnrichmentYeTracker, ProviderCategory.Enrichment, "Ye Tracker",
+            "Local community tracker catalog for Kanye West unreleased tracks and eras.",
+            410, o => o.EnableYeTrackerProvider, supportsOrdering: true);
     }
 
     private static void AddAlbumTracklistDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.TracklistMusicBrainz,
-                ProviderCategory.AlbumTracklist,
-                "MusicBrainz",
-                "Canonical release tracklists by MBID or album search.",
-                () => 100,
-                () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableMusicBrainzWebProvider,
-                supportsOrdering: false);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.TracklistMusicBrainz, ProviderCategory.AlbumTracklist, "MusicBrainz",
+            "Canonical release tracklists by MBID or album search.",
+            100, o => o.EnableCanonicalAlbumFetch && o.EnableMusicBrainzWebProvider, supportsOrdering: false);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var creds = sp.GetRequiredService<ISpotifyAppCredentialsProvider>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.TracklistSpotify,
-                ProviderCategory.AlbumTracklist,
-                "Spotify",
-                "Official Spotify album tracklists.",
-                () => 200,
-                () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableSpotifyApiProvider,
-                supportsOrdering: false,
-                checkReadiness: ct => CheckSpotifyCredsAsync(creds, ct));
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.TracklistSpotify, ProviderCategory.AlbumTracklist, "Spotify",
+            "Official Spotify album tracklists.",
+            200, o => o.EnableCanonicalAlbumFetch && o.EnableSpotifyApiProvider, supportsOrdering: false, needsSpotifyApp: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.TracklistDeezer,
-                ProviderCategory.AlbumTracklist,
-                "Deezer",
-                "Deezer album tracklists.",
-                () => 300,
-                () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableDeezerProvider,
-                supportsOrdering: false);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.TracklistDeezer, ProviderCategory.AlbumTracklist, "Deezer",
+            "Deezer album tracklists.",
+            300, o => o.EnableCanonicalAlbumFetch && o.EnableDeezerProvider, supportsOrdering: false);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.TracklistAppleMusic,
-                ProviderCategory.AlbumTracklist,
-                "Apple Music",
-                "iTunes / Apple Music album tracklists.",
-                () => 400,
-                () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableAppleMusicProvider,
-                supportsOrdering: false);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.TracklistAppleMusic, ProviderCategory.AlbumTracklist, "Apple Music",
+            "iTunes / Apple Music album tracklists.",
+            400, o => o.EnableCanonicalAlbumFetch && o.EnableAppleMusicProvider, supportsOrdering: false);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.TracklistYeTracker,
-                ProviderCategory.AlbumTracklist,
-                "Ye Tracker",
-                "Community tracker album tracklists for unreleased Kanye West eras.",
-                () => 500,
-                () => opts.CurrentValue.EnableCanonicalAlbumFetch && opts.CurrentValue.EnableYeTrackerProvider,
-                supportsOrdering: false);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.TracklistYeTracker, ProviderCategory.AlbumTracklist, "Ye Tracker",
+            "Community tracker album tracklists for unreleased Kanye West eras.",
+            500, o => o.EnableCanonicalAlbumFetch && o.EnableYeTrackerProvider, supportsOrdering: false);
     }
 
     private static void AddLyricsDescriptors(IServiceCollection services)
@@ -239,31 +160,15 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: true));
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.LyricsAppleMusic,
-                ProviderCategory.Lyrics,
-                "Apple Music",
-                "Synced and plain lyrics from Apple Music via the Paxsenix proxy (matched through iTunes).",
-                () => 200,
-                () => opts.CurrentValue.EnableAppleMusicLyrics,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.LyricsAppleMusic, ProviderCategory.Lyrics, "Apple Music",
+            "Synced and plain lyrics from Apple Music via the Paxsenix proxy (matched through iTunes).",
+            200, o => o.EnableAppleMusicLyrics, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.LyricsGenius,
-                ProviderCategory.Lyrics,
-                "Genius",
-                "Plain-text lyrics fallback when synced lyrics aren't available. Off by default: genius.com refuses most hosted servers.",
-                () => 300,
-                () => opts.CurrentValue.EnableGeniusLyrics,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, "Genius",
+            "Plain-text lyrics fallback when synced lyrics aren't available. Off by default: genius.com refuses most hosted servers.",
+            300, o => o.EnableGeniusLyrics, supportsOrdering: true);
 
         services.AddSingleton<IProviderDescriptor>(sp =>
         {
@@ -340,90 +245,38 @@ public static class ProviderModuleServiceCollectionExtensions
 
     private static void AddAlbumCoverDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var creds = sp.GetRequiredService<ISpotifyAppCredentialsProvider>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.CoverSpotify,
-                ProviderCategory.AlbumCover,
-                "Spotify",
-                "Official album art by matched track/album id or verified album search.",
-                () => 100,
-                () => opts.CurrentValue.EnableExternalCoverArtFetch && opts.CurrentValue.EnableSpotifyCovers,
-                supportsOrdering: true,
-                checkReadiness: ct => CheckSpotifyCredsAsync(creds, ct));
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify",
+            "Official album art by matched track/album id or verified album search.",
+            100, o => o.EnableExternalCoverArtFetch && o.EnableSpotifyCovers, supportsOrdering: true, needsSpotifyApp: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.CoverArtArchive,
-                ProviderCategory.AlbumCover,
-                "Cover Art Archive",
-                "Front cover images keyed by MusicBrainz release or release-group MBID.",
-                () => 200,
-                () => opts.CurrentValue.EnableExternalCoverArtFetch && opts.CurrentValue.EnableCoverArtArchiveCovers,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, "Cover Art Archive",
+            "Front cover images keyed by MusicBrainz release or release-group MBID.",
+            200, o => o.EnableExternalCoverArtFetch && o.EnableCoverArtArchiveCovers, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.CoverDeezer,
-                ProviderCategory.AlbumCover,
-                "Deezer",
-                "High-resolution album covers via verified Deezer album search.",
-                () => 300,
-                () => opts.CurrentValue.EnableExternalCoverArtFetch && opts.CurrentValue.EnableDeezerCovers,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, "Deezer",
+            "High-resolution album covers via verified Deezer album search.",
+            300, o => o.EnableExternalCoverArtFetch && o.EnableDeezerCovers, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.CoverAppleMusic,
-                ProviderCategory.AlbumCover,
-                "Apple Music",
-                "High-resolution iTunes artwork (upgraded to 3000×3000).",
-                () => 400,
-                () => opts.CurrentValue.EnableExternalCoverArtFetch && opts.CurrentValue.EnableAppleMusicCovers,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.CoverAppleMusic, ProviderCategory.AlbumCover, "Apple Music",
+            "High-resolution iTunes artwork (upgraded to 3000×3000).",
+            400, o => o.EnableExternalCoverArtFetch && o.EnableAppleMusicCovers, supportsOrdering: true);
     }
 
     private static void AddArtistImageDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            var creds = sp.GetRequiredService<ISpotifyAppCredentialsProvider>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.ArtistImageSpotify,
-                ProviderCategory.ArtistImage,
-                "Spotify",
-                "Official artist portraits from Spotify's catalog.",
-                () => 100,
-                () => opts.CurrentValue.EnableArtistImages,
-                supportsOrdering: true,
-                checkReadiness: ct => CheckSpotifyCredsAsync(creds, ct));
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.ArtistImageSpotify, ProviderCategory.ArtistImage, "Spotify",
+            "Official artist portraits from Spotify's catalog.",
+            100, o => o.EnableArtistImages, supportsOrdering: true, needsSpotifyApp: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.ArtistImageDeezer,
-                ProviderCategory.ArtistImage,
-                "Deezer",
-                "Free artist portraits from Deezer.",
-                () => 200,
-                () => opts.CurrentValue.EnableArtistImages,
-                supportsOrdering: true);
-        });
+        AddEnricherDescriptor(
+            services, ProviderModuleIds.ArtistImageDeezer, ProviderCategory.ArtistImage, "Deezer",
+            "Free artist portraits from Deezer.",
+            200, o => o.EnableArtistImages, supportsOrdering: true);
     }
 
     private static void AddDownloadAndUpgradeDescriptors(IServiceCollection services)

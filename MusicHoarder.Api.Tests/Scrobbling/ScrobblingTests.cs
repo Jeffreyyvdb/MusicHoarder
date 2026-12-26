@@ -1247,6 +1247,12 @@ public class ScrobblingTests
             throw new NotImplementedException();
         public Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
             throw new NotImplementedException();
+        public Task<(SongMediaRef Song, LibrarySlice Slice)?> ResolveSongMediaAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
+            throw new NotImplementedException();
+        public Task<LibrarySlice?> ResolveSongSliceAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
+            throw new NotImplementedException();
+        public Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
+            throw new NotImplementedException();
         public Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
             Task.FromResult(result);
     }

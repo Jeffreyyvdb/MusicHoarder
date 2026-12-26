@@ -159,16 +159,6 @@ export function scrubPreviewEnterRegion(state: ScrubPreviewState): ScrubPreviewS
   };
 }
 
-/** Clears the preview and resets Escape suppression when the pointer leaves the shared region. */
-export function scrubPreviewLeaveRegion(): ScrubPreviewState {
-  return createScrubPreviewState();
-}
-
-/** Resets preview state on lifecycle transitions (track change, hidden controls, drag cancel). */
-export function resetScrubPreview(): ScrubPreviewState {
-  return createScrubPreviewState();
-}
-
 /**
  * Dismisses an active scrub preview on Escape without moving pointer hover or keyboard focus,
  * keeping it suppressed until the pointer leaves the shared scrub region or starts a drag.

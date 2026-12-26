@@ -68,9 +68,6 @@ public sealed class MusicVideoDownloadsInsight(
         return new Data(now, opts, providerEnabled, automatic, free, opts.MusicVideoAutoDownloadMinFreeGb * Gib, clips, rows, ready);
     }
 
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
-
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadAsync(context, ct));
 

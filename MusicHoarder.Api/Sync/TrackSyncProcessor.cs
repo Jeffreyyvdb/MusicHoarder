@@ -114,7 +114,7 @@ public class TrackSyncProcessor(
                 // File is already there at >= quality — no re-upload. A like change still needs to
                 // land, so send a metadata-only like push when it diverged from what we last synced.
                 await PushLikeIfChangedAsync(song, state, ct);
-                state.MarkSkippedRemoteBetter(song.Fingerprint, check.SongId, check.RemoteQualityScore);
+                state.MarkDelivered(TrackSyncStatus.SkippedRemoteBetter, song.Fingerprint, check.SongId, check.RemoteQualityScore);
                 state.SyncedLiked = song.IsLiked;
                 await db.SaveChangesAsync(ct);
                 return;
@@ -123,7 +123,7 @@ public class TrackSyncProcessor(
             var upload = await pushClient.UploadAsync(BuildPayload(song, filePath, extension), filePath, ct)
                 ?? throw new InvalidOperationException("sync upload returned no body");
 
-            state.MarkSynced(song.Fingerprint, upload.SongId, upload.QualityScore);
+            state.MarkDelivered(TrackSyncStatus.Synced, song.Fingerprint, upload.SongId, upload.QualityScore);
             state.SyncedLiked = song.IsLiked; // the payload carried LikedAtUtc, so the remote has it now
             await db.SaveChangesAsync(ct);
             logger.LogInformation("Synced song {SongId} '{Artist} - {Title}' → remote {RemoteId} ({Outcome})",

@@ -177,24 +177,6 @@ export function timeTicks(
 
 type Bin = LibraryMapPanel['bins'][number];
 
-export interface BinShares {
-  total: number;
-  done: number;
-  waiting: number;
-  excluded: number;
-}
-
-export function binShares(bin: Bin): BinShares {
-  const total = bin.done + bin.waiting + bin.excluded;
-  if (total <= 0) return { total: 0, done: 0, waiting: 0, excluded: 0 };
-  return {
-    total,
-    done: bin.done / total,
-    waiting: bin.waiting / total,
-    excluded: bin.excluded / total
-  };
-}
-
 export function positionOnMap(bins: readonly Bin[], atMs: number): number {
   if (bins.length === 0) return 0;
   const first = new Date(bins[0].fromUtc).getTime();

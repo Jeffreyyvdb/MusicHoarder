@@ -17,6 +17,7 @@
 </script>
 
 <script lang="ts">
+  import { PointMenu } from '#lib/components/v2/point-menu.svelte.ts';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
@@ -43,7 +44,7 @@
     X,
     FileUp
   } from '@lucide/svelte';
-  import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
+  import { longpress } from '#lib/actions/long-press.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
@@ -569,54 +570,8 @@
     });
   }
 
-  let menuItem = $state<LibraryFeedItem | null>(null);
-  let menuOpen = $state(false);
-  let menuPoint = $state<LongPressPoint>({ x: 0, y: 0 });
-  const menuAnchor = $derived.by(() => {
-    const { x, y } = menuPoint;
-    return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
-  });
-  const menuPlayable = $derived(menuItem ? isPlayable(menuItem) : false);
-
-  // The originating row or card link so focus returns there when the menu closes.
-  let menuReturnTarget: HTMLElement | null = null;
-
-  function openMenu(item: LibraryFeedItem, point: LongPressPoint, target: HTMLElement | null) {
-    menuItem = item;
-    menuPoint = point;
-    menuReturnTarget = target;
-    menuOpen = true;
-  }
-
-  /** The row or card link under a long-press point (the hold is on its inner box). */
-  function itemLinkOf(point: LongPressPoint): HTMLElement | null {
-    const el = document.elementFromPoint(point.x, point.y);
-    return (
-      el?.closest<HTMLElement>('a[href]') ??
-      el?.closest<HTMLElement>('[data-library-item]')?.querySelector<HTMLElement>('a[href]') ??
-      null
-    );
-  }
-
-  function onItemContextMenu(e: MouseEvent, item: LibraryFeedItem) {
-    e.preventDefault();
-    const wrapper = e.currentTarget as HTMLElement;
-    const link = wrapper.querySelector<HTMLElement>('a[href]') ?? wrapper;
-    // The keyboard's Menu key (or Shift+F10) sends a contextmenu with no pointer position: open it
-    // under the originating row or card link instead of at the corner of the window.
-    if (e.clientX === 0 && e.clientY === 0) {
-      const r = link.getBoundingClientRect();
-      openMenu(item, { x: r.left + 8, y: r.top + Math.min(r.height, r.width) }, link);
-      return;
-    }
-    openMenu(item, { x: e.clientX, y: e.clientY }, link);
-  }
-
-  function openMenuFromButton(e: MouseEvent, item: LibraryFeedItem) {
-    const button = e.currentTarget as HTMLElement;
-    const rect = button.getBoundingClientRect();
-    openMenu(item, { x: rect.left, y: rect.bottom }, button);
-  }
+  const itemMenu = new PointMenu<LibraryFeedItem>('[data-library-item]');
+  const menuPlayable = $derived(itemMenu.item ? isPlayable(itemMenu.item) : false);
   const searchFieldId = $props.id();
 </script>
 
@@ -843,7 +798,7 @@
     aria-posinset={position}
     data-library-item=""
     data-library-key={key}
-    oncontextmenu={(e) => onItemContextMenu(e, item)}
+    oncontextmenu={(e) => itemMenu.openFromContextMenu(e, item)}
     class={cn(
       'group hover:bg-accent active:bg-accent relative flex items-center rounded-xl transition-colors',
       deferred && 'mh-deferred-row'
@@ -856,7 +811,7 @@
       {#if built}
         <div
           class="flex min-w-0 flex-1 items-center gap-3.5"
-          use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+          use:longpress={{ onlongpress: (p) => itemMenu.openFromLongPress(item, p) }}
         >
           {#if isPinnedItem(item)}
             {@render pinnedArt(item, 'size-14', 'size-6', 'rounded-[6px]')}
@@ -935,8 +890,8 @@
     {#if built}
       <MoreActionsButton
         label={`More actions for ${item.title}`}
-        expanded={menuOpen && menuItem?.id === item.id}
-        onclick={(e) => openMenuFromButton(e, item)}
+        expanded={itemMenu.open && itemMenu.item?.id === item.id}
+        onclick={(e) => itemMenu.openFromButton(e, item)}
         class="relative z-10 mr-1"
       />
     {/if}
@@ -948,7 +903,7 @@
   <div
     data-library-item=""
     data-library-key={key}
-    oncontextmenu={(e) => onItemContextMenu(e, item)}
+    oncontextmenu={(e) => itemMenu.openFromContextMenu(e, item)}
     class={cn(
       'group relative flex flex-col rounded-xl p-1 transition-transform hover:-translate-y-0.5',
       deferred && 'mh-deferred-tile'
@@ -961,7 +916,7 @@
       {#if built}
         <div
           class="flex flex-col gap-2"
-          use:longpress={{ onlongpress: (p) => openMenu(item, p, itemLinkOf(p)) }}
+          use:longpress={{ onlongpress: (p) => itemMenu.openFromLongPress(item, p) }}
         >
           {#if isPinnedItem(item)}
             <div class="relative">
@@ -1022,8 +977,8 @@
       <div class="pointer-events-none absolute inset-x-1 top-1 aspect-square">
         <MoreActionsButton
           label={`More actions for ${item.title}`}
-          expanded={menuOpen && menuItem?.id === item.id}
-          onclick={(e) => openMenuFromButton(e, item)}
+          expanded={itemMenu.open && itemMenu.item?.id === item.id}
+          onclick={(e) => itemMenu.openFromButton(e, item)}
           class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
         />
         {#if isPlayable(item)}
@@ -1268,22 +1223,18 @@
   </div>
 </ScrollArea>
 
-<LazyDropdownMenu bind:open={menuOpen}>
+<LazyDropdownMenu bind:open={itemMenu.open}>
   {#snippet content(DropdownMenu)}
     <DropdownMenu.Content
-      customAnchor={menuAnchor}
+      customAnchor={itemMenu.anchor}
       detached
       side="bottom"
       align="start"
       class="w-60 pointer-coarse:w-72"
-      onCloseAutoFocus={(e) => {
-        if (!menuReturnTarget?.isConnected) return;
-        e.preventDefault();
-        menuReturnTarget.focus({ preventScroll: true });
-      }}
+      onCloseAutoFocus={itemMenu.restoreFocus}
     >
-      {#if menuItem}
-        {@const item = menuItem}
+      {#if itemMenu.item}
+        {@const item = itemMenu.item}
         <DropdownMenu.Label class="truncate">{item.title}</DropdownMenu.Label>
         <DropdownMenu.Group>
           <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item)}>

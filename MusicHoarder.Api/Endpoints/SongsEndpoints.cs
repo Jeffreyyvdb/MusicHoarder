@@ -1203,60 +1203,15 @@ public static class SongsEndpoints
 
         if (StreamFormats.IsTranscoded(streamFormat))
         {
-            var shouldSkip = (skipSmaller ?? true)
-                && AudioQuality.TierFor(sourceExt) == AudioCodecTier.Lossy
-                && song.Bitrate is > 0
-                && song.Bitrate.Value <= resolvedBitrate;
-
-            if (!shouldSkip)
+            if (!KeepsOriginal(skipSmaller ?? true, sourceExt, song.Bitrate, resolvedBitrate))
             {
                 if (transcodeCache is null)
-                    return Results.Problem(
-                        detail: "Audio transcoding is not available on this server.",
-                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                    return TranscodingNotAvailable();
 
-                var transcoded = await transcodeCache.GetOrTranscodeAsync(
-                    resolvedPath, streamFormat, resolvedBitrate, DecodePool.Library, ct);
-
-                switch (transcoded.Outcome)
-                {
-                    case TranscodeOutcome.Busy:
-                        return new RetryAfterProblemResult(
-                            "The server is busy transcoding other streams. Try again shortly.",
-                            StatusCodes.Status503ServiceUnavailable,
-                            retryAfterSeconds: 2);
-                    case TranscodeOutcome.Unavailable:
-                        return Results.Problem(
-                            detail: "Audio transcoding is unavailable because ffmpeg is not installed.",
-                            statusCode: StatusCodes.Status503ServiceUnavailable);
-                    case TranscodeOutcome.Failed:
-                        return Results.Problem(
-                            detail: "The server could not transcode this track for download.",
-                            statusCode: StatusCodes.Status500InternalServerError);
-                }
-
-                var cachedStream = await RunMediaIoAsync(
-                    () => TryOpenMediaReadStream(transcoded.FilePath!, ct),
-                    ct,
-                    onCanceled: static s => s?.Dispose());
-                if (cachedStream is null)
-                    return Results.Problem(
-                        detail: "The transcoded track could not be opened for download.",
-                        statusCode: StatusCodes.Status500InternalServerError);
-
-                var transcodedExt = StreamFormats.FileExtensionFor(streamFormat);
                 var transcodedFileName = DownloadFilename.ForSong(
-                    song.TrackNumber, artist, song.Title, song.FileName, transcodedExt);
-                var entityTag = transcoded.ETag is not null
-                    ? Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(transcoded.ETag)
-                    : null;
-
-                return Results.File(
-                    cachedStream,
-                    contentType: transcoded.ContentType ?? StreamFormats.ContentTypeFor(streamFormat),
-                    fileDownloadName: transcodedFileName,
-                    entityTag: entityTag,
-                    enableRangeProcessing: true);
+                    song.TrackNumber, artist, song.Title, song.FileName, StreamFormats.FileExtensionFor(streamFormat));
+                return await ServeTranscodedAsync(
+                    transcodeCache, resolvedPath, streamFormat, resolvedBitrate, DecodePool.Library, transcodedFileName, ct);
             }
         }
 
@@ -1384,17 +1339,10 @@ public static class SongsEndpoints
             var ext = !string.IsNullOrWhiteSpace(sourceExtension)
                 ? sourceExtension
                 : Path.GetExtension(resolvedPath);
-            var skipTranscode = skipSmaller
-                && AudioQuality.TierFor(ext) == AudioCodecTier.Lossy
-                && sourceBitrate is > 0
-                && sourceBitrate.Value <= resolvedBitrate;
-
-            if (!skipTranscode)
+            if (!KeepsOriginal(skipSmaller, ext, sourceBitrate, resolvedBitrate))
             {
                 if (transcodeCache is null)
-                    return Results.Problem(
-                        detail: "Audio transcoding is not available on this server.",
-                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                    return TranscodingNotAvailable();
 
                 if (streamFormat == StreamFormat.Mp3 && transcodeCache is ILiveMp3Transcoder liveMp3)
                 {
@@ -1446,43 +1394,8 @@ public static class SongsEndpoints
                     }
                 }
 
-                var transcoded = await transcodeCache.GetOrTranscodeAsync(
-                    resolvedPath, streamFormat, resolvedBitrate, decodePool, ct);
-
-                switch (transcoded.Outcome)
-                {
-                    case TranscodeOutcome.Busy:
-                        return new RetryAfterProblemResult(
-                            "The server is busy transcoding other streams. Try again shortly.",
-                            StatusCodes.Status503ServiceUnavailable,
-                            retryAfterSeconds: 2);
-                    case TranscodeOutcome.Unavailable:
-                        return Results.Problem(
-                            detail: "Audio transcoding is unavailable because ffmpeg is not installed.",
-                            statusCode: StatusCodes.Status503ServiceUnavailable);
-                    case TranscodeOutcome.Failed:
-                        return Results.Problem(
-                            detail: "The server could not transcode this track for playback.",
-                            statusCode: StatusCodes.Status500InternalServerError);
-                }
-
-                var cachedStream = await RunMediaIoAsync(
-                    () => TryOpenMediaReadStream(transcoded.FilePath!, ct),
-                    ct,
-                    onCanceled: static s => s?.Dispose());
-                if (cachedStream is null)
-                    return Results.Problem(
-                        detail: "The transcoded track could not be opened for streaming.",
-                        statusCode: StatusCodes.Status500InternalServerError);
-
-                var entityTag = transcoded.ETag is not null
-                    ? Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(transcoded.ETag)
-                    : null;
-                return Results.Stream(
-                    cachedStream,
-                    contentType: transcoded.ContentType ?? StreamFormats.ContentTypeFor(streamFormat),
-                    entityTag: entityTag,
-                    enableRangeProcessing: true);
+                return await ServeTranscodedAsync(
+                    transcodeCache, resolvedPath, streamFormat, resolvedBitrate, decodePool, downloadName: null, ct);
             }
         }
 
@@ -1498,6 +1411,64 @@ public static class SongsEndpoints
         var mimeType = DownloadFilename.MimeTypeForExtension(Path.GetExtension(filePath));
 
         return Results.Stream(stream, contentType: mimeType, enableRangeProcessing: true);
+    }
+
+    /// <summary>A lossy source already at or under the asked bitrate is served as it is, not encoded again.</summary>
+    private static bool KeepsOriginal(bool skipSmaller, string? extension, int? sourceBitrate, int bitrate) =>
+        skipSmaller
+        && AudioQuality.TierFor(extension) == AudioCodecTier.Lossy
+        && sourceBitrate is > 0
+        && sourceBitrate.Value <= bitrate;
+
+    private static IResult TranscodingNotAvailable() => Results.Problem(
+        detail: "Audio transcoding is not available on this server.",
+        statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    /// <param name="downloadName">The name to save the file under; null plays it in place.</param>
+    private static async Task<IResult> ServeTranscodedAsync(
+        ITranscodeCacheService transcodeCache,
+        string path,
+        StreamFormat format,
+        int bitrate,
+        DecodePool decodePool,
+        string? downloadName,
+        CancellationToken ct)
+    {
+        var transcoded = await transcodeCache.GetOrTranscodeAsync(path, format, bitrate, decodePool, ct);
+        switch (transcoded.Outcome)
+        {
+            case TranscodeOutcome.Busy:
+                return new RetryAfterProblemResult(
+                    "The server is busy transcoding other streams. Try again shortly.",
+                    StatusCodes.Status503ServiceUnavailable,
+                    retryAfterSeconds: 2);
+            case TranscodeOutcome.Unavailable:
+                return Results.Problem(
+                    detail: "Audio transcoding is unavailable because ffmpeg is not installed.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            case TranscodeOutcome.Failed:
+                return Results.Problem(
+                    detail: $"The server could not transcode this track for {(downloadName is null ? "playback" : "download")}.",
+                    statusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        var stream = await RunMediaIoAsync(
+            () => TryOpenMediaReadStream(transcoded.FilePath!, ct),
+            ct,
+            onCanceled: static s => s?.Dispose());
+        if (stream is null)
+            return Results.Problem(
+                detail: $"The transcoded track could not be opened for {(downloadName is null ? "streaming" : "download")}.",
+                statusCode: StatusCodes.Status500InternalServerError);
+
+        return Results.Stream(
+            stream,
+            contentType: transcoded.ContentType ?? StreamFormats.ContentTypeFor(format),
+            fileDownloadName: downloadName,
+            entityTag: transcoded.ETag is null
+                ? null
+                : Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(transcoded.ETag),
+            enableRangeProcessing: true);
     }
 
     private static IResult AudioFileNotFound(string? sourcePath, string? destinationPath, bool includePaths) =>
@@ -1804,8 +1775,7 @@ public static class SongsEndpoints
     ///
     /// <para>
     /// This is the slow path: it stats/probes the filesystem and may read embedded art via TagLib.
-    /// When <paramref name="coverCache"/> is given, the resolution is stored in it so later requests
-    /// take the warm path in <see cref="TryServeCachedCoverAsync"/>, and the grid thumbnail sizes
+    /// The resolution is stored in <paramref name="coverCache"/> so later requests take the warm path in <see cref="TryServeCachedCoverAsync"/>, and the grid thumbnail sizes
     /// are prewarmed in the background. <paramref name="resolveMusicVideoThumbnail"/> runs only when
     /// no real cover art resolved — the common artful case skips that query altogether.
     /// </para>
@@ -1814,13 +1784,13 @@ public static class SongsEndpoints
         SongMediaRef song,
         ICoverArtResolver coverArtResolver,
         ICoverThumbnailService thumbnails,
-        ICoverResolutionCache? coverCache,
+        ICoverResolutionCache coverCache,
         HttpContext http,
         int? size,
-        Func<Task<string?>>? resolveMusicVideoThumbnail = null,
-        string? thumbCacheControl = null,
-        string? fullCacheControl = null,
-        string? version = null)
+        Func<Task<string?>>? resolveMusicVideoThumbnail,
+        string thumbCacheControl,
+        string fullCacheControl,
+        string version)
     {
         var ioCt = http.RequestAborted;
         var filePath = await RunCoverIoAsync(() => ResolveAudioFilePath(song.DestinationPath, song.SourcePath), ioCt);
@@ -1833,7 +1803,6 @@ public static class SongsEndpoints
         // Remembers what was found, so that warm requests skip the directory scan / TagLib / probes.
         async Task RememberAsync(ResolvedCover? found, string identity, string? videoThumbnail)
         {
-            if (coverCache is null) return;
             var identityStamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(identity), ioCt);
             coverCache.Store(song.Id, new CoverResolutionEntry(
                 AudioFilePath: filePath,
@@ -1842,7 +1811,7 @@ public static class SongsEndpoints
                 IdentityPath: identity,
                 IdentityStamp: identityStamp,
                 VideoThumbnailPath: videoThumbnail,
-                Version: version ?? CoverVersionStamp.ForMedia(song),
+                Version: version,
                 LastStatAtUtc: DateTime.UtcNow));
         }
 
@@ -1857,7 +1826,7 @@ public static class SongsEndpoints
             if (cached?.FilePath is not null)
             {
                 await RememberAsync(folderCover, fastIdentity, videoThumbnail: null);
-                http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";
+                http.Response.Headers.CacheControl = thumbCacheControl;
                 return Results.File(cached.FilePath, contentType: cached.ContentType);
             }
         }
@@ -1898,25 +1867,21 @@ public static class SongsEndpoints
         if (cover is null)
             return Results.NotFound();
 
-        if (coverCache is not null)
-        {
-            var identity = cover.FilePath ?? coverSourceAudioPath;
-            await RememberAsync(cover, identity, videoThumb);
+        var identity = cover.FilePath ?? coverSourceAudioPath;
+        await RememberAsync(cover, identity, videoThumb);
 
-            // Prewarm the grid thumbnail sizes in the background so a scroll never pays the
-            // first-generation cost.
-            thumbnails.Prewarm(cover, identity);
-        }
+        // Prewarm the grid thumbnail sizes in the background so a scroll never pays the
+        // first-generation cost.
+        thumbnails.Prewarm(cover, identity);
 
         // A `?size=` request gets a small cached WebP thumbnail instead of the multi-MB original —
         // this is what the album grid uses so scrolling doesn't download full-resolution art.
         if (size is int requested && requested > 0)
         {
-            var identity = cover.FilePath ?? coverSourceAudioPath;
             var thumb = await thumbnails.GetThumbnailAsync(cover, identity, requested, ioCt);
             if (thumb?.FilePath is not null)
             {
-                http.Response.Headers.CacheControl = thumbCacheControl ?? "private, max-age=604800";
+                http.Response.Headers.CacheControl = thumbCacheControl;
                 return Results.File(thumb.FilePath, contentType: thumb.ContentType);
             }
             // Thumbnailing failed (corrupt image) — fall through to the original below.
@@ -1924,7 +1889,7 @@ public static class SongsEndpoints
 
         // Covers rarely change; let the browser cache them. Private because they're served through
         // the per-user authenticated proxy.
-        http.Response.Headers.CacheControl = fullCacheControl ?? "private, max-age=86400";
+        http.Response.Headers.CacheControl = fullCacheControl;
 
         return cover.FilePath is not null
             ? Results.File(cover.FilePath, contentType: cover.ContentType)
@@ -2044,7 +2009,6 @@ public static class SongsEndpoints
         }
         else
         {
-            song.EnrichmentStatus = EnrichmentStatus.NeedsReview;
             song.MatchedBy = null;
             song.MatchConfidence = null;
             song.MatchWarnings = null;
@@ -2324,8 +2288,6 @@ public static class SongsEndpoints
                 continue;
             }
 
-            song.EnrichmentStatus = EnrichmentStatus.Matched;
-            song.EnrichmentError = null;
             song.LockManualApproval();
             song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
             approvedIds.Add(song.Id);

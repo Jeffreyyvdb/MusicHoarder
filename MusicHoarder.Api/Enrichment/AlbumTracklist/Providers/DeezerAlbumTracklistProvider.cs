@@ -1,5 +1,4 @@
 using MusicHoarder.Api.Deezer;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
@@ -9,8 +8,6 @@ public sealed class DeezerAlbumTracklistProvider(
     IDeezerCatalogService deezer) : IAlbumTracklistProvider
 {
     public EnrichmentProvider Source => EnrichmentProvider.Deezer;
-
-    public bool IsEnabled(MusicEnricherOptions options) => options.EnableDeezerProvider;
 
     public async Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
     {

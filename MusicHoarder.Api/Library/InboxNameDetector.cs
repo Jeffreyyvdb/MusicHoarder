@@ -205,7 +205,7 @@ public sealed class InboxNameDetector(
                  FROM {Table<ArtistAlias>()} a),
               (SELECT {RowVersions.FoldSql("m", Column<SongMetadataChange>(nameof(SongMetadataChange.Id)), RowVersions.Physical("m"))}
                  FROM {Table<SongMetadataChange>()} m
-                WHERE m.{Column<SongMetadataChange>(nameof(SongMetadataChange.Source))} = '{AlbumSplitHealer.ChangeSource}'
+                WHERE m.{Column<SongMetadataChange>(nameof(SongMetadataChange.Source))} = '{SongChangeAudit.AlbumIdentityHeal}'
                   AND m.{Column<SongMetadataChange>(nameof(SongMetadataChange.FieldName))} = '{nameof(SongMetadata.AlbumArtist)}')
             ) AS "Value"
             """;

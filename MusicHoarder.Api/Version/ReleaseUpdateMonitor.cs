@@ -21,12 +21,6 @@ public record ReleaseUpdateSnapshot(
     string? LatestTag = null,
     bool? RunningBuildHasLatest = null);
 
-public interface IReleaseUpdateMonitor
-{
-    /// <summary>The most recent successful lookup. Never blocks; safe to read on a request thread.</summary>
-    ReleaseUpdateSnapshot Current { get; }
-}
-
 /// <summary>
 /// Periodically polls the GitHub Releases API for the project's latest release so the frontend can
 /// surface a "new version available" banner to self-hosters whose deployment tooling doesn't auto-update
@@ -39,7 +33,7 @@ public class ReleaseUpdateMonitor(
     IHttpClientFactory httpClientFactory,
     IOptions<MusicEnricherOptions> options,
     ILogger<ReleaseUpdateMonitor> logger)
-    : BackgroundService, IReleaseUpdateMonitor
+    : BackgroundService
 {
     public const string HttpClientName = "github-releases";
 
@@ -51,6 +45,7 @@ public class ReleaseUpdateMonitor(
 
     private string? _etag;
 
+    /// <summary>The most recent successful lookup. Never blocks; safe to read on a request thread.</summary>
     public ReleaseUpdateSnapshot Current => _current;
 
     /// <summary>The running build's version; settable so tests can stand in an edge build.</summary>

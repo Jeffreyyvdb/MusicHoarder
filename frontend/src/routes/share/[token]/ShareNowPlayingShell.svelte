@@ -11,7 +11,7 @@
   import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import type { ShareAudioController, ShareAudioTrack } from './share-audio-controller.svelte.ts';
   import ShareCover from './ShareCover.svelte';
-  import ShareVolumeControl from './ShareVolumeControl.svelte';
+  import VolumeSlider from '#lib/components/file-browser/now-playing/VolumeSlider.svelte';
 
   type Props = {
     controller: ShareAudioController;
@@ -29,14 +29,12 @@
     showQueuePreview?: boolean;
     queuePreview?: readonly QueuePreviewEntry[];
     onShowArtwork: () => void;
-    headerLeft?: Snippet;
-    headerCenter?: Snippet;
-    headerRight?: Snippet;
+    headerLeft: Snippet;
+    headerCenter: Snippet;
+    headerRight: Snippet;
     titleBlock: Snippet;
     transport: Snippet<[layout?: Snippet<[Snippet, Snippet, Snippet]>]>;
     bottomRow: Snippet;
-    playerLabel?: string;
-    condensedTitleTag?: 'h1' | 'h2';
     modeContent: Snippet;
   };
 
@@ -62,8 +60,6 @@
     titleBlock,
     transport,
     bottomRow,
-    playerLabel = 'Now playing',
-    condensedTitleTag,
     modeContent
   }: Props = $props();
 
@@ -255,23 +251,13 @@
 {#snippet topBar()}
   <div class="shrink-0 touch-none select-none">
     <div class="flex h-14 items-center gap-1 px-2">
-      {#if stage === null && headerLeft}
+      {#if stage === null}
         {@render headerLeft()}
-      {/if}
-      {#if stage !== null}
-        {#if condensedTitleTag}
-          <svelte:element this={condensedTitleTag} class="flex min-w-0 flex-1">
-            {@render condensedTrackButton()}
-          </svelte:element>
-        {:else}
-          {@render condensedTrackButton()}
-        {/if}
-      {:else if headerCenter}
         {@render headerCenter()}
       {:else}
-        <div class="flex-1"></div>
+        <h1 class="flex min-w-0 flex-1">{@render condensedTrackButton()}</h1>
       {/if}
-      {@render headerRight?.()}
+      {@render headerRight()}
     </div>
   </div>
 {/snippet}
@@ -279,17 +265,9 @@
 <div class="flex h-full max-h-full min-h-0 flex-col" data-drag-ignore={wide || undefined}>
   {#if wide}
     <header class="flex shrink-0 items-center justify-between px-5 pt-3 pb-1">
-      {#if headerLeft}
-        {@render headerLeft()}
-      {:else}
-        <div class="w-11 shrink-0"></div>
-      {/if}
-      {#if headerCenter}
-        {@render headerCenter()}
-      {:else}
-        <div class="flex-1"></div>
-      {/if}
-      {@render headerRight?.()}
+      {@render headerLeft()}
+      {@render headerCenter()}
+      {@render headerRight()}
     </header>
     <div
       class={[
@@ -301,7 +279,7 @@
       data-mh-np-layout={playerOnly ? 'solo' : 'split'}
     >
       <aside
-        aria-label={playerLabel}
+        aria-label="Now playing"
         class="-mx-12 -mb-8 flex min-h-0 flex-col"
         bind:this={asideEl}
       >
@@ -351,7 +329,7 @@
               <div class="mt-5" data-mh-np="keys">{@render transport()}</div>
               <div class="mt-2" data-mh-np="modes">{@render bottomRow()}</div>
               <div class="mt-4 hidden pointer-fine:block" data-mh-np="volume">
-                <ShareVolumeControl {controller} />
+                <VolumeSlider player={controller} />
               </div>
             </div>
           {/if}
@@ -455,7 +433,7 @@
           <div class="mt-1" data-mh-np="modes">{@render bottomRow()}</div>
           {#if !showDevice}
             <div class="mt-3 hidden md:pointer-fine:block" data-mh-np="volume">
-              <ShareVolumeControl {controller} />
+              <VolumeSlider player={controller} />
             </div>
           {/if}
         </footer>

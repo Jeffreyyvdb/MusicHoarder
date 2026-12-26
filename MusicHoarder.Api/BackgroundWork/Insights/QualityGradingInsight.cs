@@ -92,12 +92,6 @@ public sealed class QualityGradingInsight(
         public int Rate7dCount { get; init; }
     }
 
-    private sealed class DailyTotalSqlRow
-    {
-        public DateTime DayUtc { get; init; }
-        public int Count { get; init; }
-    }
-
     private sealed class DailyVerdictSqlRow
     {
         public DateTime DayUtc { get; init; }
@@ -138,7 +132,7 @@ public sealed class QualityGradingInsight(
 
         var trendStartUtc = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddDays(-(TimeBuckets.TrendDays - 1));
         var trendEndExclusiveUtc = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddDays(1);
-        var dailyTotals = await QueryDailyTotalsSqlAsync(context, filterUserId, trendStartUtc, trendEndExclusiveUtc, ct);
+        var dailyTotals = await QueryDailyVerdictsSqlAsync(context, filterUserId, trendStartUtc, trendEndExclusiveUtc, ct);
         var trend = TimeBuckets.DailyTotals(
             now, TimeBuckets.TrendDays,
             dailyTotals.Select(r => (DateTime.SpecifyKind(r.DayUtc, DateTimeKind.Utc), (double)r.Count)));
@@ -429,32 +423,6 @@ public sealed class QualityGradingInsight(
         return row ?? new ActivitySummarySqlRow();
     }
 
-    private static async Task<List<DailyTotalSqlRow>> QueryDailyTotalsSqlAsync(
-        MusicHoarderDbContext context, Guid? filterUserId, DateTime startUtc, DateTime endExclusiveUtc, CancellationToken ct)
-    {
-        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
-        var sql = $"""
-            SELECT
-                DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
-                COUNT(*)::int AS "Count"
-            FROM "SongQualityGrades" g
-            WHERE g."GradedAtUtc" >= @startUtc
-              AND g."GradedAtUtc" < @endExclusiveUtc
-              {ownerAnd}
-            GROUP BY 1
-            ORDER BY 1
-            """;
-
-        return await context.Database
-            .SqlQueryRaw<DailyTotalSqlRow>(
-                sql,
-                WithOptionalOwner(
-                    filterUserId,
-                    new NpgsqlParameter<DateTime>("startUtc", startUtc),
-                    new NpgsqlParameter<DateTime>("endExclusiveUtc", endExclusiveUtc)))
-            .ToListAsync(ct);
-    }
-
     private static async Task<List<DailyVerdictSqlRow>> QueryDailyVerdictsSqlAsync(
         MusicHoarderDbContext context, Guid? filterUserId, DateTime startUtc, DateTime endExclusiveUtc, CancellationToken ct)
     {
@@ -555,9 +523,6 @@ public sealed class QualityGradingInsight(
         var summary = new SummaryData(now, songs.Count, waiting, lastWorkedAtUtc, trend, rate, offReason);
         return new DetailData(summary, current, histogram, outdated, dailyByVerdict);
     }
-
-    public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
-        => SummarizeAsync(db, ct);
 
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
         => Summarize(await LoadSummaryAsync(context, ct));

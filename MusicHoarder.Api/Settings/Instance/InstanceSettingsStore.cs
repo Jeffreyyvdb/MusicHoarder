@@ -126,16 +126,11 @@ public sealed class InstanceSettingsStore
             var nextBoundOrigins = new Dictionary<string, string>(boundOrigins, StringComparer.Ordinal);
             foreach (var (def, change) in edit.Edits)
             {
+                nextBoundOrigins.Remove(def.Key);
                 if (change.IsClear)
-                {
                     saved.Remove(def.Key);
-                    nextBoundOrigins.Remove(def.Key);
-                }
                 else
-                {
                     saved[def.Key] = change.Value;
-                    nextBoundOrigins.Remove(def.Key);
-                }
             }
 
             // An edit lifts the quarantine of the options types it touches, since it may be the fix.

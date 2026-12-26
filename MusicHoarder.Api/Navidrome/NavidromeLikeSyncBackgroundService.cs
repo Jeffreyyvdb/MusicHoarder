@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Providers;
 
@@ -63,14 +64,8 @@ public sealed class NavidromeLikeSyncBackgroundService(
             }
             else
             {
-                try
-                {
-                    await Task.Delay(delay, ct);
-                }
-                catch (OperationCanceledException)
-                {
+                if (!await BackgroundDelay.DelayAsync(delay, ct))
                     return;
-                }
             }
         }
     }

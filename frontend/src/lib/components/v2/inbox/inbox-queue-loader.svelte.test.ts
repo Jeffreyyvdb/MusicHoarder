@@ -27,7 +27,7 @@ describe('createInboxQueueLoader', () => {
     expect(loader.refreshError).toBeNull();
     expect(onSuccess).not.toHaveBeenCalled();
 
-    const retrying = loader.retry();
+    const retrying = loader.load();
     expect(loader.loading).toBe(true);
     expect(loader.refreshing).toBe(false);
     expect(loader.error).toBeNull();
@@ -52,7 +52,7 @@ describe('createInboxQueueLoader', () => {
 
     expect(loader.hasLoaded).toBe(false);
 
-    const pending = loader.refresh();
+    const pending = loader.load();
     expect(loader.loading).toBe(true);
     expect(loader.refreshing).toBe(false);
 
@@ -89,7 +89,7 @@ describe('createInboxQueueLoader', () => {
     expect(loader.hasLoaded).toBe(true);
 
     // Trigger manual refresh after initial load.
-    const failingRefresh = loader.refresh();
+    const failingRefresh = loader.load();
     expect(loader.loading).toBe(false);
     expect(loader.refreshing).toBe(true);
     expect(loader.error).toBeNull();
@@ -110,7 +110,7 @@ describe('createInboxQueueLoader', () => {
     expect(items).toEqual(['initial-1', 'initial-2']);
 
     // Retry refreshes again and clears any error on success.
-    const retrying = loader.retry();
+    const retrying = loader.load();
     expect(loader.loading).toBe(false);
     expect(loader.refreshing).toBe(true);
 
@@ -138,10 +138,10 @@ describe('createInboxQueueLoader', () => {
     });
 
     await loader.load();
-    await loader.refresh();
+    await loader.load();
     expect(loader.refreshError).toBe('Temporary outage');
 
-    const retrying = loader.retry();
+    const retrying = loader.load();
     expect(loader.refreshing).toBe(true);
     expect(loader.refreshError).toBe('Temporary outage');
 
@@ -167,11 +167,11 @@ describe('createInboxQueueLoader', () => {
     await loader.load();
     expect(loader.error).toBe('Fallback initial error');
 
-    await loader.retry();
+    await loader.load();
     expect(loader.hasLoaded).toBe(true);
     expect(loader.error).toBeNull();
 
-    await loader.refresh();
+    await loader.load();
     expect(loader.refreshError).toBe('Fallback refresh error');
   });
 
@@ -205,8 +205,8 @@ describe('createInboxQueueLoader', () => {
     expect(items).toEqual(['seed']);
 
     // Start post-decision reload, then overlap with manual refresh.
-    const p1 = loader.refresh();
-    const p2 = loader.refresh();
+    const p1 = loader.load();
+    const p2 = loader.load();
     expect(loader.refreshing).toBe(true);
 
     // Newer manual refresh settles first.
@@ -222,8 +222,8 @@ describe('createInboxQueueLoader', () => {
     expect(onSuccess).toHaveBeenCalledTimes(2);
 
     // Overlap a failing stale request with a succeeding latest request.
-    const p3 = loader.refresh();
-    const p4 = loader.refresh();
+    const p3 = loader.load();
+    const p4 = loader.load();
     expect(loader.refreshing).toBe(true);
 
     staleRejectionReq.reject(new Error('stale failure'));

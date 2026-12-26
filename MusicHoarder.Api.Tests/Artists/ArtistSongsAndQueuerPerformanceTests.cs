@@ -535,7 +535,7 @@ public class ArtistSongsAndQueuerPerformanceTests
         Assert.InRange(deezer.PeakConcurrency, 2, 4);
 
         // SaveChangesAsync scales with window count (3 windows x 2 saves = 6), not release count (10 x 2 = 20).
-        Assert.InRange(interceptor.SaveChangesCount, 1, 6);
+        Assert.InRange(interceptor.Count, 1, 6);
     }
 
     [Fact]
@@ -595,21 +595,6 @@ public class ArtistSongsAndQueuerPerformanceTests
             }
         }
         return deezer;
-    }
-
-    private sealed class SaveChangesCountingInterceptor : SaveChangesInterceptor
-    {
-        private int _count;
-        public int SaveChangesCount => Volatile.Read(ref _count);
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData,
-            InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref _count);
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
     }
 
     private sealed class DelayedDeezerCatalogService(TimeSpan delay) : MusicHoarder.Api.Deezer.IDeezerCatalogService

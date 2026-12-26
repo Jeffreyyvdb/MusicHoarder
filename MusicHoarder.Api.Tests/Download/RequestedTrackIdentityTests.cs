@@ -70,7 +70,7 @@ public sealed class RequestedTrackIdentityTests
     private async Task<WishlistItem> Filled(WishlistItem item)
     {
         var identity = new RequestedTrackIdentity(
-            new NoCredentials(), null!, _deezer, NullLogger<RequestedTrackIdentity>.Instance);
+            new FakeSpotifyCredentials(), null!, _deezer, NullLogger<RequestedTrackIdentity>.Instance);
         await identity.FillAsync([item], concurrency: 2, default);
         return item;
     }
@@ -81,10 +81,4 @@ public sealed class RequestedTrackIdentityTests
     private static DeezerCatalogTrack Hit(
         string id, string artist, string title, int durationMs, string? isrc = null, string album = "Album") =>
         new(id, title, artist, album, null, null, durationMs, isrc);
-
-    private sealed class NoCredentials : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default) =>
-            Task.FromResult<(string?, string?)>((null, null));
-    }
 }

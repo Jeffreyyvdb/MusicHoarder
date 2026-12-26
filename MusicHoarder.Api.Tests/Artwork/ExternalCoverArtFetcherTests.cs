@@ -292,7 +292,7 @@ public class ExternalCoverArtFetcherTests
         configure?.Invoke(options);
 
         var wrappedOptions = Microsoft.Extensions.Options.Options.Create(options);
-        var credentials = new StubCredentials(spotifyCredentials);
+        var credentials = spotifyCredentials ? new FakeSpotifyCredentials("id", "secret") : new FakeSpotifyCredentials();
         var downloader = new CoverImageDownloader(
             new HttpClient(http ?? new UrlKeyedImageHandler()),
             wrappedOptions,
@@ -319,12 +319,6 @@ public class ExternalCoverArtFetcherTests
             credentials,
             registry,
             NullLogger<ExternalCoverArtFetcher>.Instance);
-    }
-
-    private sealed class StubCredentials(bool hasCredentials) : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default)
-            => Task.FromResult(hasCredentials ? ((string?)"id", (string?)"secret") : (null, null));
     }
 
     private sealed class StubSpotifyCatalog : ISpotifyCatalogSearchService

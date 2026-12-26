@@ -26,14 +26,8 @@ export type TrackSavedResult = {
 export interface PipelineErrorsState {
   failedEnrichment: FailedEnrichmentItem[];
   quarantined: QuarantinedBuildItem[];
-  loading: boolean;
-  loadError: string | null;
-  retryingAll: boolean;
-  rebuildingAll: boolean;
   busyFailedIds: Set<number>;
   busyQuarantinedIds: Set<number>;
-  editTarget: EditableErrorItem | null;
-  editOpen: boolean;
 }
 
 export interface PipelineErrorsControllerDeps {
@@ -166,13 +160,7 @@ export function createPipelineErrorsController(deps: PipelineErrorsControllerDep
   }
 
   function openEditTags(item: EditableErrorItem) {
-    deps.setEditTarget({
-      id: item.id,
-      title: item.title,
-      artist: item.artist,
-      album: item.album,
-      fileName: item.fileName
-    });
+    deps.setEditTarget(item);
     deps.setEditOpen(true);
   }
 

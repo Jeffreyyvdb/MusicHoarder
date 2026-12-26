@@ -87,8 +87,6 @@ public sealed class LibraryPlaylistExporter(
         // Phase 1 (unlocked): run read-only EF Core queries and build M3U content outside
         // PlaylistFolder.Lock so interactive playlist/wishlist mutations never stall behind them.
         var prepared = await PrepareAsync(playlistsDir, ct);
-        if (prepared.Count == 0)
-            return new LibraryPlaylistExportResult(0, 0, 0);
 
         // Phase 2: stage each changed playlist outside PlaylistFolder.Lock, then commit one
         // playlist at a time under PlaylistFolder.Lock.
@@ -272,8 +270,7 @@ public sealed class LibraryPlaylistExporter(
                     removed = 1;
                 }
 
-                if (!string.Equals(playlist.ExportFilePath, filePath, StringComparison.Ordinal))
-                    playlist.ExportFilePath = filePath;
+                playlist.ExportFilePath = filePath;
                 playlist.ExportedAtUtc = now;
 
                 await db.SaveChangesAsync(ct);
@@ -313,12 +310,7 @@ public sealed class LibraryPlaylistExporter(
             .ToListAsync(ct);
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in synced)
-        {
-            if (Path.GetFileName(path) is { Length: > 0 } name)
-                used.Add(name);
-        }
-        foreach (var path in local)
+        foreach (var path in synced.Concat(local))
         {
             if (Path.GetFileName(path) is { Length: > 0 } name)
                 used.Add(name);

@@ -481,17 +481,11 @@ public class ArtistImageServiceTests
             db,
             deezer,
             spotify,
-            new StubCredentials(hasSpotifyCredentials),
+            hasSpotifyCredentials ? new FakeSpotifyCredentials("id", "secret") : new FakeSpotifyCredentials(),
             known,
             prefetcher,
             Microsoft.Extensions.Options.Options.Create(options));
         return (service, prefetcher, deezer, spotify);
-    }
-
-    private sealed class StubCredentials(bool hasCredentials) : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default)
-            => Task.FromResult(hasCredentials ? ((string?)"id", (string?)"secret") : (null, null));
     }
 
     private sealed class StubDeezer : IDeezerCatalogService

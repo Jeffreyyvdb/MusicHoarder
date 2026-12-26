@@ -29,9 +29,6 @@ public static class VideoAudioAligner
     public static VideoAlignmentResult? EstimateOffset(
         uint[] songFrames, uint[] videoFrames, int maxOffsetFrames, int minOverlapFrames = 80)
     {
-        if (songFrames.Length == 0 || videoFrames.Length == 0 || maxOffsetFrames < 0)
-            return null;
-
         VideoAlignmentResult? best = null;
         for (var offset = -maxOffsetFrames; offset <= maxOffsetFrames; offset++)
         {

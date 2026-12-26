@@ -8,11 +8,8 @@
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
-  import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
-  import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
-  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { loadCommandPalette, prefetchViews } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -64,15 +61,8 @@
     };
   });
 
-  // Admins only: a demo session has no pipeline stream, so its dot could only ever lie.
-  const running = $derived(isAdmin(user) && pipelineOverlay.isAnyRunning);
-  // The same figure as the sidebar's Inbox badge and the sum of the Inbox hub's first section —
-  // see nav-badges.svelte.ts.
-  const inboxBadge = $derived(inboxBadgeCount());
-
   function badgeFor(tab: NavTab): number | null {
-    if (tab.badge === 'chats') return chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null;
-    return tab.badge === 'inbox' && inboxBadge != null && inboxBadge > 0 ? inboxBadge : null;
+    return tab.badge === 'chats' && chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null;
   }
 
   function onTabClick(event: MouseEvent, tab: NavTab) {
@@ -100,20 +90,15 @@
     >
       {#each tabs as tab (tab.id)}
         {@const isActive = tab.id === activeId}
-        {@const live = Boolean(tab.live && running)}
         {@const badge = badgeFor(tab)}
-        {@const extras = [
-          live ? 'pipeline running' : null,
-          badge != null
-            ? `${badge > 99 ? 'more than 99' : badge} ${tab.badge === 'chats' ? 'unread messages' : 'items need review'}`
-            : null
-        ].filter((s) => s != null)}
         <a
           href={tabMemory.hrefFor(tab)}
           onclick={(e) => onTabClick(e, tab)}
           data-active={isActive || undefined}
           aria-current={isActive ? 'page' : undefined}
-          aria-label={extras.length ? `${tab.label}, ${extras.join(', ')}` : undefined}
+          aria-label={badge != null
+            ? `${tab.label}, ${badge > 99 ? 'more than 99' : badge} unread messages`
+            : undefined}
           class={cn(
             'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1 focus-visible:outline-hidden',
             'text-foreground data-[active=true]:bg-foreground/[0.08] data-[active=true]:text-tab-active',
@@ -138,12 +123,6 @@
             >
               {badge > 99 ? '99+' : badge}
             </span>
-          {/if}
-          {#if live}
-            <span
-              class="bg-primary mh-v2-pulse absolute top-[7px] left-[calc(50%+11px)] size-2 rounded-full"
-              aria-hidden="true"
-            ></span>
           {/if}
         </a>
       {/each}

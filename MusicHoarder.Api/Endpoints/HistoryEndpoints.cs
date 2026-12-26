@@ -56,7 +56,7 @@ public static class HistoryEndpoints
         return app;
     }
 
-    internal static Task<IResult> GetHistory(
+    internal static async Task<IResult> GetHistory(
         IDbContextFactory<MusicHoarderDbContext> dbFactory,
         IEnumerable<IActivitySource> sources,
         DateTime? from,
@@ -69,41 +69,6 @@ public static class HistoryEndpoints
         int? take,
         CancellationToken ct,
         int maxConcurrency = DefaultMaxSourceConcurrency)
-        => GetHistoryCore(
-            dbFactory, sharedDb: null, sources, from, to, artist, album, category, problems, cursor, take,
-            Math.Max(1, maxConcurrency), ct);
-
-    /// <summary>Single-context overload retained for unit tests that supply a shared InMemory context.</summary>
-    internal static Task<IResult> GetHistory(
-        MusicHoarderDbContext db,
-        IEnumerable<IActivitySource> sources,
-        DateTime? from,
-        DateTime? to,
-        string? artist,
-        string? album,
-        string? category,
-        bool? problems,
-        string? cursor,
-        int? take,
-        CancellationToken ct)
-        => GetHistoryCore(
-            dbFactory: null, sharedDb: db, sources, from, to, artist, album, category, problems, cursor, take,
-            maxConcurrency: 1, ct);
-
-    private static async Task<IResult> GetHistoryCore(
-        IDbContextFactory<MusicHoarderDbContext>? dbFactory,
-        MusicHoarderDbContext? sharedDb,
-        IEnumerable<IActivitySource> sources,
-        DateTime? from,
-        DateTime? to,
-        string? artist,
-        string? album,
-        string? category,
-        bool? problems,
-        string? cursor,
-        int? take,
-        int maxConcurrency,
-        CancellationToken ct)
     {
         var upper = to ?? DateTime.UtcNow;
         var lower = from ?? upper.AddDays(-DefaultWindowDays);
@@ -123,36 +88,14 @@ public static class HistoryEndpoints
             : sources.ToList();
 
         var perSource = new IReadOnlyList<HistorySummary>[activeSources.Count];
-        if (dbFactory is not null && activeSources.Count > 1 && maxConcurrency > 1)
-        {
-            await Parallel.ForEachAsync(
-                Enumerable.Range(0, activeSources.Count),
-                new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = ct },
-                async (index, token) =>
-                {
-                    await using var isolatedDb = await dbFactory.CreateDbContextAsync(token);
-                    perSource[index] = await activeSources[index].CollectAsync(isolatedDb, window, token);
-                });
-        }
-        else
-        {
-            for (var i = 0; i < activeSources.Count; i++)
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, activeSources.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = ct },
+            async (index, token) =>
             {
-                if (dbFactory is not null)
-                {
-                    await using var isolatedDb = await dbFactory.CreateDbContextAsync(ct);
-                    perSource[i] = await activeSources[i].CollectAsync(isolatedDb, window, ct);
-                }
-                else if (sharedDb is not null)
-                {
-                    perSource[i] = await activeSources[i].CollectAsync(sharedDb, window, ct);
-                }
-                else
-                {
-                    perSource[i] = await activeSources[i].CollectAsync(window, ct);
-                }
-            }
-        }
+                await using var isolatedDb = await dbFactory.CreateDbContextAsync(token);
+                perSource[index] = await activeSources[index].CollectAsync(isolatedDb, window, token);
+            });
 
         return Results.Ok(ActivityFeedPage.Build(perSource, artist, album, problems, wanted, cursorAt, cursorId, pageSize));
     }

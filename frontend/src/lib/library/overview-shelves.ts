@@ -3,6 +3,7 @@ import type { LibraryPlaylist } from '#lib/api/playlists.ts';
 import { songLikedTime, type AlbumSummary, type ApiSong } from '#lib/api/songs.ts';
 import {
   compareLibraryItems,
+  parseUtcMs,
   type LibraryCollectionItem,
   type LibraryFeedBase,
   type PlayStatsOverlay
@@ -49,18 +50,8 @@ export type NewToYouCandidate = {
 
 const FAVORITE_CACHE_EXTRA = 16;
 
-function parseUtcMs(value: string | null | undefined): number {
-  if (!value) return 0;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
 function baseNeverPlayed(album: AlbumSummary): boolean {
-  for (const song of album.songs) {
-    const stats: Pick<ApiSong, 'playCount' | 'lastPlayedAtUtc'> = song;
-    if (stats.playCount) return false;
-  }
-  return true;
+  return !album.songs.some((song) => song.playCount);
 }
 
 /**
@@ -184,6 +175,19 @@ export function buildDiscoverAlbumsBase(
   return seededOrder(candidates, (a) => a.key, `${seed}:discover`);
 }
 
+/** The albums of every song played since the base was built. */
+function playedAlbumKeys(
+  playsShown: PlayStatsOverlay,
+  songToAlbumKeys: ReadonlyMap<number, readonly string[]>
+): Set<string> {
+  const played = new Set<string>();
+  for (const [songId, stats] of playsShown) {
+    if (!stats.playCount) continue;
+    for (const key of songToAlbumKeys.get(songId) ?? []) played.add(key);
+  }
+  return played;
+}
+
 /**
  * Filters {@link buildDiscoverAlbumsBase} against live `playsShown` in O(|playsShown| + limit).
  */
@@ -196,21 +200,14 @@ export function applyDiscoverAlbumsOverlay(
   if (limit <= 0 || base.length === 0) return [];
   if (playsShown.size === 0) return base.slice(0, limit);
 
-  let playedAlbumKeys: Set<string> | null = null;
-  for (const [songId, stats] of playsShown) {
-    if (!stats.playCount) continue;
-    const keys = songToAlbumKeys.get(songId);
-    if (!keys) continue;
-    playedAlbumKeys ??= new Set<string>();
-    for (let i = 0; i < keys.length; i++) playedAlbumKeys.add(keys[i]);
-  }
+  const played = playedAlbumKeys(playsShown, songToAlbumKeys);
 
-  if (!playedAlbumKeys) return base.slice(0, limit);
+  if (played.size === 0) return base.slice(0, limit);
 
   const out: AlbumSummary[] = [];
   for (let i = 0; i < base.length && out.length < limit; i++) {
     const album = base[i];
-    if (!playedAlbumKeys.has(album.key)) out.push(album);
+    if (!played.has(album.key)) out.push(album);
   }
   return out;
 }
@@ -257,14 +254,7 @@ export function applyNewToYouAlbumsOverlay(
 ): AlbumSummary[] {
   if (limit <= 0 || base.length === 0) return [];
 
-  let playedAlbumKeys: Set<string> | null = null;
-  for (const [songId, stats] of playsShown) {
-    if (!stats.playCount) continue;
-    const keys = songToAlbumKeys.get(songId);
-    if (!keys) continue;
-    playedAlbumKeys ??= new Set<string>();
-    for (let i = 0; i < keys.length; i++) playedAlbumKeys.add(keys[i]);
-  }
+  const played = playedAlbumKeys(playsShown, songToAlbumKeys);
 
   let likeTouchedAlbumKeys: Set<string> | null = null;
   for (const [songId] of likeOverrides) {
@@ -278,7 +268,7 @@ export function applyNewToYouAlbumsOverlay(
   for (let i = 0; i < base.length && out.length < limit; i++) {
     const entry = base[i];
     const key = entry.album.key;
-    if (playedAlbumKeys?.has(key)) continue;
+    if (played.has(key)) continue;
 
     if (!likeTouchedAlbumKeys?.has(key)) {
       if (entry.baseHasUnlikedFill) out.push(entry.album);

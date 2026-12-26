@@ -20,7 +20,7 @@
     gradeOutdatedAlbums,
     isPermissionError,
     type AlbumQualityOverview,
-    type AlbumQualityRow
+    albumNameHref
   } from '#lib/api-client.ts';
   import { verdictBadge, scoreColor, verdictGlyph } from '#lib/quality-ui.ts';
   import { cn } from '#lib/utils.ts';
@@ -82,15 +82,6 @@
       gradingRun.destroy();
     };
   });
-
-  /** Deep-link to an album in the library (matches AlbumSummary.key). */
-  function albumHref(row: AlbumQualityRow): string {
-    // By the owned songs' names: the provider's title can carry an edition theirs do not.
-    const artist = row.ownedArtist ?? row.artist ?? '';
-    const album = row.ownedAlbum ?? row.album ?? '';
-    const key = `${artist.toLowerCase()}::${album.toLowerCase()}`;
-    return `/library?album=${encodeURIComponent(key)}`;
-  }
 
   async function regrade(outdatedOnly = false) {
     gradeUnavailable = false;
@@ -269,7 +260,7 @@
             </div>
           {:else}
             {#each overview.worstOffenders as row (row.canonicalAlbumId)}
-              <GroupedList.Row href={albumHref(row)} chevron>
+              <GroupedList.Row href={albumNameHref(row.artist, row.album)} chevron>
                 {#snippet leading()}
                   <span
                     class={cn(

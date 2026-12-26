@@ -48,8 +48,8 @@ public sealed class HostedLibraryBuilder(
         // Hashing reads the whole file; do it in parallel, off the context.
         var read = new ConcurrentDictionary<int, AudioFileFacts?>();
         var unreadable = new ConcurrentDictionary<int, bool>();
-        await Parallel.ForEachAsync(
-            songs.Where(NeedsRead),
+        Task ReadAllAsync(IEnumerable<SongMetadata> toRead) => Parallel.ForEachAsync(
+            toRead,
             new ParallelOptions { MaxDegreeOfParallelism = opts.LibraryBuilderWorkerConcurrency, CancellationToken = ct },
             async (song, token) =>
             {
@@ -63,6 +63,8 @@ public sealed class HostedLibraryBuilder(
                     unreadable[song.Id] = true;
                 }
             });
+
+        await ReadAllAsync(songs.Where(NeedsRead));
 
         // Pre-query existing assets for all hashed and content-store candidates outside Claims so
         // any missing content-store asset read or in-place SHA-256 verification runs lock-free.
@@ -95,29 +97,11 @@ public sealed class HostedLibraryBuilder(
         var existingShaSet = existingSnapshot.Select(a => a.Sha256).ToHashSet(StringComparer.Ordinal);
 
         // A content-store file without an AudioAsset row yet needs ReadAsync; do it outside Claims.
-        var missingContentStoreSongs = songs
+        await ReadAllAsync(songs
             .Where(s => contentStoreShas.TryGetValue(s.Id, out var sha)
                 && !existingShaSet.Contains(sha)
                 && File.Exists(s.SourcePath))
-            .ToList();
-        if (missingContentStoreSongs.Count > 0)
-        {
-            await Parallel.ForEachAsync(
-                missingContentStoreSongs,
-                new ParallelOptions { MaxDegreeOfParallelism = opts.LibraryBuilderWorkerConcurrency, CancellationToken = ct },
-                async (song, token) =>
-                {
-                    try
-                    {
-                        read[song.Id] = await registry.ReadAsync(song.SourcePath, token);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        logger.LogWarning(ex, "Hosted build could not read song {SongId}", song.Id);
-                        unreadable[song.Id] = true;
-                    }
-                });
-        }
+            .ToList());
 
         // Verify in-place existing asset files outside Claims (using HashAsync, not TagLib ReadAsync).
         var verifiedStorage = await registry.VerifyStorageAsync(

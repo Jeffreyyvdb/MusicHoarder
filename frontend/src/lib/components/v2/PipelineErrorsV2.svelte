@@ -53,14 +53,8 @@
     getState: () => ({
       failedEnrichment,
       quarantined,
-      loading,
-      loadError,
-      retryingAll,
-      rebuildingAll,
       busyFailedIds,
-      busyQuarantinedIds,
-      editTarget,
-      editOpen
+      busyQuarantinedIds
     }),
     setFailedEnrichment: (items) => {
       failedEnrichment = items;

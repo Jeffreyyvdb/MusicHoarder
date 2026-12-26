@@ -148,6 +148,18 @@ public class LibraryScopeRacePostgresTests
 
         public Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(
             MusicHoarderDbContext db, int songId, CancellationToken ct) => inner.ResolveSongAsync(db, songId, ct);
+
+        public Task<(SongMediaRef Song, LibrarySlice Slice)?> ResolveSongMediaAsync(
+            MusicHoarderDbContext db, int songId, CancellationToken ct) => inner.ResolveSongMediaAsync(db, songId, ct);
+
+        public Task<LibrarySlice?> ResolveSongSliceAsync(
+            MusicHoarderDbContext db, int songId, CancellationToken ct) => inner.ResolveSongSliceAsync(db, songId, ct);
+
+        public Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(
+            MusicHoarderDbContext db, int songId, CancellationToken ct) => inner.ResolveSongForPlayAsync(db, songId, ct);
+
+        public Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(
+            MusicHoarderDbContext db, int songId, CancellationToken ct) => inner.ResolveSongForScrobbleAsync(db, songId, ct);
     }
 
     /// <summary>Three artists of the owner's, two of them shared with the friend by a grant each.</summary>

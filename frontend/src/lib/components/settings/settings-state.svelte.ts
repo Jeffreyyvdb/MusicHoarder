@@ -75,7 +75,7 @@ export type SettingsDrafts = {
 /**
  * Shared reactive state for `/settings` sections.
  *
- * Scoped per `SettingsV2` mount via `createSettingsState()` so in-session section switches reuse
+ * Scoped per `SettingsV2` mount  so in-session section switches reuse
  * cached responses without refetching while leaving `/settings` or running unit tests starts
  * clean. Deduplicates concurrent `fetchSettings` and `fetchProviderModules` calls across sections
  * and keeps cross-section `updateSettings` writes serialized in user order.
@@ -251,8 +251,4 @@ export class SettingsState {
       if (typeof document !== 'undefined') void qualityProgressStore.refresh();
     }
   };
-}
-
-export function createSettingsState(): SettingsState {
-  return new SettingsState();
 }

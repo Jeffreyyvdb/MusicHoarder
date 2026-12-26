@@ -9,12 +9,12 @@ import {
   type PaletteArtistSummary
 } from '#lib/api-client.ts';
 import * as match from '#lib/search/match.ts';
+import { WARM_SLICE } from '#lib/search/match.ts';
 import {
   createPaletteSearchCaches,
   getPaletteArtistSummaries,
   indexPaletteArtists,
-  warmPaletteSearchCache,
-  WARM_SLICE
+  warmPaletteSearchCache
 } from './command-palette-search.ts';
 
 function makeSong(id: number, overrides: Partial<ApiSong> = {}): ApiSong {

@@ -185,7 +185,7 @@ public class SpotiflacSessionOutageTests : IDisposable
         return new StreamingFlacDownloadProvider(
             new StreamingFlacSidecarClient(http, options, NullLogger<StreamingFlacSidecarClient>.Instance),
             catalogSearch: null!, // never asked without Spotify credentials
-            new NoSpotifyCredentials(),
+            new FakeSpotifyCredentials(),
             options,
             EnricherOptions,
             NullLogger<StreamingFlacDownloadProvider>.Instance);
@@ -226,11 +226,5 @@ public class SpotiflacSessionOutageTests : IDisposable
 
         public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct) =>
             Task.FromResult(DownloadResult.Ok(filePath));
-    }
-
-    private sealed class NoSpotifyCredentials : ISpotifyAppCredentialsProvider
-    {
-        public Task<(string? ClientId, string? ClientSecret)> ResolveAsync(CancellationToken ct = default) =>
-            Task.FromResult<(string?, string?)>((null, null));
     }
 }

@@ -18,12 +18,6 @@ public interface IDuplicateDetectionService
     Task<DuplicateDetectionResult> DetectDuplicatesAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Computes a quality score for a song. Codec tier dominates (lossless always beats lossy);
-    /// bitrate breaks ties within a tier. Ties are broken by file size (larger = higher quality).
-    /// </summary>
-    static int QualityScore(SongMetadata song) => AudioQuality.Score(song);
-
-    /// <summary>
     /// Keeper election for a duplicate cluster, shared by detection and the duplicates endpoint. A
     /// user-pinned keeper always wins; otherwise quality first, then metadata trustworthiness (a
     /// Matched copy carries verified tags, while an unmatched twin may be a mislabeled file), then
@@ -32,7 +26,7 @@ public interface IDuplicateDetectionService
     /// </summary>
     static List<SongMetadata> RankKeeperFirst(IEnumerable<SongMetadata> cluster) => cluster
         .OrderByDescending(s => s.DuplicateKeeperPinnedAtUtc ?? DateTime.MinValue)
-        .ThenByDescending(QualityScore)
+        .ThenByDescending(AudioQuality.Score)
         .ThenByDescending(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
         .ThenByDescending(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null))
         .ThenByDescending(s => s.FileSizeBytes)

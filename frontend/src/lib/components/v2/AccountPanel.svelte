@@ -160,11 +160,6 @@
     looping.open(presentation === 'sheet' ? 450 : 200);
   }
 
-  function retryAccounts() {
-    accountsError = false;
-    loadAccounts();
-  }
-
   // ── storage (admin) ─────────────────────────────────────────────────────────
   // The same snapshot, figure and bar as the sidebar footer and the Manage hub (storageSummary).
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
@@ -360,7 +355,7 @@
       <GroupedList.Section header="Accounts on this device">
         {#if accounts === null}
           {#if accountsError}
-            <GroupedList.Row onclick={retryAccounts} label="Couldn’t load accounts">
+            <GroupedList.Row onclick={loadAccounts} label="Couldn’t load accounts">
               {#snippet trailing()}
                 <span class="text-body text-primary">Try again</span>
               {/snippet}
@@ -532,7 +527,7 @@
       {#if accounts === null}
         {#if accountsError}
           <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
-          <DropdownMenu.Item closeOnSelect={false} onSelect={retryAccounts} class="text-xs">
+          <DropdownMenu.Item closeOnSelect={false} onSelect={loadAccounts} class="text-xs">
             Couldn’t load accounts — try again
           </DropdownMenu.Item>
         {:else}

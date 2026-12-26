@@ -197,9 +197,6 @@ public class AlbumCompletionSweep(
             dueSongs.Add(song);
         }
 
-        if (dueSongs.Count == 0)
-            return AlbumCompletionSweepResult.Idle(AlbumCompletionSweepResult.IdleNoCandidates);
-
         var seeds = await LoadFillSeedsAsync(ownerId, dueSongs, opts, ct);
 
         var selected = dueAlbums

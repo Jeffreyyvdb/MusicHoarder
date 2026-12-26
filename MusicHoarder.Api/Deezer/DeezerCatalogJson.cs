@@ -5,7 +5,7 @@ namespace MusicHoarder.Api.Deezer;
 
 /// <summary>
 /// Reads the bodies of Deezer's catalog lookups (track search and detail, album search and
-/// detail, artist search) and its quota-error body into records — the pure half of
+/// detail, artist search), playlists and its quota-error body into records — the pure half of
 /// <see cref="DeezerCatalogService"/>, which keeps the HTTP transport, rate limiting, retries
 /// and caching. A body that is not valid JSON (<see cref="JsonException"/>) yields an empty list
 /// or null rather than throwing, and Deezer's ids are accepted as a JSON number or a string. Deezer
@@ -384,6 +384,71 @@ internal static class DeezerCatalogJson
     }
 
     // --- Field readers ---
+
+    // --- Playlists ---
+
+    internal static DeezerPlaylistSummary? ParsePlaylistSummary(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var playlist = doc.RootElement;
+            if (playlist.ValueKind != JsonValueKind.Object) return null;
+            var id = ReadIdAsString(playlist);
+            if (string.IsNullOrEmpty(id)) return null;
+
+            return new DeezerPlaylistSummary(
+                id,
+                playlist.StringOrNull("title") ?? "",
+                FirstString(playlist, "picture_xl", "picture_big", "picture_medium", "picture"),
+                ReadInt(playlist, "nb_tracks"),
+                playlist.StringOrNull("checksum"));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Null when the body is an error or unreadable, which is not an empty page.</summary>
+    internal static (IReadOnlyList<DeezerPlaylistTrack> Tracks, bool HasNext)? ParsePlaylistTracksPage(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                return null;
+
+            var list = new List<DeezerPlaylistTrack>();
+            foreach (var t in data.EnumerateArray())
+            {
+                if (t.ValueKind != JsonValueKind.Object) continue;
+                var id = ReadIdAsString(t);
+                if (string.IsNullOrEmpty(id)) continue;
+
+                var artist = t.TryGetProperty("artist", out var artistEl) && artistEl.ValueKind == JsonValueKind.Object
+                    ? artistEl.StringOrNull("name") ?? ""
+                    : "";
+                string? album = null;
+                string? cover = null;
+                if (t.TryGetProperty("album", out var albumEl) && albumEl.ValueKind == JsonValueKind.Object)
+                {
+                    album = albumEl.StringOrNull("title").NullIfBlank();
+                    cover = FirstString(albumEl, "cover_medium", "cover_big", "cover_xl", "cover");
+                }
+
+                list.Add(new DeezerPlaylistTrack(
+                    id, t.StringOrNull("title") ?? "", artist, album, ReadInt(t, "duration") * 1000, cover));
+            }
+
+            return (list, !string.IsNullOrEmpty(root.StringOrNull("next")));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static int ReadInt(JsonElement obj, string property) =>
         obj.TryGetProperty(property, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var v) ? v : 0;

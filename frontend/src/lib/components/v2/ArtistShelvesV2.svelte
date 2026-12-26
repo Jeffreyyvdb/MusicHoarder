@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatCount } from '#lib/formatters.ts';
   import { onMount, tick, type Snippet } from 'svelte';
   import { flip } from 'svelte/animate';
   import { goto } from '$app/navigation';
@@ -61,10 +62,6 @@
 
   function artistHref(name: string): string {
     return `/library?artist=${encodeURIComponent(name)}`;
-  }
-
-  function plural(n: number, word: string): string {
-    return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
   }
 
   /** Follows whose portrait is still flying to the Following shelf: their tile waits, unseen. */
@@ -162,7 +159,7 @@
         {@render header(
           'Following',
           'artists-following',
-          plural(allFollows.length, 'artist'),
+          formatCount(allFollows.length, 'artist'),
           '/following'
         )}
         {#snippet followTiles()}
@@ -203,7 +200,7 @@
                     )}
                   >
                     {f.newReleaseCount > 0
-                      ? plural(f.newReleaseCount, 'new release')
+                      ? formatCount(f.newReleaseCount, 'new release')
                       : 'No new releases'}
                   </span>
                 </span>
@@ -248,7 +245,7 @@
                   <span
                     class="text-footnote text-muted-foreground md:text-nav-xs block truncate tabular-nums"
                   >
-                    {plural(s.plays, 'play')} · {plural(s.songs, 'song')}
+                    {formatCount(s.plays, 'play')} · {formatCount(s.songs, 'song')}
                   </span>
                 </span>
               </a>

@@ -2,7 +2,7 @@
 // `api-client.ts` so signed-out visitors only download the magic-link and passkey sign-in flow
 // instead of the full authenticated API client.
 
-import { apiFetch } from '#lib/api/core.ts';
+import { apiFetch, authRequest, type AuthRefusal } from '#lib/api/core.ts';
 import {
   getPasskeyAssertion,
   signalUnknownPasskey,
@@ -49,55 +49,35 @@ export async function requestMagicLink(
   };
 }
 
-export type SetupAccountResult = { ok: true } | { ok: false; code: string; status: number };
+export type SetupAccountResult = { ok: true } | AuthRefusal;
 
 export async function completeAdminSetup(input: {
   email: string;
   displayName?: string | null;
   password: string;
 }): Promise<SetupAccountResult> {
-  const response = await apiFetch('/api/auth/setup', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      email: input.email,
-      displayName: input.displayName?.trim() || null,
-      password: input.password
-    }),
-    cache: 'no-store'
+  const { response, refusal } = await authRequest('/api/auth/setup', 'setup_failed', {
+    email: input.email,
+    displayName: input.displayName?.trim() || null,
+    password: input.password
   });
-  if (response.ok) return { ok: true };
-  const body = (await response.json().catch(() => ({}))) as { error?: string };
-  return {
-    ok: false,
-    code: body.error ?? 'setup_failed',
-    status: response.status
-  };
+  return response.ok ? { ok: true } : refusal;
 }
 
-export type PasswordLoginResult = { ok: true } | { ok: false; code: string; status: number };
+export type PasswordLoginResult = { ok: true } | AuthRefusal;
 
 export async function loginWithPassword(input: {
   email: string;
   password: string;
 }): Promise<PasswordLoginResult> {
-  const response = await apiFetch('/api/auth/login-password', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      email: input.email,
-      password: input.password
-    }),
-    cache: 'no-store'
-  });
+  const { response, refusal } = await authRequest(
+    '/api/auth/login-password',
+    'invalid_credentials',
+    { email: input.email, password: input.password }
+  );
   if (response.ok) return { ok: true };
   throwIfServerDown(response);
-  const body = (await response.json().catch(() => ({}))) as { error?: string };
-  return {
-    ok: false,
-    code: body.error ?? 'invalid_credentials',
-    status: response.status
-  };
+  return refusal;
 }
 
 /** The server refused the passkey that was picked (as opposed to a cancelled or failed request). */

@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 
@@ -45,9 +44,6 @@ public interface IAlbumTracklistProvider
 
     /// <summary>Stable provider module identifier in <see cref="ProviderCategory.AlbumTracklist"/>.</summary>
     string ModuleId => ProviderModuleIds.ForTracklistProvider(Source);
-
-    /// <summary>Whether this provider is turned on (mirrors the enrichment Enable* flags).</summary>
-    bool IsEnabled(MusicEnricherOptions options);
 
     /// <summary>Resolves and fetches the album's full tracklist, or null when it can't be found.</summary>
     Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default);

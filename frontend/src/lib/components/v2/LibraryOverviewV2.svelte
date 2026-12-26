@@ -32,14 +32,13 @@
     isLocalFile,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    type ApiSong,
-    type GroupSummary
+    type ApiSong
   } from '#lib/api/songs.ts';
   import { toPlayerSong } from '#lib/media-urls.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { albumHref } from '#lib/library/last-played.ts';
-  import { createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
+  import { artistHref, createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
   import {
     overviewFilterEmptyState,
     overviewFilterHref,
@@ -71,7 +70,7 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
-  import { titleOf } from '#lib/track-list-view.svelte.ts';
+  import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
@@ -317,9 +316,6 @@
   });
 
   // ── playback ────────────────────────────────────────────────────────────────
-  function fallbackArtist(s: ApiSong): string {
-    return (s.albumArtist ?? s.artist ?? '').trim() || 'Unknown Artist';
-  }
   const favouritesSource = {
     label: 'Favourite tracks',
     href: '/tracks?f=mh-liked',
@@ -328,7 +324,7 @@
 
   function playFavorite(target: ApiSong) {
     void playerStore.startQueue(
-      favoriteTracks.map((s) => toPlayerSong(s, fallbackArtist(s))),
+      favoriteTracks.map((s) => toPlayerSong(s, artistOf(s))),
       favoriteTracks.findIndex((s) => s.id === target.id),
       { source: favouritesSource }
     );
@@ -339,22 +335,13 @@
       activateTrack(song.id, () => playFavorite(song));
       return;
     }
-    const queue = favoriteTracks.map((s) => toPlayerSong(s, fallbackArtist(s)));
+    const queue = favoriteTracks.map((s) => toPlayerSong(s, artistOf(s)));
     const index = favoriteTracks.findIndex((s) => s.id === song.id);
-    void playerStore.playSong(
-      toPlayerSong(song, fallbackArtist(song)),
-      queue,
-      index,
-      favouritesSource
-    );
+    void playerStore.playSong(toPlayerSong(song, artistOf(song)), queue, index, favouritesSource);
   }
 
   type RowMenu = { openAt: (point: LongPressPoint) => void };
   const menus: Record<number, RowMenu | undefined> = {};
-
-  function artistHref(g: GroupSummary): string {
-    return `/library?artist=${encodeURIComponent(g.key)}`;
-  }
 
   const greeting = $derived.by(() => {
     const h = new Date().getHours();
@@ -824,7 +811,7 @@
                     class="focus-visible:ring-ring flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:pl-1"
                   >
                     <Cover
-                      artist={fallbackArtist(song)}
+                      artist={artistOf(song)}
                       title={song.album ?? song.title ?? song.fileName}
                       coverUrl={rowCoverUrlForSong(song)}
                       fallbackUrl={rowCoverFallbackForSong(song)}
@@ -838,7 +825,7 @@
                       loaded={isLoaded}
                       heart={false}
                       opensPlayer={isLoaded && isMobile.current}
-                      secondary={fallbackArtist(song)}
+                      secondary={artistOf(song)}
                     />
                   </button>
                   <TrackRowMenu

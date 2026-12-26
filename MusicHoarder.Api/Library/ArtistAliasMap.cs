@@ -34,10 +34,17 @@ public sealed class ArtistAliasMap
     public bool IsEmpty => _aliases.Count == 0;
 
     /// <summary>All owners' aliases — for cross-tenant sweeps (heals) that scope per group.</summary>
-    public static async Task<ArtistAliasMap> LoadAsync(MusicHoarderDbContext db, CancellationToken ct)
+    public static Task<ArtistAliasMap> LoadAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+        ReadAsync(db.ArtistAliases.IgnoreQueryFilters(), ct);
+
+    /// <summary>One owner's aliases — for per-song flows that already know the owner.</summary>
+    public static Task<ArtistAliasMap> LoadForOwnerAsync(
+        MusicHoarderDbContext db, Guid ownerUserId, CancellationToken ct) =>
+        ReadAsync(db.ArtistAliases.IgnoreQueryFilters().Where(a => a.OwnerUserId == ownerUserId), ct);
+
+    private static async Task<ArtistAliasMap> ReadAsync(IQueryable<ArtistAlias> aliases, CancellationToken ct)
     {
-        var rows = await db.ArtistAliases
-            .IgnoreQueryFilters()
+        var rows = await aliases
             .AsNoTracking()
             .Select(a => new { a.OwnerUserId, a.AliasKey, a.CanonicalName })
             .ToListAsync(ct);
@@ -47,25 +54,6 @@ public sealed class ArtistAliasMap
         var map = new Dictionary<(Guid, string), string>();
         foreach (var r in rows)
             map[(r.OwnerUserId, r.AliasKey)] = r.CanonicalName;
-        return new ArtistAliasMap(map);
-    }
-
-    /// <summary>One owner's aliases — for per-song flows that already know the owner.</summary>
-    public static async Task<ArtistAliasMap> LoadForOwnerAsync(
-        MusicHoarderDbContext db, Guid ownerUserId, CancellationToken ct)
-    {
-        var rows = await db.ArtistAliases
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(a => a.OwnerUserId == ownerUserId)
-            .Select(a => new { a.AliasKey, a.CanonicalName })
-            .ToListAsync(ct);
-        if (rows.Count == 0)
-            return Empty;
-
-        var map = new Dictionary<(Guid, string), string>();
-        foreach (var r in rows)
-            map[(ownerUserId, r.AliasKey)] = r.CanonicalName;
         return new ArtistAliasMap(map);
     }
 

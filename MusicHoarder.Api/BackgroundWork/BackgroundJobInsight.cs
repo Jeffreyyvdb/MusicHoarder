@@ -7,15 +7,11 @@ public interface IBackgroundJobInsight
 {
     string Id { get; }
 
-    /// <summary>The job's row: cheap enough to ask for every job on each poll.</summary>
-    Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct);
-
     /// <summary>
-    /// The job's row using a caller-supplied isolated <see cref="MusicHoarderDbContext"/> so multiple
+    /// The job's row, cheap enough to ask for every job on each poll. Uses a caller-supplied isolated <see cref="MusicHoarderDbContext"/> so multiple
     /// providers can execute concurrently without sharing a single context instance.
     /// </summary>
-    Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
-        => SummarizeAsync(ct);
+    Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct);
 
     Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct);
 }

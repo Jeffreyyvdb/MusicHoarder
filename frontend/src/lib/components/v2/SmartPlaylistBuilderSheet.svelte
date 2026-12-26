@@ -11,6 +11,7 @@
     type SmartRuleField,
     type SmartRuleGroup,
     type SmartRuleMatch,
+    type SmartRuleNode,
     type SmartRuleOperator,
     type SmartRuleSortDirection
   } from '#lib/api/playlists.ts';
@@ -155,41 +156,19 @@
     rules = { ...rules, root: removeNodeFromGroup(rules.root, path, index) };
   }
 
-  function onFieldChange(path: readonly number[], index: number, nextField: SmartRuleField) {
-    const group = getGroupAtPath(rules.root, path);
-    const node = group?.rules[index];
-    if (!node || node.type !== 'condition') return;
-    rules = {
-      ...rules,
-      root: updateNodeInGroup(rules.root, path, index, changeConditionField(node, nextField))
-    };
-  }
-
-  function onOperatorChange(path: readonly number[], index: number, nextOp: SmartRuleOperator) {
-    const group = getGroupAtPath(rules.root, path);
-    const node = group?.rules[index];
-    if (!node || node.type !== 'condition') return;
-    rules = {
-      ...rules,
-      root: updateNodeInGroup(rules.root, path, index, changeConditionOperator(node, nextOp))
-    };
-  }
-
-  function onValueChange(
+  function changeCondition(
     path: readonly number[],
     index: number,
-    raw: string,
-    mode: 'text' | 'number' | 'date' | 'days'
+    change: (node: SmartRuleNode) => SmartRuleNode
   ) {
-    const group = getGroupAtPath(rules.root, path);
-    const node = group?.rules[index];
+    const node = getGroupAtPath(rules.root, path)?.rules[index];
     if (!node || node.type !== 'condition') return;
-    const nextValue =
-      mode === 'number' || mode === 'days' ? (raw.trim() === '' ? '' : Number(raw)) : raw;
-    rules = {
-      ...rules,
-      root: updateNodeInGroup(rules.root, path, index, { ...node, value: nextValue })
-    };
+    rules = { ...rules, root: updateNodeInGroup(rules.root, path, index, change(node)) };
+  }
+
+  function parseValue(raw: string, mode: 'text' | 'number' | 'date' | 'days'): string | number {
+    if (mode !== 'number' && mode !== 'days') return raw;
+    return raw.trim() === '' ? '' : Number(raw);
   }
 
   function getGroupAtPath(root: SmartRuleGroup, path: readonly number[]): SmartRuleGroup | null {
@@ -303,7 +282,10 @@
             <select
               aria-label={`Field for rule ${idx + 1}`}
               value={field}
-              onchange={(e) => onFieldChange(path, idx, e.currentTarget.value as SmartRuleField)}
+              onchange={(e) => {
+                const next = e.currentTarget.value as SmartRuleField;
+                changeCondition(path, idx, (node) => changeConditionField(node, next));
+              }}
               class="border-input bg-background focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
             >
               {#each SMART_FIELDS as f (f.value)}
@@ -314,8 +296,10 @@
             <select
               aria-label={`Operator for rule ${idx + 1}`}
               value={op}
-              onchange={(e) =>
-                onOperatorChange(path, idx, e.currentTarget.value as SmartRuleOperator)}
+              onchange={(e) => {
+                const next = e.currentTarget.value as SmartRuleOperator;
+                changeCondition(path, idx, (node) => changeConditionOperator(node, next));
+              }}
               class="border-input bg-background focus-visible:ring-ring h-9 min-w-[130px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
             >
               {#each ops as o (o.value)}
@@ -335,7 +319,10 @@
                 value={node.value ?? ''}
                 placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}
                 aria-label={`Value for ${fieldDef.label} rule ${idx + 1}`}
-                oninput={(e) => onValueChange(path, idx, e.currentTarget.value, mode)}
+                oninput={(e) => {
+                  const value = parseValue(e.currentTarget.value, mode);
+                  changeCondition(path, idx, (node) => ({ ...node, value }));
+                }}
                 class="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2.5 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
               />
             {/if}

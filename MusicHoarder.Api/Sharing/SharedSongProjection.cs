@@ -275,8 +275,7 @@ public static class SharedSongProjection
         // the exact same first-row arrival order for title, artist, cover, and catalog fields.
         SongListOrdering.SortInPlace(
             rows,
-            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber),
-            includeDisc: true);
+            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber));
     }
 
     internal static IQueryable<ProjectedSharedSong> Project(IQueryable<SongMetadata> query) =>
@@ -323,8 +322,7 @@ public static class SharedSongProjection
         // all metadata keys still get a deterministic order so LibraryChangeStamp stays stable.
         SongListOrdering.SortInPlace(
             rows,
-            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber),
-            includeDisc: true);
+            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber));
     }
 
     private static SharedSongRowDto ToDto(

@@ -71,13 +71,13 @@ public static class SmartPlaylistEvaluator
         if (scope.GrantedSlices.Count == 0)
             return ownRows;
 
-        var grantedRaw = new List<ProjectedGrantedSong>();
+        var grantedRaw = new List<SmartTrackRow>();
         foreach (var slice in scope.GrantedSlices)
         {
             // ScopeSongs already excludes soft-deleted, duplicate, and synthetic rows.
             // Never read grantor's LikedAtUtc / PlayCount / LastPlayedAtUtc from SongMetadata.
             var sliceRows = await scope.SongsFor(db, slice)
-                .Select(s => new ProjectedGrantedSong(
+                .Select(s => new SmartTrackRow(
                     s.Id,
                     s.Title ?? s.FileName,
                     s.Artist ?? s.AlbumArtist,
@@ -86,7 +86,10 @@ public static class SmartPlaylistEvaluator
                     s.Year,
                     s.DurationSeconds ?? s.DurationMs / 1000,
                     s.AcquiredAtUtc,
-                    s.IndexedAtUtc))
+                    s.IndexedAtUtc,
+                    null,
+                    0,
+                    null))
                 .ToListAsync(ct);
             grantedRaw.AddRange(sliceRows);
         }
@@ -94,42 +97,20 @@ public static class SmartPlaylistEvaluator
         if (grantedRaw.Count == 0)
             return ownRows;
 
-        var grantedIds = grantedRaw.Select(r => r.Id).Distinct().ToList();
+        var grantedIds = grantedRaw.Select(r => r.Id).ToList();
         var states = callerId == Guid.Empty
             ? new Dictionary<int, UserSongState>()
             : await db.UserSongStates.AsNoTracking()
                 .Where(u => u.UserId == callerId && grantedIds.Contains(u.SongId))
                 .ToDictionaryAsync(u => u.SongId, ct);
 
-        var combined = new List<SmartTrackRow>(ownRows.Count + grantedRaw.Count);
-        var seen = new HashSet<int>(ownRows.Count + grantedRaw.Count);
-        foreach (var row in ownRows)
-        {
-            if (seen.Add(row.Id))
-                combined.Add(row);
-        }
-
-        foreach (var row in grantedRaw)
-        {
-            if (!seen.Add(row.Id))
-                continue;
-            states.TryGetValue(row.Id, out var state);
-            combined.Add(new SmartTrackRow(
-                row.Id,
-                row.Title,
-                row.Artist,
-                row.Album,
-                row.Genre,
-                row.Year,
-                row.DurationSeconds,
-                row.AcquiredAtUtc,
-                row.IndexedAtUtc,
-                state?.LikedAtUtc,
-                state?.PlayCount ?? 0,
-                state?.LastPlayedAtUtc));
-        }
-
-        return combined;
+        return
+        [
+            .. ownRows,
+            .. grantedRaw.Select(row => states.TryGetValue(row.Id, out var state)
+                ? row with { LikedAtUtc = state.LikedAtUtc, PlayCount = state.PlayCount, LastPlayedAtUtc = state.LastPlayedAtUtc }
+                : row),
+        ];
     }
 
     /// <summary>
@@ -362,15 +343,4 @@ public static class SmartPlaylistEvaluator
 
         return ordered.ThenBy(r => r.Id);
     }
-
-    private sealed record ProjectedGrantedSong(
-        int Id,
-        string? Title,
-        string? Artist,
-        string? Album,
-        string? Genre,
-        int? Year,
-        int? DurationSeconds,
-        DateTime? AcquiredAtUtc,
-        DateTime IndexedAtUtc);
 }

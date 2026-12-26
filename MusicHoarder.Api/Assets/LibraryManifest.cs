@@ -265,14 +265,8 @@ public sealed class LibraryManifestBackgroundService(
         status.Idle(BackgroundJobIds.AudioAssets, DateTime.UtcNow + delay, source: Source);
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
-            {
-                await Task.Delay(delay, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
+            if (!await BackgroundDelay.DelayAsync(delay, stoppingToken))
                 return;
-            }
 
             delay = TimeSpan.FromMinutes(options.Value.LibraryManifestIntervalMinutes);
             status.Working(BackgroundJobIds.AudioAssets, Source);
