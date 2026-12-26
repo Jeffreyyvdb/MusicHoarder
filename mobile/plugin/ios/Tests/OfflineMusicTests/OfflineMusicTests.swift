@@ -1393,13 +1393,14 @@ final class OfflineMusicTests: XCTestCase {
 
         // Legacy manifest JSON without lastUsedAt decodes cleanly with default 0.
         let manifestURL = first.root.appendingPathComponent("manifest.json")
-        let raw = try String(contentsOf: manifestURL, encoding: .utf8)
-        let stripped = raw.replacingOccurrences(
-            of: #","lastUsedAt":\d+"#,
-            with: "",
-            options: .regularExpression
-        )
-        try Data(stripped.utf8).write(to: manifestURL)
+        let raw = try Data(contentsOf: manifestURL)
+        var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        var songs = try XCTUnwrap(manifest["songs"] as? [String: [String: Any]])
+        var savedSong = try XCTUnwrap(songs["1"])
+        XCTAssertNotNil(savedSong.removeValue(forKey: "lastUsedAt"))
+        songs["1"] = savedSong
+        manifest["songs"] = songs
+        try JSONSerialization.data(withJSONObject: manifest).write(to: manifestURL)
         let legacy = store()
         XCTAssertEqual(legacy.manifest.songs[1]?.lastUsedAt, 0)
     }
