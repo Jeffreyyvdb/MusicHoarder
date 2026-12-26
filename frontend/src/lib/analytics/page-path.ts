@@ -29,7 +29,6 @@ export const PAGE_ROUTES = [
   '/discover',
   '/downloads',
   '/following',
-  '/grader-trial',
   '/history',
   '/inbox',
   '/invite/:token',
@@ -49,6 +48,7 @@ export const PAGE_ROUTES = [
   '/reports',
   '/settings',
   '/share/:token',
+  '/shared-with-me',
   '/shares',
   '/spotify',
   '/stats',
@@ -101,7 +101,9 @@ export function pagePath(url: string): string {
     const value = parsed.searchParams.get(name);
     if (value && VIEW_WORD.test(value)) parts.push(value);
   }
-  if (route === '/tracks' && parsed.searchParams.get('f') === 'mh-liked') parts.push('favourites');
+  if (route === '/tracks' && parsed.searchParams.get('from')) parts.push('shared');
+  else if (route === '/tracks' && parsed.searchParams.get('f') === 'mh-liked')
+    parts.push('favourites');
   // An album opened from its artist carries both: it is the album that shows.
   const open = parsed.searchParams.get('album') ? ['album', 'song'] : OPEN_PARAMS;
   for (const name of open) if (parsed.searchParams.get(name)) parts.push(name);

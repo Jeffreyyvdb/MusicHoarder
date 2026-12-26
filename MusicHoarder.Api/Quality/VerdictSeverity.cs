@@ -26,10 +26,6 @@ public static class VerdictSeverity
         _ => 4, // Ungradeable
     };
 
-    /// <summary>The worst verdict of a non-empty set; Ungradeable only when none of them is a judgement.</summary>
-    public static SongQualityVerdict WorstOf(IEnumerable<SongQualityVerdict> verdicts) =>
-        verdicts.MinBy(WorstFirstRank);
-
     /// <summary>Wrong or Questionable: the grade asks a human to look (the Inbox's "AI flagged" queue).</summary>
     public static bool IsAiFlagged(SongQualityVerdict verdict) =>
         verdict is SongQualityVerdict.Wrong or SongQualityVerdict.Questionable;

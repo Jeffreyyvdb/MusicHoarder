@@ -1,24 +1,21 @@
 /* Selective SPEC-01 entrypoint for the MH-2 video monitor (Hardware.svelte / HardwareVideo.svelte).
    Imports only the vendored sheets that style the kits MH-2 renders (display, lcd, rocker) and
-   inlines the minimal tokens and rules needed from hardware-textures.css, hardware-field.css,
-   hardware-side-tabs.css, hardware-roles.css, and devices.css so ./skin/ stays a verbatim upstream
-   copy. */
+   inlines the few tokens and rules it needs from upstream sheets that are not vendored. The file
+   and line references below are to the SPEC-01 commit pinned in ./README.md, so ./skin/ stays a
+   verbatim upstream copy. */
 @import './skin/tokens.css';
-@import './skin/layout.css';
-@import './skin/hardware.css';
 @import './skin/hardware-display.css';
 @import './skin/hardware-rocker.css';
 @import './skin/hardware-lcd.css';
-@import './skin/hardware-touch.css';
 
-/* From ./skin/hardware-textures.css (only --tex-matte is used by MH-2), extracted to a static PNG. */
+/* From hardware-textures.css (only --tex-matte is used by MH-2), extracted to a static PNG. */
 [data-skin='hardware'] {
   --tex-matte: url('./tex-matte.png');
 }
 
-/* Root tokens and base typography from ./skin/hardware-field.css (L4-L33, L572-L580, L880-L889,
+/* Root tokens and base typography from hardware-field.css (L4-L33, L572-L580, L880-L889,
    L1112-L1120, L1185-L1191, L1384-L1386, L2974-L2978, L3139-L3146, L3187-L3189, L3308-L3310,
-   L3340-L3366, L3572-L3574, L3643-L3652, L3729-L3731) and ./skin/hardware-roles.css (L11). */
+   L3340-L3366, L3572-L3574, L3643-L3652, L3729-L3731) and hardware-roles.css (L11). */
 [data-skin='hardware'] {
   --paper: #eeeeec;
   --ink: #1d1d1c;
@@ -58,7 +55,31 @@
   text-transform: none;
 }
 
-/* From ./skin/devices.css (L11-L66): the three chassis blocks MH-2 renders. */
+/* From layout.css (L555-L565): the icon wrapper. */
+[data-kit='icon'] {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  line-height: 0;
+
+  & svg {
+    fill: currentColor;
+  }
+}
+
+/* From hardware.css (L572-L575): the focus ring for controls without their own. */
+[data-skin='hardware'] :focus-visible {
+  outline: 2px solid var(--key-color);
+  outline-offset: 3px;
+}
+
+/* From hardware-touch.css (L68-L71): without this iOS Safari keeps part of its own button look. */
+[data-skin='hardware'] :is(button, input:not([type='range']), select, textarea) {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* From devices.css (L11-L66): the three chassis blocks MH-2 renders. */
 [data-device] {
   --body: linear-gradient(180deg, #f5f5f2, #ecece8);
   --body-shadow:
@@ -109,12 +130,12 @@
   }
 }
 
-/* From ./skin/hardware-side-tabs.css (L296): LEDs stay circular under squircle corners. */
+/* From hardware-side-tabs.css (L296): LEDs stay circular under squircle corners. */
 [data-skin='hardware'] [data-device-power] {
   corner-shape: round;
 }
 
-/* Matching MH-2 selectors from ./skin/hardware-field.css (L3321-L3408). */
+/* Matching MH-2 selectors from hardware-field.css (L3321-L3408). */
 [data-skin='hardware'] [data-device-power][data-on] {
   box-shadow: var(--led-glow);
 }

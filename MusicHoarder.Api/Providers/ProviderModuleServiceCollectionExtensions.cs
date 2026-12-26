@@ -4,7 +4,6 @@ using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
-using MusicHoarder.Api.Quality.Jev;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Providers;
@@ -580,27 +579,6 @@ public static class ProviderModuleServiceCollectionExtensions
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
                             "Add your AI grading API key and endpoint URL in Keys and integrations.",
-                            settingsTab: "instance",
-                            settingsGroup: "ai-grading")));
-        });
-
-        services.AddSingleton<IProviderDescriptor>(sp =>
-        {
-            var jev = sp.GetRequiredService<IOptionsMonitor<JevGradingOptions>>();
-            var grading = sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>();
-            return new ProviderModuleDescriptor(
-                ProviderModuleIds.AiGradingJev,
-                ProviderCategory.AiGrading,
-                "Jev Decision Trial",
-                "Shadow decision-model grader on OpenRouter's Decisions API.",
-                () => 200,
-                () => jev.CurrentValue.Enabled,
-                supportsOrdering: false,
-                checkReadiness: _ => Task.FromResult(
-                    OpenRouterDecisionsClient.HasTrialCredentials(jev.CurrentValue, grading.CurrentValue)
-                        ? ProviderReadiness.Ready
-                        : ProviderReadiness.NotConfigured(
-                            "Add your AI grading API key in Keys and integrations and configure JevGrading:Models on the server.",
                             settingsTab: "instance",
                             settingsGroup: "ai-grading")));
         });

@@ -17,15 +17,15 @@
     "prepare": "bash ../scripts/install-git-hooks.sh || true"
   },
   "dependencies": {
-    "@capacitor/android": "^9.2.0",
-    "@capacitor/core": "^9.2.0",
-    "@capacitor/ios": "^9.2.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
     "@capacitor/network": "^9.0.3",
     "musichoarder-native-audio": "workspace:*"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.2.0",
-    "@types/bun": "^1.4.5",
+    "@capacitor/cli": "^9.2.1",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",

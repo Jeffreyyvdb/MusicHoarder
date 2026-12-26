@@ -269,6 +269,27 @@ PERF_COOKIE='mh_session=…' bun perf all --url https://music.example.com --labe
 The SQL and CPU columns are empty there, since they read the local database and process. Playing
 a track on a real account moves that account's playback session to the test browser.
 
+## Lighthouse on the public pages
+
+`lighthouse/` measures the landing page through a local proxy that behaves like the CDN, and has a
+design lock (screenshots) and interaction tests for the public pages:
+
+```bash
+cd frontend && bun run build && cd ..
+node perf/lighthouse/edge.mjs frontend/build 8443 [folder with the analytics script.js and recorder.js]
+perf/lighthouse/lh.sh https://localhost:8443/
+cd perf && URL=https://localhost:8443 npx playwright test -c lighthouse
+```
+
+The design lock's 48 screenshots (over 40 MB) are not committed: record them with
+`--update-snapshots` before a change, then run again after it. Nothing is masked.
+
+Mobile scored 99 on 2026-12-24. The analytics scripts stay as they are (decided that day), although
+they cost 250-330 ms of LCP. Two options are left: a separate stylesheet for the public pages (about
+70 ms of LCP, for 11.5 KB more CSS in the signed-in app), and a landing page under 14.6 KB on the
+wire (about 130 ms). Inlined small stylesheets, merged JS files and fully static feature lists were
+tried and made no difference or did not build.
+
 ## Reading the numbers
 
 - **Compare runs from the same machine only.** Absolute times depend on the hardware and on what

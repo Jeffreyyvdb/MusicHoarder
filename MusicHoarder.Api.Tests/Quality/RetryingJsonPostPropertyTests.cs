@@ -20,14 +20,14 @@ public class RetryingJsonPostPropertyTests
             .Sample((maxRetries, failures) =>
             {
                 var handler = new Scripted(failures);
-                var (body, attempts) = Send(handler, maxRetries);
+                var body = Send(handler, maxRetries);
 
                 Assert.Equal("""{"ok":true}""", body);
-                Assert.Equal(failures.Length + 1, attempts);
+                Assert.Equal(failures.Length + 1, handler.Calls);
             });
     }
 
-    private static (string Body, int Attempts) Send(Scripted handler, int maxRetries)
+    private static string Send(Scripted handler, int maxRetries)
     {
         using var http = new HttpClient(handler);
         return RetryingJsonPost.SendAsync(

@@ -30,7 +30,6 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/clean-edits', 'manage'],
   ['/directories', 'manage'],
   ['/discover', 'add'],
-  ['/grader-trial', 'manage'],
   ['/history', 'manage'],
   ['/inbox', 'inbox'],
   ['/library', 'listen'],
@@ -40,6 +39,7 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/pipeline', 'manage'],
   ['/playlist-sync', 'manage'],
   ['/playlists', 'listen'],
+  ['/shared-with-me', 'listen'],
   ['/playlists/7', 'listen'],
   ['/listening', 'listen'],
   ['/quality', 'manage'],
@@ -107,6 +107,10 @@ describe('resolveNav', () => {
     // Only the exact value: the Tracks page titles itself by this same test, so an odd spelling
     // is My tracks on both, never Favourites on one and My tracks on the other.
     expect(at('/tracks?f=mh-liked,mh-liked')?.item?.id).toBe('tracks');
+    // One person's shared tracks belong to Shared with me, also when narrowed to the hearts.
+    expect(at('/tracks?from=abc')?.item?.id).toBe('shared');
+    expect(at('/tracks?from=abc&f=mh-liked')?.item?.id).toBe('shared');
+    expect(at('/tracks?from=')?.item?.id).toBe('tracks');
 
     // A track page belongs to Listen, but no tab represents it — so the sidebar group and the
     // mobile bar stay lit while the strip shows no active pill.
@@ -153,11 +157,9 @@ describe('resolveNav', () => {
   });
 
   it('resolves admin diagnostic routes under Manage / Settings', () => {
-    for (const path of ['/grader-trial', '/performance']) {
-      const match = at(path);
-      expect(match?.group.id, path).toBe('manage');
-      expect(match?.item?.id, path).toBe('settings');
-    }
+    const match = at('/performance');
+    expect(match?.group.id).toBe('manage');
+    expect(match?.item?.id).toBe('settings');
   });
 });
 
@@ -207,7 +209,6 @@ describe('what each account may see', () => {
       '/shares',
       '/reports',
       '/playlist-sync',
-      '/grader-trial',
       '/performance/'
     ]) {
       expect(allowed(path, demo), path).toBe(false);
@@ -232,6 +233,7 @@ describe('what each account may see', () => {
       '/library',
       '/artists',
       '/tracks',
+      '/shared-with-me',
       '/playlists',
       '/playlists/7',
       '/listening',
@@ -505,6 +507,11 @@ describe('backFor', () => {
       expect(back('/library?artist=Björk', user)).toEqual({ label: 'Artists', href: '/artists' });
       expect(back('/artists', user)).toEqual({ label: 'Library', href: '/library' });
       expect(back('/tracks', user)).toEqual({ label: 'Library', href: '/library' });
+      expect(back('/shared-with-me', user)).toEqual({ label: 'Library', href: '/library' });
+      expect(back('/tracks?from=abc', user)).toEqual({
+        label: 'Shared with me',
+        href: '/shared-with-me'
+      });
       expect(back('/track/42', user)).toEqual({ label: 'My tracks', href: '/tracks' });
       expect(back('/playlists', user)).toEqual({ label: 'Library', href: '/library' });
       expect(back('/playlists/7', user)).toEqual({ label: 'Playlists', href: '/playlists' });
@@ -547,10 +554,6 @@ describe('backFor', () => {
     });
     expect(back('/shares?view=revoked', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings?tab=people', admin)).toEqual({ label: 'Settings', href: '/settings' });
-    expect(back('/grader-trial', admin)).toEqual({
-      label: 'Diagnostics',
-      href: '/settings?tab=diagnostics'
-    });
     expect(back('/performance', admin)).toEqual({
       label: 'Diagnostics',
       href: '/settings?tab=diagnostics'

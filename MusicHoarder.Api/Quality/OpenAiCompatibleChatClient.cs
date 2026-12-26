@@ -50,14 +50,11 @@ public class OpenAiCompatibleChatClient(
             request.Temperature,
             request.MaxTokens,
             request.JsonResponse ? new ResponseFormat("json_object") : null,
-            opts.ReasoningMaxTokens > 0 ? new ReasoningConfig(opts.ReasoningMaxTokens) : null,
-            // OpenRouter's usage accounting: puts the request's USD cost in usage.cost. Other
-            // OpenAI-compatible endpoints may reject unknown fields, so it is sent to OpenRouter only.
-            IsOpenRouter(opts.BaseUrl) ? new UsageConfig(true) : null);
+            opts.ReasoningMaxTokens > 0 ? new ReasoningConfig(opts.ReasoningMaxTokens) : null);
         // Serialize once; the body is identical across retries.
         var bodyJson = JsonSerializer.Serialize(payload, Json);
 
-        var (body, httpAttempts) = await RetryingJsonPost.SendAsync(
+        var body = await RetryingJsonPost.SendAsync(
             httpClient, url, bodyJson, opts, opts.MaxRetries, opts.TimeoutSeconds, "Chat completion", logger, ct);
         var parsed = JsonSerializer.Deserialize<ChatResponseBody>(body, Json);
         var choice = parsed?.Choices?.FirstOrDefault();
@@ -88,13 +85,8 @@ public class OpenAiCompatibleChatClient(
 
         return new ChatCompletionResult(
             content, parsed?.Usage?.PromptTokens, parsed?.Usage?.CompletionTokens, choice?.FinishReason, fromReasoning,
-            parsed?.Provider, parsed?.Usage?.Cost, httpAttempts);
+            parsed?.Provider);
     }
-
-    internal static bool IsOpenRouter(string baseUrl) =>
-        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)
-        && (uri.Host.Equals("openrouter.ai", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.EndsWith(".openrouter.ai", StringComparison.OrdinalIgnoreCase));
 
     private record ChatRequestBody(
         string Model,
@@ -102,10 +94,7 @@ public class OpenAiCompatibleChatClient(
         double Temperature,
         [property: JsonPropertyName("max_tokens")] int MaxTokens,
         [property: JsonPropertyName("response_format")] ResponseFormat? ResponseFormat,
-        [property: JsonPropertyName("reasoning")] ReasoningConfig? Reasoning,
-        [property: JsonPropertyName("usage")] UsageConfig? Usage);
-
-    private record UsageConfig([property: JsonPropertyName("include")] bool Include);
+        [property: JsonPropertyName("reasoning")] ReasoningConfig? Reasoning);
 
     private record ChatRequestMessage(string Role, string Content);
 
@@ -130,6 +119,5 @@ public class OpenAiCompatibleChatClient(
 
     private record ChatUsage(
         [property: JsonPropertyName("prompt_tokens")] int? PromptTokens,
-        [property: JsonPropertyName("completion_tokens")] int? CompletionTokens,
-        [property: JsonPropertyName("cost")] decimal? Cost);
+        [property: JsonPropertyName("completion_tokens")] int? CompletionTokens);
 }

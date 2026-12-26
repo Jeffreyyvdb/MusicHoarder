@@ -46,7 +46,6 @@ public static class WebApplicationExtensions
         app.MapEnrichmentEndpoints();
         app.MapDashboardEndpoints();
         app.MapStorageEndpoints();
-        app.MapRunsEndpoints();
         app.MapHistoryEndpoints();
         app.MapBackgroundWorkEndpoints();
         app.MapListeningEndpoints();
@@ -72,7 +71,6 @@ public static class WebApplicationExtensions
         app.MapUnusedFilesEndpoints();
         app.MapQualityEndpoints();
         app.MapAlbumQualityEndpoints();
-        app.MapQualityTrialEndpoints();
         app.MapCleanEditEndpoints();
         app.MapSnapshotsEndpoints();
         app.MapSpotifyEndpoints();

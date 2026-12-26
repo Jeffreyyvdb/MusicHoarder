@@ -173,8 +173,6 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<SongMetadataChange> SongMetadataChanges { get; set; } = null!;
     public DbSet<SongQualityGrade> SongQualityGrades { get; set; } = null!;
     public DbSet<CleanEditCheck> CleanEditChecks { get; set; } = null!;
-    public DbSet<GraderComparisonRun> GraderComparisonRuns { get; set; } = null!;
-    public DbSet<GraderTrialLabel> GraderTrialLabels { get; set; } = null!;
     public DbSet<DirectoryPreference> DirectoryPreferences { get; set; } = null!;
     public DbSet<SpotifySettings> SpotifySettings { get; set; } = null!;
     public DbSet<UserScrobbleSettings> UserScrobbleSettings { get; set; } = null!;
@@ -592,23 +590,6 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.SongId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
-        });
-
-        modelBuilder.Entity<GraderComparisonRun>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-            // "Has this arm answered this subject on this input?" — the shadow sweep's check.
-            entity.HasIndex(e => new { e.SubjectKind, e.SubjectId, e.InputFingerprint, e.Arm, e.Model });
-            entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
-            entity.Property(e => e.CostUsd).HasPrecision(18, 9);
-            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
-        });
-
-        modelBuilder.Entity<GraderTrialLabel>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-            entity.HasIndex(e => new { e.OwnerUserId, e.SubjectKind, e.SubjectId, e.InputFingerprint }).IsUnique();
             entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
         });
 

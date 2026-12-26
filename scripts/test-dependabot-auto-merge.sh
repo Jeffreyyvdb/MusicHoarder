@@ -620,6 +620,11 @@ assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 2 required CI checks 
 assert_wait_ci "rerun-latest-wins" 0 "All 2 required CI checks passed" \
   "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "failure" else . end) | .check_runs += [{"id": 99, "name": "ci-gate", "status": "completed", "conclusion": "success"}]' <<< "$ALL_GREEN_CHECKS")"
 
+# A real response is about 5 KB per check run, too large for one command line argument on the CI
+# runners (128 KiB). Newer kernels allow more, so this one is over 6 MB to fail everywhere.
+assert_wait_ci "large-api-response" 0 "All 2 required CI checks passed" \
+  "$(jq '.check_runs |= map(.output = {text: ("x" * 600000)})' <<< "$ALL_GREEN_CHECKS")"
+
 # Commit status failure must fail fast.
 assert_wait_ci "commit-status-failure" 1 "Commit statuses failed: preview/deploy (failure)" \
   "$ALL_GREEN_CHECKS" \

@@ -27,7 +27,7 @@ public class QualityAggregationPostgresTests
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     [PostgresFact]
-    public async Task GetOverview_AndGetDirectories_MatchInMemoryPayload_AcrossEdgeCases()
+    public async Task GetOverview_MatchesInMemoryPayload_AcrossEdgeCases()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await SeedOverviewParityAsync(pg);
@@ -48,36 +48,19 @@ public class QualityAggregationPostgresTests
 
         Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
 
-        // Owner-scoped parity for GetDirectories.
-        JsonObject pgDirs, memDirs;
-        await using (var pgDb = pg.NewContextFor(Owner))
-            pgDirs = ToJsonObject(await QualityEndpoints.GetDirectories(pgDb, CancellationToken.None));
-        await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(Owner)))
-            memDirs = ToJsonObject(await QualityEndpoints.GetDirectories(memDb, CancellationToken.None));
-
-        Assert.Equal(memDirs.ToJsonString(WebJson), pgDirs.ToJsonString(WebJson));
-
-        // Multi-tenant isolation: OtherUser sees only their own single graded song/directory.
-        JsonObject otherPgOverview, otherMemOverview, otherPgDirs, otherMemDirs;
+        // Multi-tenant isolation: OtherUser sees only their own single graded song.
+        JsonObject otherPgOverview, otherMemOverview;
         await using (var pgDb = pg.NewContextFor(OtherUser))
-        {
             otherPgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
-            otherPgDirs = ToJsonObject(await QualityEndpoints.GetDirectories(pgDb, CancellationToken.None));
-        }
         await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(OtherUser)))
-        {
             otherMemOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
-            otherMemDirs = ToJsonObject(await QualityEndpoints.GetDirectories(memDb, CancellationToken.None));
-        }
 
         Assert.Equal(otherMemOverview.ToJsonString(WebJson), otherPgOverview.ToJsonString(WebJson));
-        Assert.Equal(otherMemDirs.ToJsonString(WebJson), otherPgDirs.ToJsonString(WebJson));
         Assert.Equal(1, otherPgOverview["library"]!["graded"]!.GetValue<int>());
-        Assert.Equal("/foreign/dir", otherPgDirs["directories"]![0]!["directory"]!.GetValue<string>());
     }
 
     [PostgresFact]
-    public async Task GetOverview_AndGetDirectories_Unscoped_MatchInMemoryPayload()
+    public async Task GetOverview_Unscoped_MatchesInMemoryPayload()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await SeedOverviewParityAsync(pg);
@@ -91,68 +74,23 @@ public class QualityAggregationPostgresTests
         {
             var opts = Opts(model: model);
 
-            JsonObject pgOverview, memOverview, pgDirs, memDirs;
+            JsonObject pgOverview, memOverview;
             await using (var pgDb = pg.NewContext())
             {
                 Assert.Null(pgDb.CurrentFilterUserId);
                 pgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
-                pgDirs = ToJsonObject(await QualityEndpoints.GetDirectories(pgDb, CancellationToken.None));
             }
             await using (var memDb = new MusicHoarderDbContext(inMemOptions))
             {
                 Assert.Null(memDb.CurrentFilterUserId);
                 memOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
-                memDirs = ToJsonObject(await QualityEndpoints.GetDirectories(memDb, CancellationToken.None));
             }
 
             Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
-            Assert.Equal(memDirs.ToJsonString(WebJson), pgDirs.ToJsonString(WebJson));
 
-            // Unscoped rollups include both Owner's and OtherUser's graded songs and directories.
+            // Unscoped totals include both Owner's and OtherUser's graded songs.
             Assert.Equal(7, pgOverview["library"]!["graded"]!.GetValue<int>());
-            var dirNames = pgDirs["directories"]!.AsArray()
-                .Select(d => d!["directory"]!.GetValue<string>())
-                .ToHashSet(StringComparer.Ordinal);
-            Assert.Contains("/music/rock", dirNames);
-            Assert.Contains("/foreign/dir", dirNames);
         }
-    }
-
-    [PostgresFact]
-    public async Task GetOverview_CapsDirectoriesAt200_WhileGetDirectories_ReturnsAll()
-    {
-        await using var pg = await PostgresTestDatabase.CreateAsync();
-        await using (var db = pg.NewContext())
-        {
-            var songs = new List<SongMetadata>(210);
-            for (var i = 0; i < 210; i++)
-            {
-                songs.Add(NewSong(Owner.Id, i + 1, $"/lib/dir_{i:D3}/track.mp3", EnrichmentStatus.Matched));
-            }
-            db.Songs.AddRange(songs);
-            await db.SaveChangesAsync();
-
-            var grades = songs.Select((s, i) => new SongQualityGrade
-            {
-                SongId = s.Id,
-                OwnerUserId = Owner.Id,
-                Score = 50 + (i % 50),
-                Verdict = i < 5 ? SongQualityVerdict.Wrong : SongQualityVerdict.Good,
-                EnrichmentStatusAtGrade = "Matched",
-                PromptVersion = QualityGradingPrompt.Version,
-                Model = CurrentModel,
-                GradedAtUtc = Now.AddMinutes(-i),
-            }).ToList();
-            db.SongQualityGrades.AddRange(grades);
-            await db.SaveChangesAsync();
-        }
-
-        await using var pgDb = pg.NewContextFor(Owner);
-        var overview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, Opts(), CancellationToken.None));
-        var directories = ToJsonObject(await QualityEndpoints.GetDirectories(pgDb, CancellationToken.None));
-
-        Assert.Equal(200, overview["directories"]!.AsArray().Count);
-        Assert.Equal(210, directories["directories"]!.AsArray().Count);
     }
 
     [PostgresFact]
@@ -223,14 +161,13 @@ public class QualityAggregationPostgresTests
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
         const int songCount = 150;
-        const int directoryCount = 5;
 
         await using (var seed = pg.NewContext())
         {
             var songs = new List<SongMetadata>(songCount);
             for (var i = 0; i < songCount; i++)
             {
-                var song = NewSong(Owner.Id, i + 1, $"/library/dir_{i % directoryCount}/song_{i}.mp3", EnrichmentStatus.Matched);
+                var song = NewSong(Owner.Id, i + 1, $"/library/dir_{i % 5}/song_{i}.mp3", EnrichmentStatus.Matched);
                 song.EnrichedAtUtc = Now.AddDays(-10);
                 songs.Add(song);
             }
@@ -264,25 +201,16 @@ public class QualityAggregationPostgresTests
         var settings = new FakeRuntimeSettings { QualityGradingEnabled = true, AutoDownloadWishlist = true };
         var fakeTime = new ManualTimeProvider(Now);
 
-        // 1. GetOverview must transfer bounded rows (1 count + 1 aggregate + 50 worst + 5 dirs = 57 << 150).
+        // 1. GetOverview must transfer bounded rows (1 count + 1 aggregate + 50 worst = 52 << 150).
         var overviewTracker = new RowCountingCommandInterceptor();
         await using (var db = pg.NewContextFor(Owner, overviewTracker))
         {
             var res = await QualityEndpoints.GetOverview(db, opts, CancellationToken.None);
             Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)res).StatusCode);
         }
-        Assert.True(overviewTracker.TotalRowsRead <= 63, $"GetOverview read {overviewTracker.TotalRowsRead} SQL rows; expected <= 63.");
+        Assert.True(overviewTracker.TotalRowsRead <= 58, $"GetOverview read {overviewTracker.TotalRowsRead} SQL rows; expected <= 58.");
 
-        // 2. GetDirectories must transfer exactly 1 row per directory (5 << 150).
-        var dirTracker = new RowCountingCommandInterceptor();
-        await using (var db = pg.NewContextFor(Owner, dirTracker))
-        {
-            var res = await QualityEndpoints.GetDirectories(db, CancellationToken.None);
-            Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)res).StatusCode);
-        }
-        Assert.Equal(directoryCount + dirTracker.Executed.Count, dirTracker.TotalRowsRead);
-
-        // 3. QualityGradingInsight.SummarizeAsync must transfer bounded rows, only fetch RawResponseJson for MaybeBlank (2 rows),
+        // 2. QualityGradingInsight.SummarizeAsync must transfer bounded rows, only fetch RawResponseJson for MaybeBlank (2 rows),
         //    and skip detail-only tables/histogram.
         var summaryTracker = new RowCountingCommandInterceptor();
         await using (var db = pg.NewContext(null, summaryTracker))
@@ -297,10 +225,9 @@ public class QualityAggregationPostgresTests
         Assert.Single(rawResponseQueries);
         Assert.Equal(3, rawResponseQueries[0].RowsRead);
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("CanonicalAlbums", StringComparison.Ordinal));
-        Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("GraderComparisonRuns", StringComparison.Ordinal));
         Assert.DoesNotContain(summaryTracker.Executed, e => e.Sql.Contains("\"B0\"", StringComparison.Ordinal));
 
-        // 4. QualityGradingInsight.DescribeAsync must transfer bounded rows and only fetch RawResponseJson for MaybeBlank (2 rows).
+        // 3. QualityGradingInsight.DescribeAsync must transfer bounded rows and only fetch RawResponseJson for MaybeBlank (2 rows).
         var detailTracker = new RowCountingCommandInterceptor();
         await using (var db = pg.NewContext(null, detailTracker))
         {
@@ -530,12 +457,6 @@ public class QualityAggregationPostgresTests
         {
             CanonicalAlbumId = a1.Id, OwnerUserId = Owner.Id, Score = 88, Verdict = SongQualityVerdict.Good,
             GradedAtUtc = Now.AddDays(-1),
-        });
-        db.GraderComparisonRuns.Add(new GraderComparisonRun
-        {
-            OwnerUserId = Owner.Id, SubjectKind = GraderSubjectKind.Song, SubjectId = songs[0].Id,
-            Arm = GraderArm.Decision, Model = "shadow/model",
-            InputFingerprint = "fp", CreatedAtUtc = Now.AddDays(-2),
         });
         await db.SaveChangesAsync();
     }

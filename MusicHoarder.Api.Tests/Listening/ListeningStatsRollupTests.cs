@@ -194,8 +194,7 @@ public sealed class ListeningStatsRollupTests
 }
 
 /// <summary>
-/// Independent reference implementation of the legacy unaggregated in-memory calculation used by
-/// parity and benchmark tests to verify identical output and measure improvements.
+/// Independent, unaggregated in-memory calculation that the parity tests compare the SQL rollups with.
 /// </summary>
 internal static class LegacyListeningStatsReference
 {

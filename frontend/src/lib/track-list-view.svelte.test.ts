@@ -407,9 +407,12 @@ describe('isTrackListSong', () => {
     expect(isTrackListSong(song(1, { ...unbuilt, originSource: 'DirectUrl' }))).toBe(false);
   });
 
-  it('keeps every built song of a library shared with you', () => {
-    expect(isTrackListSong(song(1, { ...built, sharedByUserId: 'grantor' }))).toBe(true);
-    expect(isTrackListSong(song(1, { isBuilt: false, sharedByUserId: 'grantor' }))).toBe(false);
+  it('covers a song shared with you only once you heart it', () => {
+    const shared = { ...built, sharedByUserId: 'grantor' };
+    expect(isTrackListSong(song(1, shared))).toBe(false);
+    expect(isTrackListSong(song(1, { ...shared, ...liked }))).toBe(true);
+    expect(isTrackListSong(song(1, shared), () => liked.likedAtUtc)).toBe(true);
+    expect(isTrackListSong(song(1, { ...shared, ...liked, isBuilt: false }))).toBe(false);
   });
 });
 

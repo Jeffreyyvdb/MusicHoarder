@@ -159,7 +159,10 @@
   const builtSongs = $derived(songsStore.builtSongs);
   const allAlbums = $derived(songsStore.albums);
   const artistGroups = $derived(songsStore.leadArtistGroups);
-  const trackListSongs = $derived(songsStore.trackListSongs);
+  // My tracks holds only the hearts of a shared library, whose albums and artists are counted too.
+  const trackCount = $derived(
+    songsStore.grantors.length > 0 ? builtSongs.length : songsStore.trackListSongs.length
+  );
   const playlists = $derived(playlistsStore.playlists);
 
   // Ambient live pipeline pill: admin only, visible ONLY while a pipeline job is running.
@@ -394,7 +397,7 @@
     <PageToolbarV2
       title={greeting}
       meta={songsStore.loaded
-        ? `${formatCount(trackListSongs.length, 'track')} · ${formatCount(allAlbums.length, 'album')} · ${formatCount(artistGroups.length, 'artist')}`
+        ? `${formatCount(trackCount, 'track')} · ${formatCount(allAlbums.length, 'album')} · ${formatCount(artistGroups.length, 'artist')}`
         : null}
       metaFrom="lg"
       filters={homeFilterPills}

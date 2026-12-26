@@ -61,6 +61,7 @@ function shuffleScopeForLibraryItem(item: LibraryFeedItem): ShuffleScope {
       return shuffleScopes.playlist(item.playlist.id);
     case 'pinned-liked':
     case 'pinned-local':
+    case 'pinned-shared':
     case 'spotify-liked':
     case 'downloaded-songs':
     case 'artist':
@@ -83,6 +84,8 @@ export function hasPlayableLibraryTracks(
     case 'pinned-local':
     case 'spotify-liked':
       return item.trackCount > 0 && ctx.trackListSongs.length > 0;
+    case 'pinned-shared':
+      return item.trackCount > 0 && ctx.builtSongs.length > 0;
     case 'playlist':
       return item.playlist.songIds.some((id) => ctx.songsById.has(id));
     case 'album':
@@ -125,6 +128,12 @@ export function resolveLibraryPlayback(
       const songs = ctx.trackListSongs
         .filter((song) => isLocalFile(song))
         .map((song) => toPlayerSong(song, artistOfSong(song)));
+      return { songs, source, shuffleScope };
+    }
+    case 'pinned-shared': {
+      const songs = ctx.builtSongs
+        .filter((song) => song.sharedByUserId)
+        .map((song) => toPlayerSong(song, fallbackArtist(song)));
       return { songs, source, shuffleScope };
     }
     case 'playlist': {
