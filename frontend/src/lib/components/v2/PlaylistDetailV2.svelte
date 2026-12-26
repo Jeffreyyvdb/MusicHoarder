@@ -1,5 +1,7 @@
 <script lang="ts">
-  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
+  import TrackSelectionToggleButton from '#lib/components/v2/TrackSelectionToggleButton.svelte';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
   import { untrack } from 'svelte';
@@ -8,7 +10,6 @@
   import {
     ArrowDownToLine,
     ArrowUpDown,
-    Check,
     ExternalLink,
     FileSpreadsheet,
     FileText,
@@ -731,32 +732,13 @@
     {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
     {#if !compact}
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={isChecked}
-        aria-label="Select {titleOf(song)}"
-        onclick={(e) => selection.handleCheckboxClick(song.id, index, e)}
-        class={cn(
-          'focus-visible:ring-ring ml-2 grid size-6 shrink-0 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-          selecting || isChecked
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-        )}
-      >
-        <span
-          class={cn(
-            'grid size-4 place-items-center rounded-[4px] border transition-colors',
-            isChecked
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-          )}
-        >
-          {#if isChecked}
-            <Check class="size-3 stroke-[3]" aria-hidden="true" />
-          {/if}
-        </span>
-      </button>
+      <TrackSelectionRowCheckbox
+        {selection}
+        songId={song.id}
+        {index}
+        label={titleOf(song)}
+        class="ml-2 shrink-0"
+      />
     {/if}
     <button
       type="button"
@@ -772,19 +754,7 @@
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
       {#if compact && selecting}
-        <span
-          aria-hidden="true"
-          class={cn(
-            'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-            isChecked
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-muted-foreground/50 bg-transparent'
-          )}
-        >
-          {#if isChecked}
-            <Check class="size-3 stroke-[3]" />
-          {/if}
-        </span>
+        <TrackSelectionBadge checked={isChecked} />
       {/if}
       <TrackRowCover
         artist={artistOf(song)}
@@ -886,7 +856,7 @@
     >
       {#snippet actions()}
         {#if displayedSongs.length > 0}
-          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
+          <TrackSelectionToggleButton {selection} {compact} />
         {/if}
         {#if smartPlaylist}
           <Button

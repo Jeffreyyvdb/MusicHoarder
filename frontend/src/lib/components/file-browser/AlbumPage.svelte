@@ -68,11 +68,13 @@
 </script>
 
 <script lang="ts">
-  import SelectTracksButton from '#lib/components/v2/SelectTracksButton.svelte';
+  import TrackSelectionBadge from '#lib/components/v2/TrackSelectionBadge.svelte';
+  import TrackSelectionHeaderCheckbox from '#lib/components/v2/TrackSelectionHeaderCheckbox.svelte';
+  import TrackSelectionRowCheckbox from '#lib/components/v2/TrackSelectionRowCheckbox.svelte';
+  import TrackSelectionToggleButton from '#lib/components/v2/TrackSelectionToggleButton.svelte';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { albumGradeAnnouncement, albumProviderMatchAnnouncement } from '#lib/announcements.ts';
   import {
-    Check,
     ChevronRight,
     CircleCheck,
     Clock,
@@ -895,7 +897,7 @@
     >
       {#snippet actions()}
         {#if ownedTracks.length > 0}
-          <SelectTracksButton {selection} {compact} onexit={() => bulkBar?.handoffOnDismiss()} />
+          <TrackSelectionToggleButton {selection} {compact} />
         {/if}
         {@render albumMenu()}
       {/snippet}
@@ -1099,19 +1101,7 @@
                 class="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
                 {#if selecting}
-                  <span
-                    aria-hidden="true"
-                    class={cn(
-                      'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" />
-                    {/if}
-                  </span>
+                  <TrackSelectionBadge checked={isChecked} />
                 {/if}
                 <span
                   class="text-body text-muted-foreground grid w-8 shrink-0 place-items-center tabular-nums"
@@ -1240,33 +1230,7 @@
             DESKTOP_GRID
           )}
         >
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selection.allSelected ? 'true' : selection.count > 0 ? 'mixed' : 'false'}
-            aria-label="Select all tracks"
-            disabled={ownedTracks.length === 0}
-            onclick={() => (selection.allSelected ? selection.clear() : selection.selectAll())}
-            class={cn(
-              'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-              ownedTracks.length === 0 && 'opacity-40'
-            )}
-          >
-            <span
-              class={cn(
-                'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                selection.allSelected || selection.count > 0
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-              )}
-            >
-              {#if selection.allSelected}
-                <Check class="size-3 stroke-[3]" aria-hidden="true" />
-              {:else if selection.count > 0}
-                <span class="bg-primary-foreground h-0.5 w-2 rounded-full"></span>
-              {/if}
-            </span>
-          </button>
+          <TrackSelectionHeaderCheckbox {selection} disabled={ownedTracks.length === 0} />
           <span class="text-right">#</span>
           <span>Title</span>
           <span class="hidden @xl:block">Format</span>
@@ -1311,32 +1275,13 @@
                   isCurrentlyLoaded && 'text-primary'
                 )}
               >
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={isChecked}
-                  aria-label="Select {(song.title ?? song.fileName).trim() || song.fileName}"
-                  onclick={(e) => selection.handleCheckboxClick(song.id, ownedIndex, e)}
-                  class={cn(
-                    'focus-visible:ring-ring relative z-10 grid size-6 place-items-center rounded transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden',
-                    selecting || isChecked
-                      ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100'
-                  )}
-                >
-                  <span
-                    class={cn(
-                      'grid size-4 place-items-center rounded-[4px] border transition-colors',
-                      isChecked
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 hover:border-foreground bg-transparent'
-                    )}
-                  >
-                    {#if isChecked}
-                      <Check class="size-3 stroke-[3]" aria-hidden="true" />
-                    {/if}
-                  </span>
-                </button>
+                <TrackSelectionRowCheckbox
+                  {selection}
+                  songId={song.id}
+                  index={ownedIndex}
+                  label={(song.title ?? song.fileName).trim() || song.fileName}
+                  class="relative z-10"
+                />
                 <span
                   class="text-muted-foreground relative z-10 grid h-full place-items-center text-right"
                 >
