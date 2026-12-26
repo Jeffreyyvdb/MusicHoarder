@@ -149,7 +149,8 @@ jobs:
   dotnet-tests:
     # The test suite in two parallel shards. Each builds for itself instead of waiting for a shared
     # build, and leaves the analyzers to `dotnet-checks`: they are more than half of the compile.
-    # A third shard would not answer sooner, because `dotnet-checks` takes about as long as these two.
+    # `scripts/dotnet-test-shard.sh` isolates `Endpoints` in shard 1 so both shards stay balanced
+    # near `dotnet-checks` (~173s average), avoiding the need for a third shard.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

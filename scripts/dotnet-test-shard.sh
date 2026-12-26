@@ -11,7 +11,10 @@
 #   bash scripts/dotnet-test-shard.sh <1|2> [--print-filter]
 set -euo pipefail
 
-SHARD_1=(Persistence Playlists Endpoints Download)
+# Endpoints holds the longest serial Postgres test class (SongChangesPostgresTests) and ~540s of
+# cumulative test time; isolating it avoids Postgres contention with Download and Persistence so
+# both shards finish close together and well below the 300s soft budget warning.
+SHARD_1=(Endpoints)
 
 prefix=MusicHoarder.Api.Tests
 
@@ -25,7 +28,12 @@ join() {
   printf '%s' "$filter"
 }
 
-case "${1:-}" in
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2" != --print-filter ]; }; then
+  echo "usage: $0 <1|2> [--print-filter]" >&2
+  exit 2
+fi
+
+case "$1" in
   1) filter="$(join '~' '|' "${SHARD_1[@]}")" ;;
   2) filter="$(join '!~' '&' "${SHARD_1[@]}" Invariants)" ;;
   *)
