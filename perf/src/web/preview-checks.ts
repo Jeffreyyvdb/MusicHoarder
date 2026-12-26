@@ -183,24 +183,14 @@ for (const scheme of ['light', 'dark'] as const) {
     viewport: { width: 1280, height: 900 }
   });
   await context.addInitScript(() => {
-    if (document.body) {
-      document.documentElement.dataset.firstDark = document.documentElement.classList.contains(
-        'dark'
-      )
-        ? '1'
-        : '0';
-      return;
-    }
+    // Runs before the page has an <html>, so it watches the document itself.
     const observer = new MutationObserver(() => {
       if (!document.body) return;
-      document.documentElement.dataset.firstDark = document.documentElement.classList.contains(
-        'dark'
-      )
-        ? '1'
-        : '0';
+      const root = document.documentElement;
+      root.dataset.firstDark = root.classList.contains('dark') ? '1' : '0';
       observer.disconnect();
     });
-    observer.observe(document.documentElement, { childList: true });
+    observer.observe(document, { childList: true, subtree: true });
   });
   const { page, violations, errors } = await watched(context);
   const heroFiles = new Set<string>();
@@ -214,7 +204,7 @@ for (const scheme of ['light', 'dark'] as const) {
       ...document.querySelectorAll<HTMLImageElement>('img[src*="/screenshots/hero"]')
     ].find((img) => img.offsetParent !== null);
     return {
-      dark: document.documentElement.dataset.firstDark === '1',
+      firstDark: document.documentElement.dataset.firstDark ?? null,
       heroFile: hero?.currentSrc.split('/').pop() ?? null,
       fetchpriority: hero?.getAttribute('fetchpriority') ?? null,
       loading: hero?.getAttribute('loading') ?? null
@@ -222,7 +212,7 @@ for (const scheme of ['light', 'dark'] as const) {
   });
   check(
     `[${scheme}] theme class matches the scheme on the first frame`,
-    landing.dark === (scheme === 'dark')
+    landing.firstDark === (scheme === 'dark' ? '1' : '0')
   );
   const heroPattern = scheme === 'dark' ? /^hero-dark/ : /^hero(-\d+)?\.(avif|webp)$/;
   check(
