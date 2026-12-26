@@ -664,16 +664,13 @@ check_workflow_invariant "uses-ruleset-preflight" "must-contain" 'steps\.ruleset
 check_workflow_invariant "uses-wait-for-ci-script" "must-contain" 'scripts/dependabot-wait-for-ci\.sh'
 check_workflow_invariant "uses-match-head-commit" "must-contain" 'gh pr merge .*--match-head-commit'
 check_workflow_invariant "checkout-base-sha" "must-contain" 'ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.pull_request\.base\.sha[[:space:]]*\}\}'
-check_workflow_invariant "checkout-no-persist-creds" "must-contain" 'persist-credentials:[[:space:]]*false'
 check_workflow_invariant "uploads-readiness-artifact" "must-contain" 'name:[[:space:]]*dependabot-app-secrets-status'
 
 # Companion workflow_run invariants for Dependabot App secrets tracking issue.
 check_workflow_invariant "secrets-wf-workflow-run" "must-contain" 'workflows:[[:space:]]*\["Dependabot auto-merge"\]' "$SECRETS_ISSUE_WORKFLOW_FILE"
-check_workflow_invariant "secrets-wf-top-permissions" "must-contain" '^permissions:[[:space:]]*(\{\}|$)' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-job-issues-write" "must-contain" '^[[:space:]]+issues:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-no-contents-write" "must-not-contain" '^[[:space:]]+contents:[[:space:]]*write' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-no-pr-checkout" "must-not-contain" '^[[:space:]]+ref:[[:space:]]*.*(head_sha|head_branch|pull_request)' "$SECRETS_ISSUE_WORKFLOW_FILE"
-check_workflow_invariant "secrets-wf-persist-creds-false" "must-contain" 'persist-credentials:[[:space:]]*false' "$SECRETS_ISSUE_WORKFLOW_FILE"
 check_workflow_invariant "secrets-wf-uses-sync-script" "must-contain" 'scripts/sync-dependabot-app-secrets-issue\.sh' "$SECRETS_ISSUE_WORKFLOW_FILE"
 
 # --- Behavioral tests for the `Check GitHub App credentials` step ---

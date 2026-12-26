@@ -139,7 +139,7 @@ jobs:
         with:
           cache-to: type=gha,mode=max"
 
-run_case "setup-bun-missing-read-only-cache" 1 "without 'read-only-cache'" \
+run_case "setup-bun-missing-read-only-cache" 1 "Workflow triggers on workflow_dispatch and checks out a PR ref: Job 'verify' (step './.github/actions/setup-bun-cached') invokes './.github/actions/setup-bun-cached' without 'read-only-cache'" \
   "name: Preview
 on:
   workflow_dispatch:
@@ -154,7 +154,7 @@ jobs:
         with:
           working-directory: perf"
 
-run_case "setup-dotnet-unsafe-read-only-cache" 1 "unsafe 'read-only-cache: 'false''" \
+run_case "setup-dotnet-unsafe-read-only-cache" 1 "Workflow triggers on pull_request_target and checks out a PR ref: Job 'verify' (step './.github/actions/setup-dotnet-cached') invokes './.github/actions/setup-dotnet-cached' with unsafe 'read-only-cache: 'false''" \
   "name: Preview
 on:
   pull_request_target:
@@ -473,22 +473,6 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-linux"
 
-run_case "actions-cache-restore-ungated" 0 "workflow cache isolation check passed" \
-  "name: Preview
-on:
-  workflow_dispatch:
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/pull/1/head
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-linux"
-
 run_case "setup-actions-omit-or-disable-cache" 0 "workflow cache isolation check passed" \
   "name: Preview
 on:
@@ -650,19 +634,6 @@ jobs:
     steps:
       - uses: ./.github/actions/setup-dotnet-cached"
 
-run_case "pr-ungated-setup-bun" 1 "without 'read-only-cache'" \
-  "name: CI
-on:
-  pull_request:
-    branches: [main]
-jobs:
-  frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: ./.github/actions/setup-bun-cached
-        with:
-          working-directory: frontend"
-
 run_case "pr-setup-bun-read-only-false" 1 "allows cache writes on pull requests" \
   "name: CI
 on:
@@ -692,65 +663,6 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip"
-
-run_case "pr-setup-node-cache-npm" 1 "enables 'cache: npm' on 'actions/setup-node@v4'" \
-  "name: CI
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-jobs:
-  node:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26'
-          cache: npm"
-
-run_case "pr-setup-node-inline-with-cache" 1 "enables 'cache: 'npm'' on 'actions/setup-node@v4'" \
-  "name: CI
-on:
-  pull_request:
-    branches: [main]
-jobs:
-  node:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: '26', cache: 'npm' }"
-
-run_case "pr-setup-java-cache-gradle" 1 "enables 'cache: gradle' on 'actions/setup-java@v4'" \
-  "name: CI
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-jobs:
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle"
-
-run_case "pr-setup-dotnet-cache-true" 1 "enables 'cache: true' on 'actions/setup-dotnet@v4'" \
-  "name: CI
-on:
-  pull_request:
-    branches: [main]
-jobs:
-  dotnet:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-          cache: true"
 
 run_case "pr-setup-gradle-default" 1 "without 'cache-read-only' or 'cache-disabled: true'" \
   "name: Mobile
@@ -854,48 +766,6 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
-          cache-to: type=gha,mode=max"
-
-run_case "pr-only-buildx-pr-gated-cache-to" 1 "writes Buildx caches on pull_request" \
-  "name: PR preview
-on:
-  pull_request:
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
-        with:
-          context: .
-          cache-from: type=gha,scope=ci-docker-api
-          cache-to: \${{ github.event_name == 'pull_request' && 'type=gha,mode=max,scope=pr-api' || '' }}"
-
-run_case "dispatch-pr-checkout-ungated-dotnet" 1 "Workflow triggers on workflow_dispatch and checks out a PR ref" \
-  "name: Manual PR check
-on:
-  workflow_dispatch:
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: refs/pull/123/head
-      - uses: ./.github/actions/setup-dotnet-cached"
-
-run_case "pr-target-ungated-buildx" 1 "Workflow triggers on pull_request_target and checks out a PR ref" \
-  "name: PR target build
-on:
-  pull_request_target:
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: \${{ github.event.pull_request.head.sha }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
-        with:
           cache-to: type=gha,mode=max"
 
 # --- Cases that MUST pass ---

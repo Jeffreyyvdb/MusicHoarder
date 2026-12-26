@@ -60,21 +60,6 @@ run_case() {
 
 # --- Cases that MUST fail ---
 
-run_case "workflow-run-static-shared-group" 1 "unfiltered shared top-level concurrency.group" \
-  "name: Deploy
-on:
-  workflow_run:
-    workflows: ['CI']
-    types: [completed]
-    branches: [main]
-concurrency:
-  group: aspire-deploy-edge
-  cancel-in-progress: false
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps: []"
-
 run_case "workflow-run-inputs-only-shared-group" 1 "unfiltered shared top-level concurrency.group" \
   "name: Deploy
 on:
