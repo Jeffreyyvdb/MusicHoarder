@@ -60,7 +60,8 @@ async function proxy(
   const isLongRunning =
     pathSegments.endsWith('/lyrics/transcribe') ||
     pathSegments.endsWith('/lyrics/translate') ||
-    pathSegments.startsWith('api/catalog/full/');
+    pathSegments.startsWith('api/catalog/full/') ||
+    pathSegments === 'api/import/upload';
   // Deleting an account is several statements, each of which the API gives 5 minutes (AccountEraser). It
   // goes on when nobody waits for it, but then the page cannot say that it worked.
   const isErasing = pathSegments.endsWith('/erase');

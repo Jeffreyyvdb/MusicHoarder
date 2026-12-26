@@ -11,11 +11,13 @@
     loadCommandPalette,
     loadRowActionSheet,
     loadToaster,
+    loadUploadAudioDialog,
     prefetchViews,
     whenIdle
   } from '#lib/lazy-views.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
+  import { uploadAudioDialog } from '#lib/stores/upload-audio-dialog.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { offlineSync, watchOfflineLibrary } from '#lib/stores/offline-sync.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -526,6 +528,64 @@
 
   const drawerOpen = $derived(pipelineOverlay.isOpen);
 
+  // Global drag-and-drop overlay for users who can request/upload music: dragging local audio
+  // files onto any authenticated page reveals a full-screen drop target and opens the upload sheet
+  // with those files queued immediately.
+  let fileDragActive = $state(false);
+  $effect(() => {
+    if (!canRequest) {
+      fileDragActive = false;
+      return;
+    }
+    let dragDepth = 0;
+    const hasFiles = (e: DragEvent): boolean => Boolean(e.dataTransfer?.types.includes('Files'));
+
+    function onDragEnter(e: DragEvent): void {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth += 1;
+      if (!uploadAudioDialog.isOpen) {
+        fileDragActive = true;
+      }
+    }
+
+    function onDragOver(e: DragEvent): void {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+    }
+
+    function onDragLeave(e: DragEvent): void {
+      if (!hasFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        fileDragActive = false;
+      }
+    }
+
+    function onDrop(e: DragEvent): void {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0;
+      fileDragActive = false;
+      const files = e.dataTransfer?.files ? [...e.dataTransfer.files] : [];
+      if (files.length > 0) {
+        uploadAudioDialog.open({ initialFiles: files });
+      }
+    }
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+      fileDragActive = false;
+    };
+  });
+
   // One-time admin prompt for background AI-timed lyrics. Checked after the library's cold load
   // settles so the prompt dialog (and AlertDialog) only downloads when the server actually needs
   // an answer.
@@ -638,6 +698,27 @@
     load={loadAddFromUrlDialog}
     onError={() => addLinkDialog.close()}
   />
+  <LazyOverlay
+    active={uploadAudioDialog.isOpen}
+    load={loadUploadAudioDialog}
+    onError={() => uploadAudioDialog.close()}
+  />
+  {#if fileDragActive}
+    <div
+      role="status"
+      aria-live="polite"
+      class="bg-background/85 pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6 backdrop-blur-xs"
+    >
+      <div
+        class="border-primary bg-card flex max-w-md flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-8 py-10 text-center shadow-lg"
+      >
+        <p class="text-headline text-foreground">Drop audio files to upload</p>
+        <p class="text-muted-foreground text-sm">
+          FLAC, MP3, M4A, OGG, WAV, WMA, AAC, OPUS, or AIFF
+        </p>
+      </div>
+    </div>
+  {/if}
 {/if}
 
 <LazyOverlay

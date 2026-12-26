@@ -472,6 +472,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Import.IYouTubeMetadataResolver, Import.YouTubeMetadataResolver>();
         // YouTube playlist wishlist sources: lists a playlist's videos via a flat yt-dlp read.
         services.AddSingleton<Import.IYouTubePlaylistReader, Import.YouTubePlaylistReader>();
+        // Browser audio upload: stages uploaded files into .incoming/ and triggers an immediate scan.
+        services.AddSingleton<Import.IBrowserUploadService, Import.BrowserUploadService>();
 
         // Quality upgrades (manual + automatic): search/download worker over the IUpgradeProvider
         // chain, the merge sweep that swaps a verified better file into the target row (Id-preserving),

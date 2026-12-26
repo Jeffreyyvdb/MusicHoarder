@@ -966,6 +966,30 @@ public class MusicEnricherOptions
     /// </summary>
     public string DownloadDirectory { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Optional absolute path to a writable staging directory for browser-uploaded audio files.
+    /// When empty, defaults to <c>&lt;DownloadDirectory&gt;/uploads</c>. In-flight uploads stream
+    /// into a hidden <c>.incoming/</c> subfolder (skipped by the scanner) before moving atomically
+    /// into the uploads root.
+    /// </summary>
+    public string UploadDirectory { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The resolved browser-upload staging directory: <see cref="UploadDirectory"/> when configured,
+    /// else <c>&lt;DownloadDirectory&gt;/uploads</c>, or empty when neither is configured.
+    /// </summary>
+    public string ResolvedUploadDirectory =>
+        !string.IsNullOrWhiteSpace(UploadDirectory) ? UploadDirectory.Trim()
+        : string.IsNullOrWhiteSpace(DownloadDirectory) ? string.Empty
+        : Path.Combine(DownloadDirectory.Trim(), "uploads");
+
+    /// <summary>
+    /// Maximum allowed size in bytes for a single browser-uploaded audio file. FLAC album tracks
+    /// regularly exceed 100 MB, so this defaults to 300 MB (matching <see cref="SyncOptions.MaxUploadBytes"/>).
+    /// </summary>
+    [Range(1_000_000, 2_000_000_000)]
+    public long MaxBrowserUploadBytes { get; set; } = 300_000_000;
+
     /// <summary>Target audio format/codec for the download (yt-dlp <c>--audio-format</c>). Default "opus" (YouTube native, no re-encode).</summary>
     public string DownloadAudioFormat { get; set; } = "opus";
 
