@@ -212,19 +212,21 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
         Assert.DoesNotContain(Directory.EnumerateFiles(PlaylistsDir), f => f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public async Task Skips_commit_and_leaves_no_orphan_file_when_playlist_is_deleted_during_preparation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Skips_commit_and_leaves_no_orphan_file_when_playlist_is_deleted_or_export_disabled_during_preparation(bool deleted)
     {
         var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(PlaylistsDir);
-        var existingFile = Path.Combine(PlaylistsDir, "Doomed Mix.m3u8");
+        var existingFile = Path.Combine(PlaylistsDir, deleted ? "Doomed Mix.m3u8" : "Toggled Mix.m3u8");
         await File.WriteAllTextAsync(existingFile, "#EXTM3U\n#stale\n");
 
         int playlistId;
         await using (var seedDb = scopeFactory.CreateDb())
         {
             seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
-            var playlist = Playlist("Doomed Mix", TestUsers.OwnerId, 1);
+            var playlist = Playlist(deleted ? "Doomed Mix" : "Toggled Mix", TestUsers.OwnerId, 1);
             playlist.ExportFilePath = existingFile;
             seedDb.Playlists.Add(playlist);
             await seedDb.SaveChangesAsync();
@@ -246,12 +248,22 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
 
         await stagingStarted.Task.WaitAsync(cts.Token);
 
-        // Simulate DELETE /api/playlists/{id} while unlocked staging is in flight.
-        await using (var deleteDb = scopeFactory.CreateDb())
+        await using (var changeDb = scopeFactory.CreateDb())
         {
-            var row = await deleteDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
-            deleteDb.Playlists.Remove(row);
-            await deleteDb.SaveChangesAsync(cts.Token);
+            var row = await changeDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
+            if (deleted)
+            {
+                // Simulate DELETE /api/playlists/{id} while unlocked staging is in flight.
+                changeDb.Playlists.Remove(row);
+            }
+            else
+            {
+                // Simulate PATCH /api/playlists/{id} setting ExportToLibrary = false while staging is in flight.
+                row.ExportToLibrary = false;
+                row.ExportFilePath = null;
+                row.ExportedAtUtc = null;
+            }
+            await changeDb.SaveChangesAsync(cts.Token);
         }
         await exporter.RemoveFileAsync(existingFile, cts.Token);
         Assert.False(File.Exists(existingFile));
@@ -266,68 +278,16 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(PlaylistsDir));
 
         await using var verifyDb = scopeFactory.CreateDb();
-        Assert.False(await verifyDb.Playlists.IgnoreQueryFilters().AnyAsync(cts.Token));
-    }
-
-    [Fact]
-    public async Task Skips_commit_and_leaves_no_orphan_file_when_export_is_disabled_during_preparation()
-    {
-        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(PlaylistsDir);
-        var existingFile = Path.Combine(PlaylistsDir, "Toggled Mix.m3u8");
-        await File.WriteAllTextAsync(existingFile, "#EXTM3U\n#stale\n");
-
-        int playlistId;
-        await using (var seedDb = scopeFactory.CreateDb())
+        if (deleted)
         {
-            seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
-            var playlist = Playlist("Toggled Mix", TestUsers.OwnerId, 1);
-            playlist.ExportFilePath = existingFile;
-            seedDb.Playlists.Add(playlist);
-            await seedDb.SaveChangesAsync();
-            playlistId = playlist.Id;
+            Assert.False(await verifyDb.Playlists.IgnoreQueryFilters().AnyAsync(cts.Token));
         }
-
-        var stagingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowStagingFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var writer = new InterceptingM3uWriter(new M3uPlaylistWriter(), async ct =>
+        else
         {
-            stagingStarted.TrySetResult();
-            await allowStagingFinish.Task.WaitAsync(ct);
-        });
-
-        var exporter = CreateExporter(scopeFactory, writer);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = exporter.RunAsync(cts.Token);
-
-        await stagingStarted.Task.WaitAsync(cts.Token);
-
-        // Simulate PATCH /api/playlists/{id} setting ExportToLibrary = false while staging is in flight.
-        await using (var patchDb = scopeFactory.CreateDb())
-        {
-            var row = await patchDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
-            row.ExportToLibrary = false;
-            row.ExportFilePath = null;
-            row.ExportedAtUtc = null;
-            await patchDb.SaveChangesAsync(cts.Token);
+            var updated = await verifyDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
+            Assert.False(updated.ExportToLibrary);
+            Assert.Null(updated.ExportFilePath);
         }
-        await exporter.RemoveFileAsync(existingFile, cts.Token);
-        Assert.False(File.Exists(existingFile));
-
-        allowStagingFinish.TrySetResult();
-        var result = await runTask.WaitAsync(cts.Token);
-
-        Assert.Equal(0, result.Written);
-        Assert.Equal(0, result.Unchanged);
-        Assert.Equal(0, result.Removed);
-        Assert.False(File.Exists(existingFile));
-        Assert.Empty(Directory.EnumerateFiles(PlaylistsDir));
-
-        await using var verifyDb = scopeFactory.CreateDb();
-        var updated = await verifyDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
-        Assert.False(updated.ExportToLibrary);
-        Assert.Null(updated.ExportFilePath);
     }
 
     [Fact]
