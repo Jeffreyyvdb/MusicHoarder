@@ -5,6 +5,12 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   albumGradeAnnouncement,
   albumProviderMatchAnnouncement,
+  cleanEditRetryAnnouncement,
+  cleanEditScanCompleteAnnouncement,
+  cleanEditScanProgressAnnouncement,
+  cleanEditScanStartAnnouncement,
+  cleanEditScanStoppingAnnouncement,
+  downloadSizeAnnouncement,
   historySummaryAnnouncement,
   incomingChatAnnouncement,
   musicVideoAuditAnnouncement,
@@ -214,5 +220,48 @@ describe('announcement copy for video, quality, history, albums and people', () 
 
     expect(peoplePickerStatusAnnouncement('sam', 1, 8)).toBe('1 person matching "sam".');
     expect(peoplePickerStatusAnnouncement('al', 3, 8)).toBe('3 people matching "al".');
+  });
+
+  it('formats clean-edit scan, retry, and download-size announcements concisely', () => {
+    expect(cleanEditScanStartAnnouncement()).toBe('Clean edit check started.');
+    expect(cleanEditScanStartAnnouncement(true)).toBe('Clean edit check already running.');
+    expect(cleanEditScanStoppingAnnouncement()).toBe('Stopping clean edit check.');
+
+    expect(cleanEditScanProgressAnnouncement({ processed: 0, total: 0 })).toBe(
+      'Checking library for clean edits.'
+    );
+    expect(cleanEditScanProgressAnnouncement({ processed: 1, total: 1 })).toBe(
+      'Checking 1 of 1 song.'
+    );
+    expect(cleanEditScanProgressAnnouncement({ processed: 24, total: 1200 })).toBe(
+      'Checking 24 of 1,200 songs.'
+    );
+
+    expect(cleanEditScanCompleteAnnouncement(0)).toBe(
+      'Clean edit check complete. No clean edits found.'
+    );
+    expect(cleanEditScanCompleteAnnouncement(1)).toBe(
+      'Clean edit check complete. 1 clean edit found.'
+    );
+    expect(cleanEditScanCompleteAnnouncement(5)).toBe(
+      'Clean edit check complete. 5 clean edits found.'
+    );
+    expect(cleanEditScanCompleteAnnouncement(2, 'Stopped by user')).toBe(
+      'Clean edit check stopped. 2 clean edits found.'
+    );
+
+    expect(cleanEditRetryAnnouncement('Stronger', 'Waiting to look for the explicit version')).toBe(
+      'Retried explicit search for Stronger: Waiting to look for the explicit version.'
+    );
+    expect(cleanEditRetryAnnouncement(null, null)).toBe('Retried explicit search for song.');
+
+    const GB = 1024 ** 3;
+    expect(downloadSizeAnnouncement(33 * GB, null)).toBe('About 33 GB.');
+    expect(downloadSizeAnnouncement(33 * GB, 50 * GB)).toBe(
+      'About 33 GB. This phone has 50 GB free.'
+    );
+    expect(downloadSizeAnnouncement(112 * GB, 50 * GB)).toBe(
+      'About 112 GB. This phone has only 50 GB free, so not every song will fit.'
+    );
   });
 });
