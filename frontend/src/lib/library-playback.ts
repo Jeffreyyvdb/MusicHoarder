@@ -133,7 +133,7 @@ export function resolveLibraryPlayback(
     case 'pinned-shared': {
       const songs = ctx.builtSongs
         .filter((song) => song.sharedByUserId)
-        .map((song) => toPlayerSong(song, fallbackArtist(song)));
+        .map((song) => toPlayerSong(song, artistOfSong(song)));
       return { songs, source, shuffleScope };
     }
     case 'playlist': {
