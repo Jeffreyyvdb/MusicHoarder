@@ -1,6 +1,7 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import {
+    Cast,
     Disc3,
     EyeOff,
     Heart,
@@ -9,6 +10,7 @@
     Maximize2,
     Mic2,
     MonitorSpeaker,
+    Moon,
     Pause,
     Play,
     Quote,
@@ -46,6 +48,9 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import SongTransportSleepTimerPill from '#lib/components/file-browser/SongTransportSleepTimerPill.svelte';
+  import SleepTimerSubmenu from '#lib/components/file-browser/now-playing/SleepTimerSubmenu.svelte';
+  import { formatSleepTimerStatus } from '#lib/components/file-browser/now-playing/sleep-timer.ts';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
@@ -87,6 +92,11 @@
   const playbackStatus = $derived(playerStore.playbackStatus);
   const isBusy = $derived(isPlaybackBusy(playbackStatus));
   const statusLabel = $derived(playbackStatusLabel(playbackStatus));
+  const sleepTimerStatus = $derived(
+    playerStore.sleepTimerAvailable
+      ? formatSleepTimerStatus(playerStore.sleepTimerMode, playerStore.sleepTimerRemainingSeconds)
+      : null
+  );
   const restorePillLabel = $derived.by(() => {
     const song = playerStore.currentSong;
     return song ? `Show player, ${song.title} by ${song.artist}` : 'Show player';
@@ -133,14 +143,38 @@
   // device picker; tinted only while the music is live somewhere. With the music here and no
   // other device open, nothing about devices shows at all.
   const transferring = $derived(Boolean(playbackSync.transferringTo));
-  const deviceLine = $derived(playbackSync.transferringLine ?? playbackSync.line);
-  const devicePlace = $derived(playbackSync.transferringPlace ?? playbackSync.place);
+  const castConnected = $derived(playerStore.castConnected);
+  const castConnecting = $derived(playerStore.castConnecting);
+  const castActive = $derived(castConnected || castConnecting);
+  const castDeviceLabel = $derived(playerStore.castDeviceName ?? 'Chromecast');
+  const deviceLine = $derived(
+    castActive
+      ? castConnecting
+        ? `Connecting to ${castDeviceLabel}…`
+        : `Casting to ${castDeviceLabel}`
+      : (playbackSync.transferringLine ?? playbackSync.line)
+  );
+  const devicePlace = $derived(
+    castActive ? castDeviceLabel : (playbackSync.transferringPlace ?? playbackSync.place)
+  );
   const DeviceIcon = $derived(
-    DEVICE_ICONS[transferring ? playbackSync.transferringKind : playbackSync.activeKind]
+    castActive
+      ? Cast
+      : DEVICE_ICONS[transferring ? playbackSync.transferringKind : playbackSync.activeKind]
   );
   const deviceTone = $derived(
-    transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+    castActive || transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
   );
+  const showOutputPicker = $derived(
+    playbackSync.hasOtherDevices ||
+      playerStore.castAvailable ||
+      playerStore.airPlayAvailable ||
+      castActive
+  );
+
+  $effect(() => {
+    playerStore.initCast();
+  });
 
   // ── compact: long-press menu ──────────────────────────────────────────────
   // iOS never sends `contextmenu` for a touch-and-hold, so the menu opens from the longpress action
@@ -569,13 +603,26 @@
                    line of LCD; it styles nothing otherwise. -->
               <span data-mh-lcd class="flex min-w-0 flex-col">
                 <span class="text-subheadline truncate font-semibold">{song.title}</span>
-                <span
-                  class={cn(
-                    'text-footnote truncate',
-                    playbackStatus === 'failed' ? 'text-destructive-text' : 'text-muted-foreground'
-                  )}
-                >
-                  {statusLabel ?? song.artist}
+                <span class="text-footnote flex min-w-0 items-center gap-1.5">
+                  <span
+                    class={cn(
+                      'min-w-0 truncate',
+                      playbackStatus === 'failed'
+                        ? 'text-destructive-text'
+                        : 'text-muted-foreground'
+                    )}
+                  >
+                    {statusLabel ?? song.artist}
+                  </span>
+                  {#if sleepTimerStatus}
+                    <span
+                      data-mh-sleep-timer-indicator=""
+                      class="text-primary inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums"
+                    >
+                      <Moon class="size-3 shrink-0" aria-hidden="true" />
+                      <span>{sleepTimerStatus}</span>
+                    </span>
+                  {/if}
                 </span>
               </span>
               <span class="sr-only"> — Open now playing</span>
@@ -675,6 +722,12 @@
               >
                 <Mic2 /> Go to artist
               </DropdownMenu.Item>
+            </DropdownMenu.Group>
+            <DropdownMenu.Separator />
+          {/if}
+          {#if playerStore.sleepTimerAvailable}
+            <DropdownMenu.Group>
+              <SleepTimerSubmenu />
             </DropdownMenu.Group>
             <DropdownMenu.Separator />
           {/if}
@@ -861,16 +914,44 @@
 
         <!-- RIGHT: actions -->
         <div class="flex shrink-0 items-center gap-1">
+          <SongTransportSleepTimerPill side="top" align="end" />
           <!-- One slot for where the music plays: the device line while it plays elsewhere, else
                the Devices glyph and this device's volume. It keeps one width with a mouse (the
                glyph and the volume together), so Play moving the music here, or the library
                arriving, never slides Favourite and Lyrics sideways under the pointer. -->
-          <div class="flex min-w-0 items-center justify-end gap-1 pointer-fine:w-[138px]">
+          <div
+            class={cn(
+              'flex min-w-0 items-center justify-end gap-1.5',
+              castActive ? 'pointer-fine:min-w-[138px]' : 'pointer-fine:w-[138px]'
+            )}
+          >
             <!-- Where the music is when it is not here, or — quietly, as a glyph — the way to send
-               it somewhere else when another device is open. The slot is too narrow for the whole
-               line ("Playing on MusicHoarder on Android"), so it names only the place; the tinted
-               icon says it plays there, and the line is the label and the tooltip. -->
-            {#if deviceLine}
+               it somewhere else when another device or Cast receiver is available. -->
+            {#if castActive}
+              <DevicePicker align="end">
+                {#snippet trigger(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    aria-label={`${deviceLine}. Choose a device`}
+                    aria-busy={castConnecting ? 'true' : undefined}
+                    title={deviceLine}
+                    {...bareTrigger()}
+                    class="bg-primary text-primary-foreground focus-visible:ring-ring relative flex h-8 max-w-44 min-w-0 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                  >
+                    {#if castConnecting}
+                      <Loader2
+                        class="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
+                    {:else}
+                      <Cast class="size-4 shrink-0" aria-hidden="true" />
+                    {/if}
+                    <span class="truncate">{devicePlace}</span>
+                  </button>
+                {/snippet}
+              </DevicePicker>
+            {:else if deviceLine}
               <DevicePicker align="end">
                 {#snippet trigger(props)}
                   <button
@@ -898,14 +979,14 @@
                   </button>
                 {/snippet}
               </DevicePicker>
-            {:else if playbackSync.hasOtherDevices}
+            {:else if showOutputPicker}
               <DevicePicker align="end">
                 {#snippet trigger(props)}
                   <button
                     {...props}
                     type="button"
                     aria-label="Devices"
-                    title="Devices"
+                    title="Play on"
                     {...bareTrigger()}
                     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
                   >
@@ -918,11 +999,12 @@
                touch, where the hardware buttons already do that job (Apple discourages an
                in-app volume slider on mobile). Gated on pointer precision, not viewport width, so
                a touch-first iPad in this width range hides it too. -->
-            <!-- This device's volume, which is not what anyone hears while another device plays. -->
+            <!-- This device's volume (or active Cast receiver volume), hidden while another
+               MusicHoarder Connect session plays remotely. -->
             <div
               class={cn(
                 'hidden items-center gap-1.5',
-                !playbackSync.showsSession && !transferring && 'pointer-fine:flex'
+                (castActive || (!playbackSync.showsSession && !transferring)) && 'pointer-fine:flex'
               )}
             >
               <Button

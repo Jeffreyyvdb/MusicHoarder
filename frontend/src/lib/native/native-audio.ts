@@ -458,14 +458,19 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   }
 
   /**
-   * Whether there is a route sheet to open. Android's output switcher sits on the media
-   * notification instead, where the system puts it.
+   * Whether there is a native route sheet to open: AirPlay on iOS, MediaRouter Cast sheet on
+   * Android.
    */
   get hasRoutePicker(): boolean {
-    return this.platform === 'ios';
+    return this.platform === 'ios' || this.platform === 'android';
   }
 
-  /** The system's AirPlay and Bluetooth route sheet. */
+  /** Which wireless route platform the native sheet serves. */
+  get routePickerKind(): 'airplay' | 'cast' {
+    return this.platform === 'android' ? 'cast' : 'airplay';
+  }
+
+  /** The system's AirPlay (iOS) or MediaRouter Cast (Android) route sheet. */
   showRoutePicker(): void {
     this.send('showRoutePicker');
   }
