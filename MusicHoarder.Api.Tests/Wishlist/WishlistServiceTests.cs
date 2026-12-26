@@ -157,14 +157,7 @@ public class WishlistServiceTests
     public async Task SyncSource_DeezerPlaylist_InsertsPendingItemsWithMetadataAndResolvedSpotifyId()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Owner);
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -210,16 +203,9 @@ public class WishlistServiceTests
     public async Task SyncSource_DeezerPlaylist_UnchangedChecksum_SkipsPaging()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            RemoteChecksum = "chk-1",
-            TracksRecordedAtUtc = DateTime.UtcNow,
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Owner);
+        source.RemoteChecksum = "chk-1";
+        source.TracksRecordedAtUtc = DateTime.UtcNow;
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -248,14 +234,7 @@ public class WishlistServiceTests
             CreatedAtUtc = DateTime.UtcNow,
             UpdatedAtUtc = DateTime.UtcNow,
         });
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Owner);
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -291,14 +270,7 @@ public class WishlistServiceTests
             CreatedAtUtc = DateTime.UtcNow,
             UpdatedAtUtc = DateTime.UtcNow,
         });
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Owner);
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -321,14 +293,7 @@ public class WishlistServiceTests
     public async Task SyncSource_DeezerPlaylist_IncompleteFetch_InsertsItemsButLeavesChecksumUnsetSoNextSyncRetries()
     {
         await using var db = CreateDbContext();
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Owner);
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -814,15 +779,8 @@ public class WishlistServiceTests
             CreatedAtUtc = DateTime.UtcNow,
             UpdatedAtUtc = DateTime.UtcNow,
         });
-        var source = new WishlistSource
-        {
-            OwnerUserId = Owner,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            RemoteChecksum = "chk-1",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Owner);
+        source.RemoteChecksum = "chk-1";
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
 
@@ -1084,14 +1042,7 @@ public class WishlistServiceTests
     {
         await using var db = CreateDbContext();
         db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-        var source = new WishlistSource
-        {
-            OwnerUserId = Member,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Member);
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
         var deezer = new FakeDeezerCatalogService();
@@ -1109,8 +1060,7 @@ public class WishlistServiceTests
         Assert.Equal((2, 1), (first.Added, first.LeftOut));
         Assert.Null(source.RemoteChecksum);
 
-        await db.WishlistItems.IgnoreQueryFilters().ForEachAsync(w => w.Status = WishlistItemStatus.Downloaded);
-        await db.SaveChangesAsync();
+        await DownloadAllAsync(db);
         var second = await service.SyncSourceAsync(Member, source, default);
 
         Assert.Equal((1, 0), (second.Added, second.LeftOut));
@@ -1244,34 +1194,21 @@ public class WishlistServiceTests
     {
         await using var db = CreateDbContext();
         db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-        var source = new WishlistSource
-        {
-            OwnerUserId = Member,
-            SourceType = WishlistSourceType.DeezerPlaylist,
-            DeezerPlaylistId = "pl1",
-            Name = "RapCaviar",
-            CreatedAtUtc = DateTime.UtcNow,
-        };
+        var source = DeezerSource(Member);
         db.WishlistSources.Add(source);
         await db.SaveChangesAsync();
         var deezer = new FakeDeezerCatalogService();
         var service = CreateService(db, new FakeSpotifyApi(), deezer, options: new MusicEnricherOptions { MemberMaxOutstandingRequests = 1 });
 
-        Remote("chk-1", "d1");
+        Remote(deezer, "chk-1", "d1");
         await service.SyncSourceAsync(Member, source, default);
         await DownloadAllAsync(db);
-        Remote("chk-2", "d1", "d2", "d3");
+        Remote(deezer, "chk-2", "d1", "d2", "d3");
         Assert.Equal(1, (await service.SyncSourceAsync(Member, source, default)).LeftOut);
-        Remote("chk-1", "d1");
+        Remote(deezer, "chk-1", "d1");
         await service.SyncSourceAsync(Member, source, default);
 
         Assert.Equal(["d1"], await RecordedAsync(db, source, w => w.DeezerTrackId));
-
-        void Remote(string checksum, params string[] ids)
-        {
-            deezer.Playlists["pl1"] = new DeezerPlaylistSummary("pl1", "RapCaviar", null, ids.Length, checksum);
-            deezer.PlaylistTracks["pl1"] = [.. ids.Select(id => new DeezerPlaylistTrack(id, id, "A", null, 200_000, null))];
-        }
     }
 
     [Fact]
