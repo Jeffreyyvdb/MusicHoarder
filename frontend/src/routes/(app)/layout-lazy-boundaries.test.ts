@@ -37,6 +37,7 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/ui/tooltip/index.ts',
   'src/lib/components/ui/input/index.ts',
   'src/lib/components/ui/label/index.ts',
+  'src/lib/history.ts',
   'src/lib/library-feed.ts',
   'src/lib/auth/sign-out.ts',
   'src/lib/auth/switch-account.ts',
