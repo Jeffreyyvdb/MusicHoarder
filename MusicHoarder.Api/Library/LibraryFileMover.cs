@@ -28,7 +28,7 @@ public sealed class LibraryFileMover(
     IAlbumIdentityReconciler albumIdentities,
     ILibraryDestinationCleaner destinationCleaner,
     IFileSystem fileSystem,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<LibraryFileMover> logger)
 {
     private const int ExampleLimit = 5;
@@ -66,17 +66,17 @@ public sealed class LibraryFileMover(
 
     /// <summary>Whether a file may still have to move to the path of <paramref name="template"/>.</summary>
     public async Task<bool> HasWorkAsync(LibraryPathTemplate template, CancellationToken ct)
-        => options.Value.StorageMode != StorageMode.Hosted && await Unmoved(template).AnyAsync(ct);
+        => options.CurrentValue.StorageMode != StorageMode.Hosted && await Unmoved(template).AnyAsync(ct);
 
     /// <summary>What <see cref="MoveAsync"/> would do.</summary>
     public async Task<LibraryMovePreview> PreviewAsync(LibraryPathTemplate template, CancellationToken ct)
     {
-        if (options.Value.StorageMode == StorageMode.Hosted)
+        if (options.CurrentValue.StorageMode == StorageMode.Hosted)
             return new LibraryMovePreview(0, 0, []);
 
         var moves = (await PlanAsync(template, ct)).Moves;
         var separated = moves.Where(m => m.To != m.Wanted).ToList();
-        var root = fileSystem.Path.GetFullPath(options.Value.DestinationDirectory);
+        var root = fileSystem.Path.GetFullPath(options.CurrentValue.DestinationDirectory);
         // One file of each folder shows more than one album does, and a name that needed a number is worth seeing.
         var examples = separated.Take(2)
             .Concat(moves.DistinctBy(m => Path.GetDirectoryName(m.From)))
@@ -191,7 +191,7 @@ public sealed class LibraryFileMover(
             .OrderBy(s => s.DiscNumber ?? 1).ThenBy(s => s.TrackNumber).ThenBy(s => s.Id)
             .WithOnly(db, Columns)
             .ToListAsync(ct);
-        var identities = await LibraryAlbumIdentities.ElectAsync(db, albumIdentities, options.Value, WellKnownUsers.OwnerId, ct);
+        var identities = await LibraryAlbumIdentities.ElectAsync(db, albumIdentities, options.CurrentValue, WellKnownUsers.OwnerId, ct);
         var playedElsewhere = await PathsPlayedAsSourceAsync(ct);
 
         var names = new LibraryFileNames(resolver, template);
@@ -278,7 +278,7 @@ public sealed class LibraryFileMover(
     // case on a share that ignores it. Moving the file would take it away from that song.
     private async Task<ILookup<string, int>> PathsPlayedAsSourceAsync(CancellationToken ct)
     {
-        var root = options.Value.DestinationDirectory;
+        var root = options.CurrentValue.DestinationDirectory;
         var lowerRoot = root.ToLowerInvariant();
         return (await db.Songs.IgnoreQueryFilters()
                 .Where(s => s.DeletedAtUtc == null && (s.SourcePath.StartsWith(root) || s.SourcePath.ToLower().StartsWith(lowerRoot)))
@@ -363,7 +363,7 @@ public sealed class LibraryFileMover(
 
     private bool IsInsideLibrary(string path)
     {
-        var root = fileSystem.Path.GetFullPath(options.Value.DestinationDirectory).TrimEnd(fileSystem.Path.DirectorySeparatorChar);
+        var root = fileSystem.Path.GetFullPath(options.CurrentValue.DestinationDirectory).TrimEnd(fileSystem.Path.DirectorySeparatorChar);
         return fileSystem.Path.GetFullPath(path).StartsWith(root + fileSystem.Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
@@ -387,7 +387,7 @@ public sealed class LibraryFileMover(
         {
             if (CoverIn(oldFolder) is { } cover && CoverIn(newFolder) is null)
                 fileSystem.File.Copy(cover, fileSystem.Path.Combine(newFolder, fileSystem.Path.GetFileName(cover)));
-            destinationCleaner.PruneFolder(oldFolder, options.Value.DestinationDirectory);
+            destinationCleaner.PruneFolder(oldFolder, options.CurrentValue.DestinationDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -4,6 +4,7 @@ export interface SettingsPathsView {
   sourceDirectory: string;
   destinationDirectory: string;
   fpcalcPath: string;
+  downloadDirectory?: string;
 }
 
 export interface SettingsProvidersView {
@@ -85,6 +86,7 @@ export interface SettingsResponse {
   /** Null with hosted storage, which has no library folder. Absent from a server that predates the setting. */
   libraryOutput?: SettingsLibraryOutputView | null;
   updatedAtUtc: string | null;
+  setupWizardCompleted?: boolean;
 }
 
 export async function fetchSettings(): Promise<SettingsResponse> {

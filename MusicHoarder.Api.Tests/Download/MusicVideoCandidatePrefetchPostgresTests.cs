@@ -116,12 +116,12 @@ public class MusicVideoCandidatePrefetchPostgresTests
         {
             await using var db = database.NewContext();
             var cache = new MusicVideoCandidateCache(
-                downloader, new InstantProbe(), Microsoft.Extensions.Options.Options.Create(options), clock, memo,
+                downloader, new InstantProbe(), new MutableOptionsMonitor<MusicEnricherOptions>(options), clock, memo,
                 NullLogger<MusicVideoCandidateCache>.Instance);
             return await new MusicVideoCandidatePrefetch(
                 db, cache, channel, downloader, new FakeFreeDiskSpace(),
                 new FakeRuntimeSettings { AutoDownloadMusicVideos = true },
-                Microsoft.Extensions.Options.Options.Create(options),
+                new MutableOptionsMonitor<MusicEnricherOptions>(options),
                 Microsoft.Extensions.Options.Options.Create(syncOptions),
                 memo, clock,
                 NullLogger<MusicVideoCandidatePrefetch>.Instance).RunAsync(default);

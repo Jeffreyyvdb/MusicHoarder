@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Tests.Download;
 internal static class TestWishlistDownloadProcessor
 {
     public static WishlistDownloadProcessor Create(
-        IOptions<MusicEnricherOptions> options,
+        MutableOptionsMonitor<MusicEnricherOptions> options,
         IEnumerable<IDownloadProvider> providers,
         IMusicVideoDownloader? videos = null,
         MusicVideoChannel? videoChannel = null,

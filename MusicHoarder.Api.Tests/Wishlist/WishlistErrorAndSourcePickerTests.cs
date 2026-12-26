@@ -163,7 +163,7 @@ public class WishlistErrorAndSourcePickerTests
             item.Id,
             new RetryWishlistItemRequest("https://youtu.be/dQw4w9WgXcQ", "yt-dlp"),
             db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new JobManager(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), CancellationToken.None);
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()), CancellationToken.None);
 
         var reloaded = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == item.Id);
         Assert.Null(reloaded.YouTubeVideoId);
@@ -183,7 +183,7 @@ public class WishlistErrorAndSourcePickerTests
 
         var ownerAccessor = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
         var jobs = new JobManager();
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions());
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions());
 
         // Invalid URL -> 400
         var bad = await WishlistEndpoints.RetryItem(
@@ -225,7 +225,7 @@ public class WishlistErrorAndSourcePickerTests
 
     private static WishlistDownloadProcessor CreateProcessor(IDownloadProvider[] providers, string[] order)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",

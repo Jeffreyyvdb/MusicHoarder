@@ -17,7 +17,7 @@ namespace MusicHoarder.Api.Enrichment.Providers;
 /// </summary>
 public abstract partial class CommunityTrackerEnrichmentProvider(
     ITrackerCatalogService catalog,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     ILogger logger) : IEnrichmentProvider
 {
     private const double FuzzyThreshold = 85.0;
@@ -39,7 +39,7 @@ public abstract partial class CommunityTrackerEnrichmentProvider(
     /// </summary>
     protected abstract IReadOnlyList<string> ArtistAllowlist { get; }
 
-    protected MusicEnricherOptions Options => options.Value;
+    protected MusicEnricherOptions Options => options.CurrentValue;
 
     public bool CanHandle(SongMetadata song)
     {

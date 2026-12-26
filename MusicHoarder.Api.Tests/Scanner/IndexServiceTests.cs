@@ -1171,7 +1171,7 @@ public class IndexServiceTests : IDisposable
         progressTracker ?? new ScanProgressTracker(),
         new TestOwnerLookupService(),
         new CoverArtResolver(new FileSystem(), new FixedEmbeddedPictureReader()),
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
         {
             SourceDirectory = sourceDirectory,
             DestinationDirectory = "/dest",

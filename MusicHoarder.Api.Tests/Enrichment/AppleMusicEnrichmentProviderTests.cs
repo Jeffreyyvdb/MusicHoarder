@@ -287,7 +287,7 @@ public class AppleMusicEnrichmentProviderTests
 
     private static AppleMusicEnrichmentProvider CreateProvider(IAppleMusicCatalogService catalog)
     {
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
+        var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" });
         var albumIndex = new AppleMusicAlbumIndex(
             catalog, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<AppleMusicAlbumIndex>.Instance);
         return new AppleMusicEnrichmentProvider(catalog, albumIndex, opts, NullLogger<AppleMusicEnrichmentProvider>.Instance);

@@ -168,7 +168,7 @@ public static class WishlistEndpoints
                 IServiceScopeFactory scopeFactory,
                 ICurrentUserAccessor currentUser,
                 MusicHoarderDbContext db,
-                IOptions<MusicEnricherOptions> options,
+                IOptionsMonitor<MusicEnricherOptions> options,
                 ILoggerFactory loggerFactory,
                 HttpContext http,
                 CancellationToken ct) =>
@@ -196,7 +196,7 @@ public static class WishlistEndpoints
 
                 // The snapshot adds only what the caller's quota has room for, and later syncs the rest
                 // as room frees up; with no room at all there is nothing to start.
-                var room = await MemberQuotas.RequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+                var room = await MemberQuotas.RequestsAsync(db, options.CurrentValue, QuotaHolder.Of(currentUser), ct);
                 if (room.IsFull)
                     return MemberQuotas.RequestRefusal(room);
 
@@ -249,7 +249,7 @@ public static class WishlistEndpoints
                                             return;
                                         }
 
-                                        var opts = scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>().Value;
+                                        var opts = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>().CurrentValue;
                                         var runtime = scope.ServiceProvider.GetRequiredService<Settings.IRuntimeSettingsService>();
                                         var autoDownload = (await runtime.GetAsync(kickCt)).AutoDownloadWishlist;
                                         if (opts.EnableWishlistDownloads && autoDownload)
@@ -401,10 +401,10 @@ public static class WishlistEndpoints
             .WithSummary("Run one album-completion pass now and report what it queued, skipped, or why it did nothing.")
             .RequireAdmin();
 
-        group.MapPost("/download", async (JobManager jobManager, IOptions<MusicEnricherOptions> options,
+        group.MapPost("/download", async (JobManager jobManager, IOptionsMonitor<MusicEnricherOptions> options,
                 IProviderRegistry registry, CancellationToken ct) =>
             {
-                var opts = options.Value;
+                var opts = options.CurrentValue;
                 if (!opts.EnableWishlistDownloads)
                     return Results.Conflict(new { message = "Wishlist downloads are turned off in server configuration." });
                 if (string.IsNullOrWhiteSpace(opts.DownloadDirectory))
@@ -433,14 +433,14 @@ public static class WishlistEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         IYtDlpCookieJar cookieJar,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         var item = await db.WishlistItems.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id, ct);
         if (item is null)
             return Results.NotFound(new { message = $"Wishlist item {id} not found." });
 
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var forLibraryOwner = LibraryOwner.Owns(currentUser.UserId);
         var req = new DownloadRequest(
             item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs,
@@ -506,7 +506,7 @@ public static class WishlistEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         RetryWishlistItemRequest? body = null;
@@ -531,7 +531,7 @@ public static class WishlistEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
@@ -562,7 +562,7 @@ public static class WishlistEndpoints
         // the worker cannot claim the row between the check and the save.
         using var claim = await WishlistDownloadProcessor.LockClaimsAsync(currentUser.UserId, ct);
         var holder = QuotaHolder.Of(currentUser);
-        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct);
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.CurrentValue, holder, ct);
         // The worker may have claimed or finished the download since the read, or another request may
         // have deleted it.
         await db.Entry(item).ReloadAsync(ct);
@@ -572,7 +572,7 @@ public static class WishlistEndpoints
             return DownloadInProgress("This request is downloading now.");
         if (MemberQuotas.RequeueAdds(item) && admission.Room.IsFull)
         {
-            var room = await MemberQuotas.RequestsAsync(db, options.Value, holder, ct, excludingItemId: item.Id);
+            var room = await MemberQuotas.RequestsAsync(db, options.CurrentValue, holder, ct, excludingItemId: item.Id);
             if (room.IsFull)
                 return MemberQuotas.RequestRefusal(room);
         }
@@ -631,7 +631,7 @@ public static class WishlistEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
-        IOptions<MusicEnricherOptions> options,
+        IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         // Bulk-requeue every Failed/NotFound item to Pending so the next download sweep
@@ -656,7 +656,7 @@ public static class WishlistEndpoints
                 .SetProperty(w => w.NextAttemptAtUtc, (DateTime?)null)
                 .SetProperty(w => w.UpdatedAtUtc, now), ct);
 
-        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct);
+        using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.CurrentValue, QuotaHolder.Of(currentUser), ct);
         var room = admission.Room;
         if (room.Limit is null)
         {

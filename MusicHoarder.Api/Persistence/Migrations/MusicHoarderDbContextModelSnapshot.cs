@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226223800_AddPlaylistCollaborators";
+    public override string LastMigrationId => "20261226223900_AddSetupWizardCompleted";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2015,6 +2015,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean");
 
                 b.Property<bool?>("ReleaseStagedSourcesEnabled")
+                    .HasColumnType("boolean");
+
+                b.Property<bool?>("SetupWizardCompleted")
                     .HasColumnType("boolean");
 
                 b.Property<DateTime?>("UpdatedAtUtc")

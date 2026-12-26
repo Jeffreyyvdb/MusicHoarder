@@ -89,7 +89,7 @@ public interface IMusicVideoDownloader
 /// missing.
 /// </summary>
 public class MusicVideoDownloader(
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IMusicVideoProbe probe,
     IYtDlpCookieJar cookieJar,
     ILogger<MusicVideoDownloader> logger) : IMusicVideoDownloader
@@ -98,7 +98,7 @@ public class MusicVideoDownloader(
     /// <summary>Rows to ask yt-dlp for: the results page interleaves channels/mixes/playlists between the videos.</summary>
     private const int SearchFetchCount = SearchCandidateCount * 2;
 
-    public string ResolveVideoDirectory() => ResolveVideoDirectory(options.Value);
+    public string ResolveVideoDirectory() => ResolveVideoDirectory(options.CurrentValue);
 
     /// <summary>The videos directory for a configuration: the explicit option, else <c>&lt;DownloadDirectory&gt;/videos</c>.</summary>
     public static string ResolveVideoDirectory(MusicEnricherOptions opts)
@@ -112,7 +112,7 @@ public class MusicVideoDownloader(
 
     public async Task<MusicVideoDownloadResult> DownloadAsync(MusicVideoFetchRequest request, CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var directory = ResolveVideoDirectory();
         if (string.IsNullOrWhiteSpace(directory))
             return MusicVideoDownloadResult.Failed("no video directory configured (MusicEnricher:DownloadDirectory / MusicVideoDirectory)");
@@ -153,7 +153,7 @@ public class MusicVideoDownloader(
     private async Task<(string? Target, string? Refusal)> ResolveTargetAsync(
         MusicVideoFetchRequest request, string? cookiesPath, CancellationToken ct)
     {
-        var rejectStatic = options.Value.MusicVideoRejectStaticUploads;
+        var rejectStatic = options.CurrentValue.MusicVideoRejectStaticUploads;
         var pinned = CanonicalizePin(request.PinnedIdOrUrl);
         var pinnedIsStatic = false;
         if (pinned is not null)
@@ -185,7 +185,7 @@ public class MusicVideoDownloader(
             candidates, request.DurationMs, MusicVideoCandidateRanker.SongTarget.For(request.Artist, request.Title));
 
         var best = rejectStatic
-            ? await PickWatchableAsync(ranked, options.Value.MusicVideoProbeCandidates, request, ct)
+            ? await PickWatchableAsync(ranked, options.CurrentValue.MusicVideoProbeCandidates, request, ct)
             : ranked.FirstOrDefault();
 
         if (best is null)
@@ -270,11 +270,11 @@ public class MusicVideoDownloader(
     private async Task<MusicVideoDownloadResult> DownloadTargetAsync(
         string target, string directory, string? cookiesPath, CancellationToken ct)
     {
-        var opts = options.Value;
+        var opts = options.CurrentValue;
         var stem = Guid.NewGuid().ToString("N");
         var outputTemplate = Path.Combine(directory, stem + ".%(ext)s");
 
-        var psi = YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle: true);
+        var psi = YtDlpProcess.Create(options.CurrentValue, cookiesPath, includeThrottle: true);
         // h264/mp4 first for broadest <video> playback support; height cap is the disk/traffic
         // relief valve. The /best tails accept whatever exists rather than failing the fetch.
         psi.ArgumentList.Add("-f");
@@ -389,7 +389,7 @@ public class MusicVideoDownloader(
         string artist, string title, string? cookiesPath, CancellationToken ct)
     {
         var terms = BuildSearchTerms(artist, title);
-        var psi = YtDlpProcess.Create(options.Value, cookiesPath, includeThrottle: false);
+        var psi = YtDlpProcess.Create(options.CurrentValue, cookiesPath, includeThrottle: false);
         psi.ArgumentList.Add("--flat-playlist");
         psi.ArgumentList.Add("--playlist-end");
         psi.ArgumentList.Add(SearchFetchCount.ToString(System.Globalization.CultureInfo.InvariantCulture));

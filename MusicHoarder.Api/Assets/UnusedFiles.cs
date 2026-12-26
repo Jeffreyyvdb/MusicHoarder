@@ -63,7 +63,7 @@ public sealed class UnusedFiles(
     MusicHoarderDbContext db,
     AudioAssetRegistry registry,
     IFileSystem fileSystem,
-    IOptions<MusicEnricherOptions> options,
+    IOptionsMonitor<MusicEnricherOptions> options,
     IOptionsMonitor<SyncOptions> syncOptions,
     TimeProvider time,
     ILogger<UnusedFiles> logger)
@@ -259,8 +259,8 @@ public sealed class UnusedFiles(
 
     private object[] Parameters(params int[] checking)
     {
-        var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
-        var store = options.Value.ResolvedContentStoreDirectory;
+        var roots = DeletableRoots.From(options.CurrentValue, syncOptions.CurrentValue);
+        var store = options.CurrentValue.ResolvedContentStoreDirectory;
         return
         [
             new NpgsqlParameter("roots", roots.Roots),
@@ -310,7 +310,7 @@ public sealed class UnusedFiles(
         // The claim below does not reach another process, and during a deploy two run: a deletion there may
         // have marked its files and not deleted them yet.
         var before = time.GetUtcNow().UtcDateTime - StoppedDeletionAge;
-        var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
+        var roots = DeletableRoots.From(options.CurrentValue, syncOptions.CurrentValue);
         var unconfirmed = await db.AudioAssets
             .AsNoTracking()
             .Where(a => a.PurgedAtUtc != null && a.PurgedAtUtc < before && a.PurgeConfirmedAtUtc == null)
@@ -415,7 +415,7 @@ public sealed class UnusedFiles(
     public async Task<UnusedFileDeletion> DeleteAsync(IReadOnlyCollection<UnusedFileRef> files, CancellationToken ct)
     {
         var tally = new Tally();
-        var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
+        var roots = DeletableRoots.From(options.CurrentValue, syncOptions.CurrentValue);
         foreach (var batch in files.Distinct().Chunk(DeleteBatchSize))
         {
             // Phase 1: Claim-and-mark under the global asset claim, then reserve surviving paths before releasing.
@@ -558,7 +558,7 @@ public sealed class UnusedFiles(
     /// <summary>The content-store copy first, when the asset is registered elsewhere, then the asset's own file.</summary>
     private string[] PathsOf(AudioAsset asset)
     {
-        if (string.IsNullOrWhiteSpace(options.Value.ResolvedContentStoreDirectory))
+        if (string.IsNullOrWhiteSpace(options.CurrentValue.ResolvedContentStoreDirectory))
             return [asset.StoragePath];
         var copy = registry.ContentPath(asset.Sha256, asset.Container);
         return copy == asset.StoragePath ? [asset.StoragePath] : [copy, asset.StoragePath];
