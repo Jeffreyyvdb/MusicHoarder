@@ -94,6 +94,22 @@ export interface WebBenchOptions {
   cpuProfileDir: string | null;
 }
 
+/** What INIT_SCRIPT below keeps on the page. */
+declare global {
+  interface Window {
+    __perf: {
+      fcp: number | null;
+      lcp: number | null;
+      cls: number;
+      longTasks: [number, number][];
+      events: [number, number, string][];
+      playCalledAt: number | null;
+      playingAt: number | null;
+      audio: Record<string, number>;
+    };
+  }
+}
+
 // Runs in the page before any app code. Everything is read back through window.__perf.
 const INIT_SCRIPT = `(() => {
   const perf = { fcp: null, lcp: null, cls: 0, longTasks: [], events: [], seenAt: null, playCalledAt: null, playingAt: null, audio: {} }
@@ -339,16 +355,7 @@ async function measureLoad(
     await settle(page);
     const cpu = await cdpMetrics(cdp);
     const inPage = await page.evaluate(() => {
-      const perf = (
-        window as unknown as {
-          __perf: {
-            fcp: number | null;
-            lcp: number | null;
-            cls: number;
-            longTasks: [number, number][];
-          };
-        }
-      ).__perf;
+      const perf = window.__perf;
       const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
       const resources = (
         performance.getEntriesByType('resource') as PerformanceResourceTiming[]
@@ -485,8 +492,7 @@ async function measureInteractions(
     /** Main-thread time in long tasks since `from`: what kept the page from answering. */
     const blockedSince = (from: number) =>
       page.evaluate((start) => {
-        const tasks = (window as unknown as { __perf: { longTasks: [number, number][] } }).__perf
-          .longTasks;
+        const tasks = window.__perf.longTasks;
         return tasks
           .filter(([at]) => at >= start - 1)
           .reduce((total, [, duration]) => total + duration, 0);
@@ -712,17 +718,13 @@ async function measureInteractions(
 
     // Real key events, so the browser's own Event Timing measures input-to-next-frame.
     await page.evaluate(() => {
-      (
-        window as unknown as { __perf: { events: unknown[]; longTasks: unknown[] } }
-      ).__perf.events.length = 0;
+      window.__perf.events.length = 0;
     });
     await page.click('input[aria-label="Search tracks"]');
     await page.keyboard.type('night river of', { delay: 70 });
     await page.waitForTimeout(600);
     const typing = await page.evaluate(() =>
-      (
-        window as unknown as { __perf: { events: [number, number, string][] } }
-      ).__perf.events.filter((e) => e[2].startsWith('key') || e[2] === 'input')
+      window.__perf.events.filter((e) => e[2].startsWith('key') || e[2] === 'input')
     );
     const durations = typing.map((e) => e[1]);
     out['Type in track search (worst keystroke)'] = {
@@ -796,15 +798,7 @@ async function measureInteractions(
     await page.waitForTimeout(400);
 
     const pressed = (await page.evaluate((rowSelector) => {
-      const perf = (
-        window as unknown as {
-          __perf: {
-            playCalledAt: number | null;
-            playingAt: number | null;
-            audio: Record<string, number>;
-          };
-        }
-      ).__perf;
+      const perf = window.__perf;
       perf.playCalledAt = null;
       perf.playingAt = null;
       perf.audio = {};
@@ -828,11 +822,7 @@ async function measureInteractions(
     });
     const playingAt = (await playingHandle.jsonValue()) as number;
     const audio = await page.evaluate((from) => {
-      const perf = (
-        window as unknown as {
-          __perf: { playCalledAt: number | null; audio: Record<string, number> };
-        }
-      ).__perf;
+      const perf = window.__perf;
       const since = (at: number | null | undefined) => (at != null ? at - from : null);
       // What the app asked the server for between the press and the sound, slowest first.
       const calls = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
