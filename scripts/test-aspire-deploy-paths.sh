@@ -46,6 +46,7 @@ assert_stdin_paths() {
   shift 2
   local before=$failed
 
+  # shellcheck disable=SC2016 # the inner bash expands these
   run_expect "$name" "$expected_exit" "" bash -c 'checker=$1; shift; printf "%s\0" "$@" | bash "$checker"' _ "$CHECKER" "$@"
   if [[ "$failed" -eq "$before" ]]; then
     echo "PASS [$name]"

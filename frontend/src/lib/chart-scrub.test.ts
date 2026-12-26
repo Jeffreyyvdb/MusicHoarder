@@ -1,10 +1,35 @@
-import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { indexAfterKey, indexAt, scrub } from './chart-scrub.ts';
 
+/** Counts its own listeners: what node:events' getEventListeners reports after a removal varies by Node version. */
+class CountingTarget extends EventTarget {
+  readonly #listeners = new Set<string>();
+  readonly #ids = new Map<unknown, number>();
+
+  #key(type: string, listener: unknown, capture: unknown): string {
+    if (!this.#ids.has(listener)) this.#ids.set(listener, this.#ids.size);
+    return `${type}:${this.#ids.get(listener)}:${Boolean(capture)}`;
+  }
+
+  override addEventListener(type: string, listener: EventListener, capture?: boolean) {
+    this.#listeners.add(this.#key(type, listener, capture));
+    super.addEventListener(type, listener, capture);
+  }
+
+  override removeEventListener(type: string, listener: EventListener, capture?: boolean) {
+    this.#listeners.delete(this.#key(type, listener, capture));
+    super.removeEventListener(type, listener, capture);
+  }
+
+  count(type: string): number {
+    return [...this.#listeners].filter((key) => key.startsWith(`${type}:`)).length;
+  }
+}
+
 function createMockNode(opts: { focusVisible?: boolean } = {}) {
-  const ownerDocument = new EventTarget();
-  const node = Object.assign(new EventTarget(), {
+  const ownerDocument = new CountingTarget();
+  const target = new CountingTarget();
+  const node = Object.assign(target, {
     ownerDocument,
     style: { touchAction: 'manipulation' },
     matches: (selector: string) => selector === ':focus-visible' && Boolean(opts.focusVisible)
@@ -19,10 +44,12 @@ function createMockNode(opts: { focusVisible?: boolean } = {}) {
   }
 
   function docListenerCount(type: string): number {
-    return getEventListeners(ownerDocument, type).length;
+    return ownerDocument.count(type);
   }
 
-  return { node, dispatch, dispatchDocument, docListenerCount };
+  const nodeListenerCount = (type: string) => target.count(type);
+
+  return { node, dispatch, dispatchDocument, docListenerCount, nodeListenerCount };
 }
 
 describe('indexAt', () => {
@@ -95,7 +122,7 @@ describe('indexAfterKey', () => {
 
 describe('scrub', () => {
   it('claims horizontal drags for itself and gives the touch action back on destroy', () => {
-    const { node } = createMockNode();
+    const { node, nodeListenerCount } = createMockNode();
 
     const action = scrub(node, { count: 3, index: null, onchange: () => {} });
     expect(node.style.touchAction).toBe('pan-y');
@@ -103,7 +130,7 @@ describe('scrub', () => {
     action.destroy();
     expect(node.style.touchAction).toBe('manipulation');
     for (const type of ['pointermove', 'pointerdown', 'pointerleave', 'keydown', 'focus', 'blur']) {
-      expect(getEventListeners(node, type)).toHaveLength(0);
+      expect(nodeListenerCount(type)).toBe(0);
     }
   });
 
