@@ -333,25 +333,17 @@ public class SpotifyApiServiceTests
 
         var successResponse = JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() });
 
-        var tokenResponse = JsonSerializer.Serialize(new
-        {
-            access_token = "refreshed-token",
-            token_type = "Bearer",
-            expires_in = 3600,
-        });
-
-        var oauthHandler = new FakeHttpHandler(HttpStatusCode.OK, tokenResponse);
-        var apiResponses = new[]
-        {
-            (HttpStatusCode.Unauthorized, "{}"),
-            (HttpStatusCode.OK, successResponse),
-        };
-        var apiHandler = new SequentialResponseHandler(apiResponses);
+        var oauthHandler = new ScriptedHttpHandler();
+        oauthHandler.EnqueueToken("refreshed-token");
+        var apiHandler = new ScriptedHttpHandler();
+        apiHandler.Enqueue(HttpStatusCode.Unauthorized, "{}");
+        apiHandler.EnqueueJson(successResponse);
 
         var service = CreateService(db, apiHandler, oauthHandler);
 
         var result = await service.GetLikedSongsAsync();
         Assert.Equal(0, result.Total);
+        Assert.Equal(["test-access-token", "refreshed-token"], apiHandler.Requests.Select(r => r.AuthParameter));
     }
 
     [Fact]

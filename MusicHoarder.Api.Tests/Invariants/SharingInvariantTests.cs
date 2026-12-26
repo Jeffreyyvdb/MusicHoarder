@@ -85,14 +85,12 @@ public class SharingInvariantTests
     [Fact]
     public async Task A_like_or_play_writes_the_song_row_iff_the_caller_owns_it_and_propagates_only_then()
     {
-        var cases = 0;
         var songIds = Songs.Select(s => s.Id).Append(99).ToArray();
         foreach (var caller in Callers)
             foreach (var songId in songIds)
                 foreach (var action in new[] { "like", "unlike", "played" })
                     foreach (var prior in new[] { false, true })
                     {
-                        cases++;
                         var options = Seed(prior, caller.Id);
                         var before = await ReadState(options);
                         var navidrome = new RecordingNavidromeEnqueuer();
@@ -153,7 +151,6 @@ public class SharingInvariantTests
                         Assert.True(expectedCalls.SequenceEqual(navidrome.Calls), $"{label}: navidrome calls [{string.Join(",", navidrome.Calls)}]");
                         Assert.True(expectedCalls.SequenceEqual(sync.Calls), $"{label}: sync calls [{string.Join(",", sync.Calls)}]");
                     }
-        Assert.Equal(Callers.Length * 9 * 3 * 2, cases);
     }
 
     private static bool Same(State a, State b) =>

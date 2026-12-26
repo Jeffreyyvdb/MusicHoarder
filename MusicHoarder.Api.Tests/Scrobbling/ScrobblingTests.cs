@@ -52,17 +52,7 @@ public class ScrobblingTests
         }, "secret456");
 
         // Sorted: api_keykey123methodauth.getSessiontokentok123secret456
-        Assert.Equal(32, sig.Length);
-        Assert.Equal(sig, sig.ToLowerInvariant());
-
-        // Same params without format/callback produce identical signature.
-        var sigWithoutExcluded = LastFmScrobbleClient.ComputeSignature(new Dictionary<string, string>
-        {
-            ["api_key"] = "key123",
-            ["method"] = "auth.getSession",
-            ["token"] = "tok123",
-        }, "secret456");
-        Assert.Equal(sigWithoutExcluded, sig);
+        Assert.Equal("a16e2ae57cb3a2edb5877fc35ee93271", sig);
     }
 
     [Fact]

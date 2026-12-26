@@ -215,7 +215,6 @@ public class SingleAlbumIndexQueryTests
         await using var pg = await PostgresTestDatabase.CreateAsync();
 
         int[] queenIds;
-        int[] bowieIds;
         await using (var seed = pg.NewContext())
         {
             var queen = new[]
@@ -244,7 +243,6 @@ public class SingleAlbumIndexQueryTests
             await seed.SaveChangesAsync();
             await seed.Database.ExecuteSqlRawAsync("ANALYZE \"Songs\";");
             queenIds = queen.Select(s => s.Id).OrderBy(id => id).ToArray();
-            bowieIds = bowie.Select(s => s.Id).OrderBy(id => id).ToArray();
         }
 
         // RebuildAlbum: only Queen's 3 songs are loaded as tracked entities; Bowie's 4 are never tracked.
@@ -274,8 +272,6 @@ public class SingleAlbumIndexQueryTests
             // Phase 2: only the 3 matched Queen IDs are materialized as tracked entities.
             var trackedIds = db.ChangeTracker.Entries<SongMetadata>().Select(e => e.Entity.Id).OrderBy(id => id).ToArray();
             Assert.Equal(queenIds, trackedIds);
-            foreach (var bowieId in bowieIds)
-                Assert.DoesNotContain(bowieId, trackedIds);
         }
 
         // AlbumDedupEndpoints.Merge: same two-phase guarantee.
@@ -299,8 +295,6 @@ public class SingleAlbumIndexQueryTests
 
             var trackedIds = db.ChangeTracker.Entries<SongMetadata>().Select(e => e.Entity.Id).OrderBy(id => id).ToArray();
             Assert.Equal(queenIds, trackedIds);
-            foreach (var bowieId in bowieIds)
-                Assert.DoesNotContain(bowieId, trackedIds);
         }
     }
 

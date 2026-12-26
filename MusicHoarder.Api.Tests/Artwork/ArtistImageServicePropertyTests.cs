@@ -44,7 +44,7 @@ public class ArtistImageServicePropertyTests
                 await db.SaveChangesAsync();
                 var known = new KnownArtistIndex();
                 await known.RefreshAsync(db, default);
-                var prefetcher = new RecordingPrefetcher();
+                var prefetcher = new ArtistImagePrefetcher();
                 var service = ArtistImageServices.FromCatalogs(
                     db, null!, null!, null!, known, prefetcher,
                     Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/s", DestinationDirectory = "/d" }));
@@ -53,15 +53,6 @@ public class ArtistImageServicePropertyTests
 
                 var credited = library.Any(s => Names[s.Artist] == asked || (s.Guest >= 0 && Names[s.Guest] == asked));
                 Assert.Equal(credited, lookup.Pending);
-                Assert.Equal(credited, prefetcher.Queued.Count == 1);
+                Assert.Equal(credited ? 1 : 0, prefetcher.PendingCount);
             });
-
-    private sealed class RecordingPrefetcher : IArtistImagePrefetcher
-    {
-        public List<string> Queued { get; } = [];
-        public void Enqueue(string name) => Queued.Add(name);
-        public Task<string?> ReadAsync(TimeSpan timeout, CancellationToken ct) => Task.FromResult<string?>(null);
-        public void Release(string name) { }
-        public int PendingCount => Queued.Count;
-    }
 }

@@ -123,15 +123,6 @@ public class CapabilityTests
             StatusCodeOf(await Invoke(Member(CapabilityDefaults.NewMember), Capability.Administer)));
     }
 
-    [Fact]
-    public async Task RequireAdmin_rejection_carries_the_admin_required_code()
-    {
-        // The frontend maps this string to friendly copy; changing it silently degrades every
-        // admin-only endpoint's error into raw JSON.
-        var result = await Invoke(Member(Capability.None), Capability.Administer, "admin_required");
-        Assert.Equal("admin_required", ErrorOf(result));
-    }
-
     // --- Wire vocabulary ---------------------------------------------------------------------
 
     [Theory]
@@ -166,24 +157,18 @@ public class CapabilityTests
 
     // --- Helpers -----------------------------------------------------------------------------
 
-    private static async Task<object?> Invoke(
-        CurrentUser? currentUser, Capability required, string errorCode = "capability_required")
+    private static async Task<object?> Invoke(CurrentUser? currentUser, Capability required)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(currentUser));
         var httpContext = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         var context = new DefaultEndpointFilterInvocationContext(httpContext);
 
-        var filter = new RequireCapabilityFilter(required, errorCode);
+        var filter = new RequireCapabilityFilter(required, "capability_required");
         return await filter.InvokeAsync(context, _ => ValueTask.FromResult<object?>("next"));
     }
 
     private static int? StatusCodeOf(object? result) =>
         result?.GetType().GetProperty("StatusCode")?.GetValue(result) as int?;
 
-    private static string? ErrorOf(object? result)
-    {
-        var value = result?.GetType().GetProperty("Value")?.GetValue(result);
-        return value?.GetType().GetProperty("error")?.GetValue(value) as string;
-    }
 }

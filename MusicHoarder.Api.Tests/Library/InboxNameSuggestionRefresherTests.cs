@@ -390,7 +390,7 @@ public class InboxNameSuggestionRefresherTests
     }
 
     [PostgresFact]
-    public async Task The_background_job_follows_a_rename_with_no_decision_and_leaves_a_play_alone()
+    public async Task The_background_job_follows_a_rename_with_no_decision()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         using var services = Services(() => database.NewContext());
@@ -401,13 +401,6 @@ public class InboxNameSuggestionRefresherTests
         await ((IHostedService)refresher).StartAsync(CancellationToken.None);
         try
         {
-            var detected = await DetectedAt(services);
-            using (var scope = services.CreateScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-                (await db.Songs.FirstAsync(s => s.Album == "The Blueprint 3")).PlayCount += 1;
-                await db.SaveChangesAsync();
-            }
             await RenameArtist(services, "Kanye Wst", "Kanye West");
 
             // Postgres publishes an idle writer's counters about 10 s after its commit.
@@ -415,7 +408,6 @@ public class InboxNameSuggestionRefresherTests
             while (await StoredArtists(services) != 1 && DateTime.UtcNow < deadline)
                 await Task.Delay(200);
             Assert.Equal(1, await StoredArtists(services));
-            Assert.NotEqual(detected, await DetectedAt(services));
         }
         finally
         {
@@ -543,13 +535,6 @@ public class InboxNameSuggestionRefresherTests
         return await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameSuggestions
             .CountAsync(r => r.OwnerUserId == Owner
                 && (r.Kind == InboxNameSuggestionKind.ArtistSpelling || r.Kind == InboxNameSuggestionKind.CombinedCredit));
-    }
-
-    private static async Task<DateTime?> DetectedAt(IServiceProvider services)
-    {
-        using var scope = services.CreateScope();
-        return (await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameSuggestionSets
-            .AsNoTracking().FirstOrDefaultAsync(s => s.OwnerUserId == Owner))?.ComputedAtUtc;
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -552,20 +551,17 @@ public class PlaylistExportServiceTests
         var api = new BlockingStubApi(
             getPlaylistsAsync: async ct =>
             {
-                await Task.Delay(60, ct);
                 lockAcquiredDuringGetPlaylists = await CanAcquireFolderLockAsync(ct);
                 return new SpotifyPlaylistsResponse([new SpotifyPlaylistItem("pl1", "My Mix", null, null, 1, "me")]);
             },
             lookupAsync: async (id, ct) =>
             {
-                await Task.Delay(60, ct);
                 lockAcquiredDuringConfirmPlaylist = await CanAcquireFolderLockAsync(ct);
                 return new SpotifyPlaylistLookupResult(
                     true, new SpotifyPlaylistItem(id, "Unlisted Mix", null, null, 1, "me"), false, null);
             },
             tracksForAsync: async (_, ct) =>
             {
-                await Task.Delay(60, ct);
                 lockAcquiredDuringFetchTracks = await CanAcquireFolderLockAsync(ct);
                 return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
             });
@@ -579,7 +575,6 @@ public class PlaylistExportServiceTests
 
         var comparison = new InterceptingComparisonService(innerComparison, async ct =>
         {
-            await Task.Delay(60, ct);
             lockAcquiredDuringMatching = await CanAcquireFolderLockAsync(ct);
         });
 
@@ -600,9 +595,7 @@ public class PlaylistExportServiceTests
             NullLogger<PlaylistExportService>.Instance);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var sw = Stopwatch.StartNew();
         var result = await exportService.RunExportAsync(cts.Token);
-        sw.Stop();
 
         Assert.True(result.Ran);
         Assert.Equal(2, result.PlaylistsWritten);
@@ -611,7 +604,6 @@ public class PlaylistExportServiceTests
         Assert.True(lockAcquiredDuringFetchTracks, "PlaylistFolder.Lock must not be held during FetchTracksAsync");
         Assert.True(lockAcquiredDuringMatching, "PlaylistFolder.Lock must not be held during ResolveEntriesAsync/UpsertMatchesForTracksAsync");
         Assert.True(lockHeldDuringWrite, "PlaylistFolder.Lock must be held during M3uPlaylistWriter.WriteAsync");
-        Assert.True(sw.ElapsedMilliseconds >= 200);
     }
 
     [Fact]

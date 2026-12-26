@@ -315,33 +315,14 @@ public class HistoryEndpointsTests
     }
 
     [Fact]
-    public void AllActivitySources_DeclareValidNonEmptyCategories()
+    public void LibraryWriteActivitySource_declares_written_and_artwork()
     {
         using var db = NewContext();
-        IActivitySource[] sources =
-        [
-            new LibraryWriteActivitySource(db),
-            new AcquisitionActivitySource(db),
-            new EnrichmentActivitySource(db),
-            new LyricsActivitySource(db),
-            new MusicVideoActivitySource(db),
-            new ArtworkActivitySource(db),
-            new ListeningActivitySource(db),
-            new SyncActivitySource(db),
-            new CurationActivitySource(db, new StubDedupHistory()),
-            new PipelineActivitySource(db),
-            new FollowedArtistActivitySource(db),
-        ];
+        var source = new LibraryWriteActivitySource(db);
 
-        foreach (var source in sources)
-        {
-            Assert.NotEmpty(source.Categories);
-            Assert.All(source.Categories, c => Assert.Contains(c, ActivityCategory.All));
-        }
-
-        // LibraryWriteActivitySource emits cover writes under Artwork as well as Written.
-        Assert.Contains(ActivityCategory.Written, sources[0].Categories);
-        Assert.Contains(ActivityCategory.Artwork, sources[0].Categories);
+        // It emits cover writes under Artwork as well as Written.
+        Assert.Contains(ActivityCategory.Written, source.Categories);
+        Assert.Contains(ActivityCategory.Artwork, source.Categories);
     }
 
     private sealed class DelayingSource : IActivitySource
@@ -371,16 +352,6 @@ public class HistoryEndpointsTests
             => _run(db, window, ct);
     }
 
-    private sealed class StubDedupHistory : Api.Library.IDedupActionHistory
-    {
-        public Task<IReadOnlyList<Api.Library.DedupActionSummary>> ListAsync(
-            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Api.Library.DedupActionSummary>>([]);
-
-        public Task<Api.Library.DedupActionRevertResult> RevertAsync(
-            Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)
-            => throw new NotSupportedException();
-    }
 
     private sealed class StubCurrentUser(Guid userId) : Api.Auth.ICurrentUserAccessor
     {

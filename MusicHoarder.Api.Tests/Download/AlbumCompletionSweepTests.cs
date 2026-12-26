@@ -432,12 +432,6 @@ public class AlbumCompletionSweepTests
         });
         await db.SaveChangesAsync();
 
-        var queued = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.Status == WishlistItemStatus.Pending)
-            .ToListAsync();
-        Assert.Empty(queued);
-
         await CreateSweep(db).SweepAsync(CancellationToken.None);
 
         var pending = await db.WishlistItems

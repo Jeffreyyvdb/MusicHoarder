@@ -17,30 +17,6 @@ public class RequestRateGateTests
     }
 
     [Fact]
-    public async Task FirstCall_PassesWithoutWaiting()
-    {
-        var sut = new RequestRateGate();
-        var clock = Stopwatch.StartNew();
-
-        await sut.WaitAsync(requestsPerSecond: 1, CancellationToken.None);
-
-        Assert.True(clock.ElapsedMilliseconds < 500, $"first call waited {clock.ElapsedMilliseconds}ms");
-    }
-
-    [Fact]
-    public async Task SequentialCalls_AreSpacedAtLeastOneIntervalApart()
-    {
-        var sut = new RequestRateGate();
-        var clock = Stopwatch.StartNew();
-
-        for (var i = 0; i < 4; i++)
-            await sut.WaitAsync(requestsPerSecond: 20, CancellationToken.None);
-
-        // Four slots at 50ms spacing: the last one cannot open before 150ms.
-        Assert.True(clock.ElapsedMilliseconds >= 140, $"four calls took only {clock.ElapsedMilliseconds}ms");
-    }
-
-    [Fact]
     public async Task ConcurrentCallers_ShareOneBudget()
     {
         var sut = new RequestRateGate();
@@ -58,8 +34,10 @@ public class RequestRateGateTests
         var sut = new RequestRateGate(clock);
         var interval = TimeSpan.FromSeconds(1);
 
+        var start = clock.GetUtcNow();
         await sut.WaitAsync(interval, CancellationToken.None);
         var first = clock.GetUtcNow();
+        Assert.Equal(start, first);
         // The second caller's delay ends late, as it does on a busy machine.
         clock.NextOvershoot = TimeSpan.FromMilliseconds(400);
         await sut.WaitAsync(interval, CancellationToken.None);

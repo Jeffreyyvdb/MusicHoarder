@@ -155,7 +155,13 @@ public sealed class ReportPlayedPostgresTests
             Assert.Equal(0, s.PlayCount);
             Assert.Null(s.LastPlayedAtUtc);
         });
-        Assert.Equal(1 + concurrentPlays, await verify.ListeningEvents.IgnoreQueryFilters().CountAsync());
+        var events = await verify.ListeningEvents.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(1 + concurrentPlays, events.Count);
+        Assert.All(events, e =>
+        {
+            Assert.Equal(TestUsers.FriendId, e.UserId);
+            Assert.Equal("One More Time", e.Title);
+        });
     }
 
     [PostgresFact]
