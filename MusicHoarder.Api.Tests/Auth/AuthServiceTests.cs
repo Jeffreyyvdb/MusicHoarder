@@ -181,42 +181,6 @@ public class AuthServiceTests
         Assert.All(left, s => Assert.NotNull(s.RevokedAtUtc));
     }
 
-    private sealed class BarrierBeforeSave(int participants) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private int _arrived;
-        private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
-            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
-            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (Interlocked.Increment(ref _arrived) >= participants)
-                _allArrived.TrySetResult();
-            else
-                await _allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-            return result;
-        }
-    }
-
-    private sealed class RunOnceBeforeSave(Func<Task> action) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private bool _ran;
-
-        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
-            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
-            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (!_ran)
-            {
-                _ran = true;
-                await action();
-            }
-            return result;
-        }
-    }
-
     [Fact]
     public async Task Revoke_all_for_demo_only_revokes_the_target_session()
     {

@@ -152,7 +152,7 @@ public class EnrichmentRetrySweepTests
             songId = song.Id;
         }
 
-        var approveAfterLoad = new AfterCandidateLoad(async ct =>
+        var approveAfterLoad = new RunOnceAfter(sql => sql.Contains("LEFT JOIN \"SongProviderAttempts\""), async ct =>
         {
             await using var reviewer = database.NewContext();
             var row = await reviewer.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == songId, ct);
@@ -211,7 +211,7 @@ public class EnrichmentRetrySweepTests
             (approvedId, untouchedId) = (songs[0].Id, songs[1].Id);
         }
 
-        var approveAfterPick = new AfterFirstSongsQuery(async ct =>
+        var approveAfterPick = new RunOnceAfter(sql => sql.Contains("FROM \"Songs\""), async ct =>
         {
             await using var reviewer = database.NewContext();
             var row = await reviewer.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == approvedId, ct);
@@ -242,40 +242,6 @@ public class EnrichmentRetrySweepTests
         Assert.True(channel.Reader.TryRead(out var enqueued));
         Assert.Equal(untouchedId, enqueued);
         Assert.False(channel.Reader.TryRead(out _));
-    }
-
-    /// <summary>Runs an action once, right after the sweep's first read of the songs table.</summary>
-    private sealed class AfterFirstSongsQuery(Func<CancellationToken, Task> action) : DbCommandInterceptor
-    {
-        public bool Fired { get; private set; }
-
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
-        {
-            if (!Fired && command.CommandText.Contains("FROM \"Songs\""))
-            {
-                Fired = true;
-                await action(ct);
-            }
-            return result;
-        }
-    }
-
-    /// <summary>Runs an action once, right after the sweep's query that loads songs with their attempts.</summary>
-    private sealed class AfterCandidateLoad(Func<CancellationToken, Task> action) : DbCommandInterceptor
-    {
-        public bool Fired { get; private set; }
-
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
-        {
-            if (!Fired && command.CommandText.Contains("LEFT JOIN \"SongProviderAttempts\""))
-            {
-                Fired = true;
-                await action(ct);
-            }
-            return result;
-        }
     }
 
     [Fact]

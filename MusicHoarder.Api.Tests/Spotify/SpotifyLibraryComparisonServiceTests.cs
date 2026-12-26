@@ -584,7 +584,7 @@ public class SpotifyLibraryComparisonServiceTests
         // The export has read the row as a browsed track when the sweep marks it liked.
         await using var exportDb = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(databaseName, root)
-            .AddInterceptors(new BeforeFirstSave(() => sweep.SyncLikedSongsMatchesAsync()))
+            .AddInterceptors(new RunOnceBeforeSave(() => sweep.SyncLikedSongsMatchesAsync()))
             .Options);
         await CreateService(exportDb, api).UpsertMatchesForTracksAsync(
             [LikedAt("sp:track", "Artist", "Track", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport);
@@ -726,22 +726,6 @@ public class SpotifyLibraryComparisonServiceTests
             if (eventData.Context is not null)
                 TrackedEntryCounts.Add(eventData.Context.ChangeTracker.Entries().Count());
             return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
-
-    private sealed class BeforeFirstSave(Func<Task> action) : SaveChangesInterceptor
-    {
-        private bool _done;
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (!_done)
-            {
-                _done = true;
-                await action();
-            }
-            return result;
         }
     }
 

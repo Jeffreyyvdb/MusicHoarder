@@ -212,7 +212,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        var interceptor = new AfterFreePassSelect(async ct =>
+        var interceptor = new RunOnceAfter(sql => sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase), async ct =>
         {
             await using var other = database.NewContext();
             var song = await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1, ct);
@@ -252,7 +252,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         }
 
         const string updatedLrc = "[00:03.00]new lines\n[00:09.00]sung later";
-        var interceptor = new AfterFreePassSelect(async ct =>
+        var interceptor = new RunOnceAfter(sql => sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase), async ct =>
         {
             await using var other = database.NewContext();
             var song = await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1, ct);
@@ -293,7 +293,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        var interceptor = new AfterFreePassSelect(async ct =>
+        var interceptor = new RunOnceAfter(sql => sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase), async ct =>
         {
             await using var other = database.NewContext();
             var s1 = await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1, ct);
@@ -362,23 +362,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(LyricsSyncStatus.Plausible, songs[2].LyricsSyncStatus);
         Assert.Equal(LyricsSyncStatus.Suspect, songs[3].LyricsSyncStatus);
         Assert.Equal(LyricsSyncStatus.Plausible, songs[4].LyricsSyncStatus);
-    }
-
-    /// <summary>Runs an action once, right after the free pass's projected candidate SELECT completes.</summary>
-    private sealed class AfterFreePassSelect(Func<CancellationToken, Task> action) : DbCommandInterceptor
-    {
-        public bool Fired { get; private set; }
-
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
-        {
-            if (!Fired && command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
-            {
-                Fired = true;
-                await action(ct);
-            }
-            return result;
-        }
     }
 
     private sealed class SqlStatementCounter : DbCommandInterceptor

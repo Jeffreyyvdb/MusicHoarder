@@ -41,7 +41,7 @@ public sealed class SkipPostgresTests
         var raced = new SkipReport(Guid.NewGuid(), songId, DateTime.UtcNow.AddMinutes(-1), 10, "app");
         var other = new SkipReport(Guid.NewGuid(), songId, DateTime.UtcNow.AddMinutes(-1), 20, "system");
 
-        var copy = new CopySavedFirst(async () =>
+        var copy = new RunOnceBeforeSave(async () =>
         {
             await using var rival = database.NewContextFor(Admin);
             await SkipRecorder.RecordAsync(
@@ -59,21 +59,5 @@ public sealed class SkipPostgresTests
         await using var verify = database.NewContext();
         var stored = await verify.SongSkips.IgnoreQueryFilters().OrderBy(s => s.PositionSeconds).ToListAsync();
         Assert.Equal([raced.Id, other.Id], stored.Select(s => s.ClientId));
-    }
-
-    private sealed class CopySavedFirst(Func<Task> rival) : SaveChangesInterceptor
-    {
-        private bool _done;
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (!_done)
-            {
-                _done = true;
-                await rival();
-            }
-            return result;
-        }
     }
 }
