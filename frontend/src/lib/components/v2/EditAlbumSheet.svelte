@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { ChevronDown } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
   import {
     coverUrlForSong,
     getSongCoverUrl,
@@ -11,9 +14,9 @@
     type UpdateAlbumMetadataRequest
   } from '#lib/api-client.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { cn } from '#lib/utils.ts';
   import CoverUploadField from './CoverUploadField.svelte';
   import MetadataEditDrawer from './MetadataEditDrawer.svelte';
-  import { toSongMetadataPatch } from './metadata-edit-helpers.ts';
   import {
     AlbumNumericTagError,
     buildUpdateAlbumMetadataPayload,
@@ -23,6 +26,8 @@
     hasUnsavedAlbumChanges,
     seedAlbumSnapshot,
     type AlbumMixedFlags,
+    type AlbumNumericField,
+    type AlbumStringField,
     type AlbumTagValues
   } from './edit-album-sheet-state.ts';
 
@@ -44,9 +49,10 @@
   let snapshotArtist = $state('');
   let trackCount = $state(0);
   let hasDestination = $state(true);
+  let extendedOpen = $state(false);
 
   type FormError = {
-    field: 'year' | null;
+    field: AlbumNumericField | null;
     message: string;
   };
 
@@ -55,18 +61,14 @@
   let coverError = $state<string | null>(null);
   let formError = $state<FormError | null>(null);
   let uploadedCoverVersion = $state<string | null>(null);
-  let yearInputEl = $state<HTMLInputElement | null>(null);
+  let numericInputs = $state<Record<AlbumNumericField, HTMLInputElement | null>>({
+    year: null,
+    totalDiscs: null
+  });
+  let wasOpen = false;
 
   const hasUnsavedChanges = $derived(hasUnsavedAlbumChanges(values, baseline));
   const albumSubtitle = $derived(formatAlbumSubtitle(snapshotTitle, snapshotArtist, trackCount));
-  const footerNote = $derived(
-    `Only modified fields are updated across all ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}. Saving locks manual approval and queues re-tagging.`
-  );
-  const discardDescription = $derived(
-    snapshotTitle
-      ? `You have unsaved album tag edits for ${snapshotTitle}. Closing now will lose those changes.`
-      : 'You have unsaved album tag edits. Closing now will lose those changes.'
-  );
 
   const coverUrl = $derived.by(() => {
     if (uploadedCoverVersion != null && coverSongId != null) {
@@ -80,9 +82,18 @@
     return album.coverUrl ?? null;
   });
 
-  function resetSheet() {
-    const liveTracks = album.songs.map((s) => songsStore.songsById.get(s.id) ?? s);
-    const snapshot = seedAlbumSnapshot(liveTracks, album.title, album.artist);
+  $effect(() => {
+    if (!open) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+
+    const snapshot = untrack(() => {
+      const liveTracks = album.songs.map((s) => songsStore.songsById.get(s.id) ?? s);
+      return seedAlbumSnapshot(liveTracks, album.title, album.artist);
+    });
 
     songIds = snapshot.songIds;
     coverSongId = snapshot.coverSongId;
@@ -93,13 +104,14 @@
     snapshotArtist = snapshot.snapshotArtist;
     trackCount = snapshot.trackCount;
     hasDestination = snapshot.hasDestination;
+    extendedOpen = false;
     coverError = null;
     formError = null;
     uploadedCoverVersion = null;
-  }
+  });
 
-  function clearYearError() {
-    if (formError?.field === 'year') {
+  function clearNumericError(field: AlbumNumericField) {
+    if (formError?.field === field) {
       formError = null;
     }
   }
@@ -118,7 +130,7 @@
         field,
         message: err instanceof Error ? err.message : 'Check the highlighted fields.'
       };
-      if (field === 'year') yearInputEl?.focus();
+      if (field) numericInputs[field]?.focus();
       return;
     }
 
@@ -126,7 +138,22 @@
     try {
       const res = await updateAlbumMetadata(payload);
       for (const updated of res.songs) {
-        songsStore.applySongPatch(updated.id, toSongMetadataPatch(updated));
+        songsStore.applySongPatch(updated.id, {
+          title: updated.title,
+          artist: updated.artist,
+          albumArtist: updated.albumArtist,
+          album: updated.album,
+          year: updated.year ?? null,
+          trackNumber: updated.trackNumber ?? null,
+          discNumber: updated.discNumber ?? null,
+          totalDiscs: updated.totalDiscs ?? null,
+          genre: updated.genre,
+          label: updated.label,
+          releaseDate: updated.releaseDate,
+          libraryBuildStatus: updated.libraryBuildStatus,
+          hasCoverArt: updated.hasCoverArt,
+          coverVersion: updated.coverVersion
+        });
       }
       void songsStore.loadSongs({ silent: true });
       toast.success('Album tags saved', {
@@ -166,10 +193,11 @@
 </script>
 
 {#snippet textField(
-  field: 'album' | 'albumArtist' | 'artist' | 'genre',
+  field: AlbumStringField,
   idSuffix: string,
   label: string,
-  mixedLabel = 'Mixed values'
+  mixedLabel = 'Mixed values',
+  placeholder?: string
 )}
   <div>
     <div class="mb-1 flex items-center justify-between gap-2">
@@ -183,9 +211,35 @@
     <Input
       id="{uid}-{idSuffix}"
       type="text"
-      placeholder={mixed[field] ? 'Multiple values' : undefined}
+      placeholder={mixed[field] ? 'Multiple values' : placeholder}
       bind:value={values[field]}
       busy={saving}
+      class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
+    />
+  </div>
+{/snippet}
+
+{#snippet numericField(field: AlbumNumericField, idSuffix: string, label: string)}
+  <div>
+    <div class="mb-1 flex items-center justify-between gap-2">
+      <Label for="{uid}-{idSuffix}" class="text-muted-foreground text-xs font-medium">
+        {label}
+      </Label>
+      {#if mixed[field] && values[field] === ''}
+        <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
+      {/if}
+    </div>
+    <Input
+      bind:ref={numericInputs[field]}
+      id="{uid}-{idSuffix}"
+      type="text"
+      inputmode="numeric"
+      placeholder={mixed[field] ? 'Multiple values' : 'None'}
+      bind:value={values[field]}
+      oninput={() => clearNumericError(field)}
+      busy={saving}
+      aria-invalid={formError?.field === field || undefined}
+      aria-describedby={formError?.field === field ? `${uid}-form-error` : undefined}
       class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
     />
   </div>
@@ -201,10 +255,11 @@
   {hasUnsavedChanges}
   saveBusy={saving}
   saveDisabled={uploadingCover || !hasUnsavedChanges}
-  {footerNote}
-  {discardDescription}
+  footerNote={`Only modified fields are updated across all ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}. Saving locks manual approval and queues re-tagging.`}
+  discardDescription={snapshotTitle
+    ? `You have unsaved album tag edits for ${snapshotTitle}. Closing now will lose those changes.`
+    : 'You have unsaved album tag edits. Closing now will lose those changes.'}
   onsubmit={handleSave}
-  onreset={resetSheet}
 >
   <CoverUploadField
     artist={values.albumArtist || values.artist || snapshotArtist || 'Unknown'}
@@ -224,29 +279,77 @@
     {@render textField('artist', 'artist', 'Artist')}
 
     <div class="grid grid-cols-2 gap-3">
-      <div>
-        <div class="mb-1 flex items-center justify-between gap-2">
-          <Label for="{uid}-year" class="text-muted-foreground text-xs font-medium">Year</Label>
-          {#if mixed.year && values.year === ''}
-            <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
-          {/if}
-        </div>
-        <Input
-          bind:ref={yearInputEl}
-          id="{uid}-year"
-          type="text"
-          inputmode="numeric"
-          placeholder={mixed.year ? 'Multiple values' : 'None'}
-          bind:value={values.year}
-          oninput={clearYearError}
-          busy={saving}
-          aria-invalid={formError?.field === 'year' || undefined}
-          aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-          class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-        />
-      </div>
-      {@render textField('genre', 'genre', 'Genre', 'Mixed')}
+      {@render numericField('year', 'year', 'Year')}
+      {@render numericField('totalDiscs', 'total-discs', 'Total discs')}
     </div>
+
+    {@render textField('genre', 'genre', 'Genre')}
+  </div>
+
+  <!-- Collapsible Extended tags section -->
+  <div class="border-separator border-t pt-4">
+    <button
+      type="button"
+      aria-expanded={extendedOpen}
+      aria-controls={extendedOpen ? `${uid}-extended-tags` : undefined}
+      onclick={() => (extendedOpen = !extendedOpen)}
+      class="group flex min-h-8 w-full items-center justify-between py-1 text-left"
+    >
+      <span class="text-foreground text-sm font-semibold">Extended tags</span>
+      <ChevronDown
+        class={cn(
+          'text-muted-foreground group-hover:text-foreground size-4 transition-transform duration-150',
+          extendedOpen ? 'rotate-0' : '-rotate-90'
+        )}
+        aria-hidden="true"
+      />
+    </button>
+
+    {#if extendedOpen}
+      <div id="{uid}-extended-tags" class="mt-3 space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          {@render textField('label', 'label', 'Label', 'Mixed')}
+          {@render textField('catalogNumber', 'catalog-number', 'Catalog #', 'Mixed')}
+        </div>
+
+        {@render textField(
+          'releaseDate',
+          'release-date',
+          'Release date',
+          'Mixed values',
+          'YYYY-MM-DD'
+        )}
+
+        {@render textField(
+          'albumArtistSort',
+          'album-artist-sort',
+          'Album artist sort',
+          'Mixed values'
+        )}
+
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <div class="flex items-center gap-2">
+            <Label
+              for="{uid}-compilation"
+              class="text-foreground cursor-pointer text-sm font-normal"
+            >
+              Compilation
+            </Label>
+            {#if mixed.isCompilation && values.isCompilation == null}
+              <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
+            {/if}
+          </div>
+          <Switch
+            id="{uid}-compilation"
+            checked={values.isCompilation === true}
+            onCheckedChange={(checked) => {
+              values.isCompilation = checked;
+            }}
+            disabled={saving}
+          />
+        </div>
+      </div>
+    {/if}
   </div>
 
   {#if formError}

@@ -62,6 +62,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", AuthLoginPasswordPattern(), Capability.None),
         new("PUT", AuthPasswordPattern(), Capability.None),
         new("DELETE", AuthPasswordPattern(), Capability.None),
+        new("POST", AuthSubsonicTokenPattern(), Capability.None),
+        new("DELETE", AuthSubsonicTokenPattern(), Capability.None),
         new("POST", AuthPairingCreatePattern(), Capability.None),
         new("POST", AuthPairingExchangePattern(), Capability.None),
         new("POST", AuthQuickConnectInitiatePattern(), Capability.None),
@@ -97,6 +99,7 @@ public sealed partial class MemberWriteGuardMiddleware
         // "/songs/{id}/like" is allowed while "/songs/{id}/lyrics/preferred" is not.
         new("POST", SongLikePattern(), Capability.TrackListening),
         new("DELETE", SongLikePattern(), Capability.TrackListening),
+        new("PUT", SongRatingPattern(), Capability.TrackListening),
         new("POST", SongPlayedPattern(), Capability.TrackListening),
         new("POST", ListeningSkipsPattern(), Capability.TrackListening),
 
@@ -140,6 +143,10 @@ public sealed partial class MemberWriteGuardMiddleware
         new("PUT", PlaylistSongsPattern(), Capability.None),
         new("POST", PlaylistSongsRemovePattern(), Capability.None),
         new("DELETE", PlaylistSongByIdPattern(), Capability.None),
+        new("POST", PlaylistCollaboratorsPattern(), Capability.None),
+        new("PATCH", PlaylistCollaboratorByIdPattern(), Capability.None),
+        new("DELETE", PlaylistCollaboratorByIdPattern(), Capability.None),
+        new("DELETE", PlaylistCollaboratorsMePattern(), Capability.None),
 
         // Asking for music, for an account the admin has let download. Every one of these reads or
         // writes the caller's own wishlist, sources and follows through the per-user query filter, and
@@ -256,6 +263,9 @@ public sealed partial class MemberWriteGuardMiddleware
     [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthPasswordPattern();
 
+    [GeneratedRegex(@"^/api/auth/subsonic-token/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthSubsonicTokenPattern();
+
     [GeneratedRegex(@"^/api/auth/pairing/create/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthPairingCreatePattern();
 
@@ -306,6 +316,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/songs/\d+/like/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongLikePattern();
+
+    [GeneratedRegex(@"^/api/songs/\d+/rating/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongRatingPattern();
 
     [GeneratedRegex(@"^/songs/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongByIdPattern();
@@ -387,6 +400,15 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/playlists/\d+/songs/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistSongByIdPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/collaborators/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistCollaboratorsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/collaborators/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistCollaboratorByIdPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/collaborators/me/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistCollaboratorsMePattern();
 
     [GeneratedRegex(@"^/api/wishlist/sources/?$", RegexOptions.IgnoreCase)]
     private static partial Regex WishlistSourcesPattern();

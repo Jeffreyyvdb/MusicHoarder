@@ -47,6 +47,7 @@ public class ModelRulesTests
         ["YouTubeCookieJar.Content"] = "the table is newer than ProtectedStringConverter",
         ["UserScrobbleSettings.LastFmSessionKey"] = "the table is newer than ProtectedStringConverter",
         ["UserScrobbleSettings.ListenBrainzToken"] = "the table is newer than ProtectedStringConverter",
+        ["SubsonicAppToken.Token"] = "the table is newer than ProtectedStringConverter",
     };
 
     [Fact]

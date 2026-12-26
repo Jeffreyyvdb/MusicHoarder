@@ -140,6 +140,75 @@ public class AlbumEditEndpointsTests
     }
 
     [Fact]
+    public async Task PatchAlbumMetadata_updates_extended_fields_and_clears_total_discs()
+    {
+        await using var db = CreateDbContext(withRebuildInterceptor: true);
+        var s1 = MakeSong(
+            sourcePath: "/source/01.flac",
+            destinationPath: "/dest/A/B/01.flac",
+            fileName: "01.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        s1.TotalDiscs = 2;
+        s1.Label = "Old Label";
+        var s2 = MakeSong(
+            sourcePath: "/source/02.flac",
+            destinationPath: "/dest/A/B/02.flac",
+            fileName: "02.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        s2.TotalDiscs = 2;
+        s2.CatalogNumber = "OLD-1";
+        db.Songs.AddRange(s1, s2);
+        await db.SaveChangesAsync();
+
+        var updateRes = await AlbumsEndpoints.UpdateAlbumMetadata(
+            new UpdateAlbumMetadataRequest(
+                SongIds: [s1.Id, s2.Id],
+                Label: "Parlophone",
+                CatalogNumber: "CDKIDA 1",
+                ReleaseDate: "2000-10-02",
+                AlbumArtistSort: "Radiohead",
+                IsCompilation: true,
+                TotalDiscs: 3),
+            db,
+            default);
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(updateRes).StatusCode);
+
+        var updated = await db.Songs.AsNoTracking().OrderBy(s => s.Id).ToListAsync();
+        Assert.All(updated, s =>
+        {
+            Assert.Equal("Parlophone", s.Label);
+            Assert.Equal("CDKIDA 1", s.CatalogNumber);
+            Assert.Equal("2000-10-02", s.ReleaseDate);
+            Assert.Equal("Radiohead", s.AlbumArtistSort);
+            Assert.True(s.IsCompilation);
+            Assert.Equal(3, s.TotalDiscs);
+            Assert.Equal(LibraryBuildStatus.Pending, s.LibraryBuildStatus);
+        });
+
+        var invalid = await AlbumsEndpoints.UpdateAlbumMetadata(
+            new UpdateAlbumMetadataRequest([s1.Id, s2.Id], TotalDiscs: 0), db, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(invalid).StatusCode);
+
+        var conflict = await AlbumsEndpoints.UpdateAlbumMetadata(
+            new UpdateAlbumMetadataRequest([s1.Id, s2.Id], TotalDiscs: 2, ClearTotalDiscs: true), db, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(conflict).StatusCode);
+
+        var clearRes = await AlbumsEndpoints.UpdateAlbumMetadata(
+            new UpdateAlbumMetadataRequest([s1.Id, s2.Id], ClearTotalDiscs: true), db, default);
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(clearRes).StatusCode);
+
+        var cleared = await db.Songs.AsNoTracking().OrderBy(s => s.Id).ToListAsync();
+        Assert.All(cleared, s =>
+        {
+            Assert.Null(s.TotalDiscs);
+            Assert.Equal("Parlophone", s.Label);
+            Assert.True(s.IsCompilation);
+        });
+    }
+
+    [Fact]
     public async Task PatchAlbumMetadata_updates_artists_and_clears_mbids_only_when_artist_changes()
     {
         await using var db = CreateDbContext();

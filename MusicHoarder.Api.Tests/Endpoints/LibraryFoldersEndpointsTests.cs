@@ -154,7 +154,7 @@ public class LibraryFoldersEndpointsTests
 
         var outcome = await RouteHarness.SendAsync(member, "GET", "/api/library/folders", services =>
         {
-            services.AddSingleton<IOptionsMonitor<MusicEnricherOptions>>(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+            services.AddSingleton<Microsoft.Extensions.Options.IOptionsMonitor<MusicEnricherOptions>>(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
                 SourceDirectory = "/host/raw-source",
                 DestinationDirectory = DestRoot,

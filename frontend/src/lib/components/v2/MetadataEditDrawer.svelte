@@ -6,6 +6,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { keepOpenForToasts } from '#lib/components/ui/sonner/keep-open.ts';
+  import type { SegmentedTabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -21,6 +22,9 @@
     saveBusy?: boolean;
     saveDisabled?: boolean;
     footerNote?: string;
+    saveLabel?: string;
+    panel?: SegmentedTabpanelProps;
+    header?: Snippet;
     discardDescription: string;
     onsubmit: (event: SubmitEvent) => void | Promise<void>;
     onreset?: () => void;
@@ -39,6 +43,9 @@
     saveBusy = saving,
     saveDisabled = false,
     footerNote,
+    saveLabel = 'Save changes',
+    panel,
+    header,
     discardDescription,
     onsubmit,
     onreset,
@@ -130,7 +137,8 @@
     const target =
       lastFocusedFormEl && formEl?.contains(lastFocusedFormEl)
         ? lastFocusedFormEl
-        : (formEl?.querySelector<HTMLElement>('input:not(:disabled)') ?? null);
+        : (formEl?.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled)') ??
+          null);
     target?.focus();
   }
 </script>
@@ -154,35 +162,36 @@
         nested ? mediaAppearance() : undefined
       )}
     >
-      <div
-        class="border-separator flex shrink-0 items-start justify-between gap-3 border-b px-6 py-4"
-      >
-        <div class="min-w-0">
-          <DialogPrimitive.Title class="text-headline text-foreground font-semibold">
-            {title}
-          </DialogPrimitive.Title>
-          {#if subtitle}
-            <p class="text-muted-foreground mt-0.5 truncate text-xs" data-slot={subtitleDataSlot}>
-              {subtitle}
-            </p>
-          {/if}
+      <div class="border-separator shrink-0 border-b px-6 py-4">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <DialogPrimitive.Title class="text-headline text-foreground font-semibold">
+              {title}
+            </DialogPrimitive.Title>
+            {#if subtitle}
+              <p class="text-muted-foreground mt-0.5 truncate text-xs" data-slot={subtitleDataSlot}>
+                {subtitle}
+              </p>
+            {/if}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close drawer"
+            disabled={saving}
+            onclick={requestClose}
+            class="text-muted-foreground hover:text-foreground -mr-1.5 size-8 shrink-0 rounded-lg"
+          >
+            <X class="size-4" />
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Close drawer"
-          disabled={saving}
-          onclick={requestClose}
-          class="text-muted-foreground hover:text-foreground -mr-1.5 size-8 shrink-0 rounded-lg"
-        >
-          <X class="size-4" />
-        </Button>
+        {@render header?.()}
       </div>
 
       <form
         bind:this={formEl}
-        id="{uid}-form"
+        {...panel ?? { id: `${uid}-form` }}
         {onsubmit}
         onfocusin={handleFormFocusIn}
         class="flex min-h-0 flex-1 flex-col"
@@ -218,7 +227,7 @@
             {#if saving}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
             {/if}
-            Save changes
+            {saveLabel}
           </Button>
         </div>
       </form>

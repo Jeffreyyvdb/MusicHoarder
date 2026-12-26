@@ -379,6 +379,23 @@ public class DestinationPathResolverTests
             resolver.ResolveLegacyPath(song));
     }
 
+    [Fact]
+    public void A_destination_changed_while_running_is_used_at_once()
+    {
+        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/old",
+        });
+        var resolver = new DestinationPathResolver(options);
+        var song = TestSongs.New("/source/a.mp3", "Song", "Artist");
+        Assert.StartsWith("/old/", resolver.ResolvePath(song));
+
+        options.CurrentValue = new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/new" };
+
+        Assert.StartsWith("/new/", resolver.ResolvePath(song));
+    }
+
     private static DestinationPathResolver CreateResolver(string compilationFolderName = "Various Artists")
     {
         var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions

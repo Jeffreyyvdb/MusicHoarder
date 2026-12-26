@@ -99,8 +99,10 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: {
     songsById: new Map([[7, { id: 7, likedAtUtc: null }]]),
     likedAtOf: () => null,
+    ratingOf: () => null,
     playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
-    toggleLike: vi.fn()
+    toggleLike: vi.fn(),
+    setRating: vi.fn()
   }
 }));
 

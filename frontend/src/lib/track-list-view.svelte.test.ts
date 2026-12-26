@@ -775,4 +775,44 @@ describe('text and null-last sorting', () => {
     });
     cleanup();
   });
+
+  it('sorts by rating descending by default with unrated tracks last and live ratingOf updates', () => {
+    const cleanup = $effect.root(() => {
+      const rows = [
+        song(1, { title: 'Beta', rating: 4 }),
+        song(2, { title: 'Alpha', rating: 4 }),
+        song(3, { title: 'Unrated', rating: null }),
+        song(4, { title: 'Top', rating: 5 }),
+        song(5, { title: 'Low', rating: 2 })
+      ];
+      let liveRatings = $state.raw<ReadonlyMap<number, number | null>>(new Map());
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        ratingOf: (s) => (liveRatings.has(s.id) ? liveRatings.get(s.id) : s.rating)
+      });
+
+      v.toggleSort('rating');
+      flushSync();
+      expect(v.sortKey).toBe('rating');
+      expect(v.sortDir).toBe('desc');
+      // 5 -> 4 (Alpha then Beta) -> 2 -> unrated last
+      expect(v.sorted.map((s) => s.id)).toEqual([4, 2, 1, 5, 3]);
+
+      // Ascending still keeps unrated tracks last
+      v.toggleSort('rating');
+      flushSync();
+      expect(v.sortDir).toBe('asc');
+      expect(v.sorted.map((s) => s.id)).toEqual([5, 2, 1, 4, 3]);
+
+      // Live ratingOf override reorders immediately
+      v.toggleSort('rating');
+      liveRatings = new Map([[3, 5]]);
+      flushSync();
+      expect(v.sortDir).toBe('desc');
+      // Both Top (4) and Unrated (3) are now 5 stars -> Top before Unrated alphabetically
+      expect(v.sorted.map((s) => s.id)).toEqual([4, 3, 2, 1, 5]);
+    });
+    cleanup();
+  });
 });

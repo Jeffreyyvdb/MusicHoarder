@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Subsonic;
 namespace MusicHoarder.Api.Persistence;
 
 public class MusicHoarderDbContext : DbContext
@@ -189,6 +190,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<WishlistSourceTrack> WishlistSourceTracks { get; set; } = null!;
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
+    public DbSet<PlaylistCollaborator> PlaylistCollaborators { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
     public DbSet<InstanceSetting> InstanceSettings { get; set; } = null!;
     public DbSet<ProviderModuleSetting> ProviderModuleSettings { get; set; } = null!;
@@ -220,6 +222,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<PairingToken> PairingTokens { get; set; } = null!;
     public DbSet<QuickConnectRequest> QuickConnectRequests { get; set; } = null!;
     public DbSet<WebAuthnCredential> WebAuthnCredentials { get; set; } = null!;
+    public DbSet<SubsonicAppToken> SubsonicAppTokens { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -310,6 +313,9 @@ public class MusicHoarderDbContext : DbContext
                 .HasFilter("\"LibraryBuildLastAttemptedAtUtc\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.LikedAtUtc })
                 .HasFilter("\"LikedAtUtc\" IS NOT NULL");
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_Songs_Rating_Range",
+                "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)"));
 
             // PipelineSnapshot.ComputeRecentActivityAsync top-K partial indexes: each activity
             // branch performs a bounded index-ordered scan instead of a full-table COALESCE sort.
@@ -842,7 +848,19 @@ public class MusicHoarderDbContext : DbContext
                 .HasForeignKey(e => e.WishlistSourceId)
                 .OnDelete(DeleteBehavior.SetNull);
 
-            entity.HasQueryFilter(e => !hasUser || e.OwnerUserId == FilterUserId);
+            entity.HasQueryFilter(e =>
+                !hasUser || e.OwnerUserId == FilterUserId || e.Collaborators.Any(c => c.UserId == FilterUserId));
+        });
+
+        modelBuilder.Entity<PlaylistCollaborator>(entity =>
+        {
+            entity.HasIndex(e => new { e.PlaylistId, e.UserId }).IsUnique();
+            entity.HasIndex(e => e.UserId);
+
+            entity.HasOne(e => e.Playlist)
+                .WithMany(p => p.Collaborators)
+                .HasForeignKey(e => e.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<PlaylistEntry>(entity =>
@@ -856,13 +874,16 @@ public class MusicHoarderDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
 
             // Crosses tenants for a member's playlist (the song is the grantor's), like UserSongState:
-            // the filter is on the playlist's owner, and reads re-check the song through the library scope.
+            // the filter is on the playlist's owner/collaborators, and reads re-check the song through the library scope.
             entity.HasOne(e => e.Song)
                 .WithMany()
                 .HasForeignKey(e => e.SongId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasQueryFilter(e => !hasUser || e.Playlist.OwnerUserId == FilterUserId);
+            entity.HasQueryFilter(e =>
+                !hasUser
+                || e.Playlist.OwnerUserId == FilterUserId
+                || e.Playlist.Collaborators.Any(c => c.UserId == FilterUserId));
         });
 
         modelBuilder.Entity<ProviderModuleSetting>(entity =>
@@ -1028,6 +1049,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.UserId, e.SongId }).IsUnique();
             // The friend's liked list / recently-played sorts.
             entity.HasIndex(e => new { e.UserId, e.LikedAtUtc });
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_UserSongStates_Rating_Range",
+                "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 5)"));
 
             entity.HasOne(e => e.Song)
                 .WithMany()
@@ -1261,6 +1285,22 @@ public class MusicHoarderDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SubsonicAppToken>(entity =>
+        {
+            entity.HasIndex(e => e.UserId).IsUnique();
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+
+            if (_secretProtector is not null)
+                entity.Property(e => e.Token).HasConversion((ValueConverter)new ProtectedStringConverter(_secretProtector));
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(t => !hasUser || t.UserId == FilterUserId);
         });
     }
 }

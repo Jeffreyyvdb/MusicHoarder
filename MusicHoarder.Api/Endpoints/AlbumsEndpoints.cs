@@ -1179,6 +1179,12 @@ public static class AlbumsEndpoints
         if (request.ClearYear && request.Year.HasValue)
             return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
 
+        if (request.TotalDiscs is <= 0)
+            return Results.BadRequest(new { message = "Total discs must be a positive integer." });
+
+        if (request.ClearTotalDiscs && request.TotalDiscs.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both totalDiscs and clearTotalDiscs." });
+
         var distinctIds = request.SongIds.Distinct().ToList();
 
         async Task<IResult> ExecuteAsync()
@@ -1219,7 +1225,14 @@ public static class AlbumsEndpoints
                     album: request.Album,
                     year: request.Year,
                     clearYear: request.ClearYear,
-                    genre: request.Genre);
+                    genre: request.Genre,
+                    totalDiscs: request.TotalDiscs,
+                    clearTotalDiscs: request.ClearTotalDiscs,
+                    label: request.Label,
+                    catalogNumber: request.CatalogNumber,
+                    releaseDate: request.ReleaseDate,
+                    albumArtistSort: request.AlbumArtistSort,
+                    isCompilation: request.IsCompilation);
             }
 
             await db.SaveChangesAsync(ct);

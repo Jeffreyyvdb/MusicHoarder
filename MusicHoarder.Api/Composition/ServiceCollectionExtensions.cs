@@ -40,6 +40,7 @@ using MusicHoarder.Api.Snapshots;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
+using MusicHoarder.Api.Subsonic;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Version;
 using MusicHoarder.Api.Wishlist;
@@ -479,6 +480,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Import.IYouTubeMetadataResolver, Import.YouTubeMetadataResolver>();
         // YouTube playlist wishlist sources: lists a playlist's videos via a flat yt-dlp read.
         services.AddSingleton<Import.IYouTubePlaylistReader, Import.YouTubePlaylistReader>();
+        // Browser audio upload: stages uploaded files into .incoming/ and triggers an immediate scan.
+        services.AddSingleton<Import.IBrowserUploadService, Import.BrowserUploadService>();
 
         // Quality upgrades (manual + automatic): search/download worker over the IUpgradeProvider
         // chain, the merge sweep that swaps a verified better file into the target row (Id-preserving),
@@ -808,6 +811,8 @@ public static class ServiceCollectionExtensions
         // in-memory singleton (the API runs as one replica); the flusher sweeps reachability and
         // writes changed sessions to PlaybackSessions in batches, plus once more at shutdown.
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<ISubsonicTokenService, SubsonicTokenService>();
+        services.AddScoped<SubsonicLibraryService>();
         services.AddSingleton<IPlaybackSessionStore, EfPlaybackSessionStore>();
         services.AddSingleton<PlaybackCoordinator>();
         services.AddHostedService<PlaybackSessionFlushService>();

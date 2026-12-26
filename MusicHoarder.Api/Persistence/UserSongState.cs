@@ -31,6 +31,9 @@ public class UserSongState
 
     public DateTime? LikedAtUtc { get; set; }
 
+    /// <summary>Per-user 1–5 star rating on a granted song; null when unrated.</summary>
+    public int? Rating { get; set; }
+
     public int PlayCount { get; set; }
 
     public DateTime? LastPlayedAtUtc { get; set; }

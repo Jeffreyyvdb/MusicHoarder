@@ -94,7 +94,8 @@ public sealed class LibraryBuilderBackgroundServiceTests
             .AddLogging()
             .AddSingleton<ILibraryBuilderService>(builder)
             .AddSingleton<IRuntimeSettingsService>(settings)
-            .AddSingleton(options)
+            .AddSingleton<Microsoft.Extensions.Options.IOptions<MusicEnricherOptions>>(options)
+            .AddSingleton<Microsoft.Extensions.Options.IOptionsMonitor<MusicEnricherOptions>>(options)
             .AddSingleton<IFileSystem>(files)
             .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
             .AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>()
@@ -182,7 +183,8 @@ public sealed class LibraryBuilderBackgroundServiceTests
             .AddLogging()
             .AddSingleton<ILibraryBuilderService>(builder)
             .AddSingleton<IRuntimeSettingsService>(new Download.FakeRuntimeSettings())
-            .AddSingleton(Options())
+            .AddSingleton<Microsoft.Extensions.Options.IOptions<MusicEnricherOptions>>(Options())
+            .AddSingleton<Microsoft.Extensions.Options.IOptionsMonitor<MusicEnricherOptions>>(Options())
             .AddSingleton<IFileSystem>(new MockFileSystem())
             .AddSingleton<IDestinationPathResolver, DestinationPathResolver>()
             .AddSingleton<IAlbumIdentityReconciler, AlbumIdentityReconciler>()
@@ -211,8 +213,8 @@ public sealed class LibraryBuilderBackgroundServiceTests
         }
     }
 
-    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Options() =>
-        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+    private static MutableOptionsMonitor<MusicEnricherOptions> Options() =>
+        new(new MusicEnricherOptions
         {
             SourceDirectory = "/source",
             DestinationDirectory = "/dest",
