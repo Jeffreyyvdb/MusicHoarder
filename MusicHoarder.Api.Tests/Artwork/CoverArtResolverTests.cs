@@ -16,7 +16,7 @@ public class CoverArtResolverTests
             [Track] = new("audio"),
             ["/music/Album/cover.jpg"] = new(jpg)
         });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
 
         var cover = resolver.Resolve(Track);
 
@@ -37,7 +37,7 @@ public class CoverArtResolverTests
             [Track] = new("audio"),
             [$"/music/Album/{fileName}"] = new(new byte[] { 1, 2, 3 })
         });
-        var resolver = new CoverArtResolver(fs, new StubReader(null));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(null));
 
         var cover = resolver.Resolve(Track);
 
@@ -55,7 +55,7 @@ public class CoverArtResolverTests
             ["/music/Album/folder.png"] = new(new byte[] { 2 }),
             ["/music/Album/cover.png"] = new(new byte[] { 3 })
         });
-        var resolver = new CoverArtResolver(fs, new StubReader(null));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(null));
 
         Assert.Equal("/music/Album/cover.png", resolver.Resolve(Track)!.FilePath);
     }
@@ -69,7 +69,7 @@ public class CoverArtResolverTests
             ["/b/notes.txt"] = new("x"),
             ["/b/art.jpg"] = new("x")
         });
-        var resolver = new CoverArtResolver(fs, new StubReader(null));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(null));
 
         Assert.True(resolver.DirectoryHasCoverImage("/a"));
         Assert.False(resolver.DirectoryHasCoverImage("/b"));
@@ -86,7 +86,7 @@ public class CoverArtResolverTests
             [Track] = new("audio"),
             ["/music/Album/cover.jpg"] = new(new byte[] { 0xFF, 0xD8, 0xFF, 1 })
         });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture(png, "application/octet-stream")));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture(png, "application/octet-stream")));
 
         var cover = resolver.ResolveEmbeddedCover(Track);
 
@@ -101,7 +101,7 @@ public class CoverArtResolverTests
     public void ResolveEmbeddedCover_ReturnsNull_WhenEmbeddedBytesAreNotRecognizedImage()
     {
         var fs = new CountingDirectoryFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture([1, 2, 3, 4], "image/png")));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture([1, 2, 3, 4], "image/png")));
 
         Assert.Null(resolver.ResolveEmbeddedCover(Track));
         Assert.Equal(0, fs.DirectoryEnumerateCalls);
@@ -115,18 +115,13 @@ public class CoverArtResolverTests
             ["/covered/cover.jpg"] = new(new byte[] { 0xFF, 0xD8, 0xFF, 1 }),
             ["/empty/track.mp3"] = new("audio"),
         });
-        var resolver = new CoverArtResolver(fs, new StubReader(null));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(null));
 
         Assert.Equal(FolderCoverState.HasCover, resolver.ProbeDirectoryCover("/covered"));
         Assert.Equal(FolderCoverState.MissingCover, resolver.ProbeDirectoryCover("/empty"));
         Assert.Equal(FolderCoverState.NotFound, resolver.ProbeDirectoryCover("/missing"));
         Assert.Equal(0, fs.DirectoryExistsCalls);
         Assert.Equal(3, fs.DirectoryEnumerateCalls);
-    }
-
-    private sealed class StubReader(EmbeddedPicture? picture) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
     }
 
     private sealed class CountingDirectoryFileSystem : MockFileSystem

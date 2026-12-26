@@ -86,13 +86,7 @@ public class RequireAuthMiddlewareTests
 
         var ctx = new DefaultHttpContext();
         ctx.Request.Path = path;
-        await middleware.InvokeAsync(ctx, new FakeCurrentUserAccessor(user));
+        await middleware.InvokeAsync(ctx, new TestCurrentUserAccessor(user));
         return (ctx, nextCalled);
-    }
-
-    private sealed class FakeCurrentUserAccessor(CurrentUser? user) : ICurrentUserAccessor
-    {
-        public CurrentUser? User => user;
-        public Guid UserId => user?.Id ?? Guid.Empty;
     }
 }

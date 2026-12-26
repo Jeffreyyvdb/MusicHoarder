@@ -250,7 +250,7 @@ public class UpgradeMergeServiceTests : IDisposable
         }
 
         // Service runs against a context whose tenant filter resolves to Guid.Empty (prod background scope).
-        await using (var backgroundDb = new MusicHoarderDbContext(opts, new AnonymousUserAccessor()))
+        await using (var backgroundDb = new MusicHoarderDbContext(opts, new TestCurrentUserAccessor()))
         {
             var merged = await CreateService(backgroundDb).SweepAsync(default);
             Assert.Equal(1, merged); // would be 0 without IgnoreQueryFilters — the bug
@@ -631,11 +631,5 @@ public class UpgradeMergeServiceTests : IDisposable
             new LibraryDestinationCleaner(new System.IO.Abstractions.FileSystem()), slskd, enricher,
             new MusicHoarder.Api.Assets.AudioAssetRegistry(enricher, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
             NullLogger<UpgradeMergeService>.Instance);
-    }
-
-    private sealed class AnonymousUserAccessor : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => Guid.Empty;
     }
 }

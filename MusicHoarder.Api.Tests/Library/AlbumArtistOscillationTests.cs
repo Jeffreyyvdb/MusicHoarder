@@ -163,7 +163,7 @@ public class AlbumArtistOscillationTests
         var options = Microsoft.Extensions.Options.Options.Create(BuildOptions());
         var coverWriter = new AlbumCoverWriter(
             fileSystem,
-            new CoverArtResolver(fileSystem, new NoPictureReader()),
+            new CoverArtResolver(fileSystem, new FixedEmbeddedPictureReader()),
             new StubExternalCoverArtFetcher(),
             new CoverResolutionCache(),
             new StubCoverThumbnailService(),
@@ -208,11 +208,6 @@ public class AlbumArtistOscillationTests
             IdentityBySource[song.SourcePath] = albumIdentity;
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class NoPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
     }
 
     private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer

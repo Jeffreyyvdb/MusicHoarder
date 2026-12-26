@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -17,7 +18,7 @@ public class SecretColumnProtectorPropertyTests
     {
         using var db = new MusicHoarderDbContext(
             new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options,
-            new NoUser(),
+            new TestCurrentUserAccessor(),
             new SecretColumnProtector(new EphemeralDataProtectionProvider()));
         var entity = db.Model.FindEntityType(typeof(SpotifySettings))!;
 
@@ -32,11 +33,5 @@ public class SecretColumnProtectorPropertyTests
                 Assert.StartsWith(SecretColumnProtector.Prefix, stored);
                 Assert.Equal(secret, converter.ConvertFromProvider(stored));
             });
-    }
-
-    private sealed class NoUser : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => Guid.Empty;
     }
 }

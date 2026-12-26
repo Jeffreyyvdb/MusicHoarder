@@ -490,7 +490,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         };
         configure?.Invoke(options);
 
-        var resolver = new CoverArtResolver(fs, new NoEmbeddedPictureReader());
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader());
         var service = new ExternalCoverArtSweepBackgroundService(
             new FixedScopeFactory(db, fs, resolver, writer),
             Microsoft.Extensions.Options.Options.Create(options),
@@ -543,11 +543,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             DeletedAtUtc = deleted ? DateTime.UtcNow : null,
             HasCoverArt = hasCoverArt,
         };
-
-    private sealed class NoEmbeddedPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
-    }
 
     private sealed class ScriptedCoverWriter : IAlbumCoverWriter
     {

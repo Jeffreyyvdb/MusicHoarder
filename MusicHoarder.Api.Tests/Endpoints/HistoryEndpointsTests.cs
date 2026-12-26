@@ -4,6 +4,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.History;
 using MusicHoarder.Api.History.Sources;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -211,8 +212,8 @@ public class HistoryEndpointsTests
             seed.SaveChanges();
         }
 
-        using var dummy = new MusicHoarderDbContext(options, new StubCurrentUser(OwnerB));
-        var factoryB = new ScopedMusicHoarderDbContextFactory(options, new StubCurrentUser(OwnerB));
+        using var dummy = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
+        var factoryB = new ScopedMusicHoarderDbContextFactory(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
         IActivitySource[] sources =
         [
             new EnrichmentActivitySource(dummy),
@@ -346,12 +347,5 @@ public class HistoryEndpointsTests
         public Task<IReadOnlyList<HistorySummary>> CollectAsync(
             MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
             => _run(db, window, ct);
-    }
-
-
-    private sealed class StubCurrentUser(Guid userId) : Api.Auth.ICurrentUserAccessor
-    {
-        public Api.Auth.CurrentUser? User { get; } = new(userId, "owner@test", Api.Auth.UserRole.Admin, "Owner");
-        public Guid UserId => userId;
     }
 }

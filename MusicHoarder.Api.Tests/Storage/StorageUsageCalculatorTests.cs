@@ -10,6 +10,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Storage;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Storage;
 
@@ -226,7 +227,7 @@ public class StorageUsageCalculatorTests
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
-        await using var db = new MusicHoarderDbContext(dbOptions, new StubCurrentUser(Guid.Empty));
+        await using var db = new MusicHoarderDbContext(dbOptions, new TestCurrentUserAccessor());
         var liked = new WishlistSource { OwnerUserId = WellKnownUsers.OwnerId, SourceType = WishlistSourceType.LikedSongs, Name = "Liked Songs" };
         var song = Built("/downloads/l.opus", "/dest/L/l.opus");
         db.WishlistSources.Add(liked);
@@ -252,7 +253,7 @@ public class StorageUsageCalculatorTests
         var snapshot = await Create(
             db, fs,
             options: Options(o => o.DownloadDirectory = "/nowhere"),
-            availability: new StubAvailability(sourceAvailable: false, destinationAvailable: true)).ComputeAsync();
+            availability: new FakeDirectoryAvailability(Source, Dest, sourceAvailable: false, destinationAvailable: true)).ComputeAsync();
 
         var source = snapshot.Roots.Single(r => r.Key == RootKeys.Source);
         Assert.Equal(StorageUsageCalculator.SkipOffline, source.Skipped);
@@ -474,17 +475,11 @@ public class StorageUsageCalculatorTests
             sync,
             Microsoft.Extensions.Options.Options.Create(new SlskdOptions()),
             new StubThumbnails(Cache),
-            availability ?? new StubAvailability(sourceAvailable: true, destinationAvailable: true),
+            availability ?? new FakeDirectoryAvailability(Source, Dest, sourceAvailable: true, destinationAvailable: true),
             volumes ?? new FakeVolumeProbe(_ => null),
             stagedRelease,
             new OwnerLookupService(),
             NullLogger<StorageUsageCalculator>.Instance);
-    }
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => userId;
     }
 
     private sealed class StubThumbnails(string directory) : ICoverThumbnailService
@@ -496,14 +491,6 @@ public class StorageUsageCalculatorTests
         public void Prewarm(ResolvedCover source, string identityPath) { }
 
         public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
-    }
-
-    private sealed class StubAvailability(bool sourceAvailable, bool destinationAvailable) : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } =
-            new(sourceAvailable, destinationAvailable, Source, Dest, DateTime.UtcNow);
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult(Current);
     }
 
     private sealed class FakeVolumeProbe(Func<string, VolumeCapacity?> probe) : IStorageVolumeProbe

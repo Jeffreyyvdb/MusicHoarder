@@ -245,9 +245,4 @@ public class AlbumCoverWriterAsyncTests
             Microsoft.Extensions.Options.Options.Create(options),
             NullLogger<AlbumCoverWriter>.Instance);
     }
-
-    private sealed class FixedEmbeddedPictureReader(EmbeddedPicture? picture = null) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
-    }
 }

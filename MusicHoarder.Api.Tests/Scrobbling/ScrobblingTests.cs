@@ -17,6 +17,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Settings.Instance;
 using MusicHoarder.Api.Sharing;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Scrobbling;
 
@@ -30,7 +31,7 @@ public class ScrobblingTests
         var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(dbName)
             .Options;
-        var accessor = new FixedCurrentUserAccessor(user);
+        var accessor = new TestCurrentUserAccessor(user);
         return protector is null
             ? new MusicHoarderDbContext(opts, accessor)
             : new MusicHoarderDbContext(opts, accessor, protector);
@@ -138,7 +139,7 @@ public class ScrobblingTests
             var result = await ScrobblingEndpoints.SaveListenBrainz(
                 new SaveListenBrainzRequest("https://lb.example.org", "super-secret-lb-token"),
                 db,
-                new FixedCurrentUserAccessor(user),
+                new TestCurrentUserAccessor(user),
                 new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok()),
                 lastFmOpts,
                 CancellationToken.None);
@@ -186,7 +187,7 @@ public class ScrobblingTests
         var deniedScope = new StubLibraryScopeResolver(null);
         var notFound = await ScrobblingEndpoints.SubmitScrobble(
             new SubmitScrobbleRequest(999, DateTime.UtcNow, 150),
-            db, deniedScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+            db, deniedScope, new TestCurrentUserAccessor(user), signal, CancellationToken.None);
         Assert.Equal(404, (notFound as IStatusCodeHttpResult)?.StatusCode);
 
         // 2. Track shorter than 30 seconds -> queued: 0
@@ -194,7 +195,7 @@ public class ScrobblingTests
         var shortScope = new StubLibraryScopeResolver((shortSong, new LibrarySlice(user.Id, true, null)));
         await ScrobblingEndpoints.SubmitScrobble(
             new SubmitScrobbleRequest(10, DateTime.UtcNow, 25),
-            db, shortScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+            db, shortScope, new TestCurrentUserAccessor(user), signal, CancellationToken.None);
         Assert.Empty(db.ScrobbleOutboxItems.ToList());
 
         // 3. Track skipped at 10 seconds -> queued: 0
@@ -202,13 +203,13 @@ public class ScrobblingTests
         var fullScope = new StubLibraryScopeResolver((fullSong, new LibrarySlice(user.Id, true, null)));
         await ScrobblingEndpoints.SubmitScrobble(
             new SubmitScrobbleRequest(11, DateTime.UtcNow, 10),
-            db, fullScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+            db, fullScope, new TestCurrentUserAccessor(user), signal, CancellationToken.None);
         Assert.Empty(db.ScrobbleOutboxItems.ToList());
 
         // 4. Qualified play (>= 50% of 200s) -> inserts 2 durable outbox rows (Last.fm + ListenBrainz)
         var accepted = await ScrobblingEndpoints.SubmitScrobble(
             new SubmitScrobbleRequest(11, DateTime.UtcNow, 105),
-            db, fullScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+            db, fullScope, new TestCurrentUserAccessor(user), signal, CancellationToken.None);
         Assert.Equal(202, (accepted as IStatusCodeHttpResult)?.StatusCode);
 
         var queued = await db.ScrobbleOutboxItems.ToListAsync();
@@ -305,7 +306,7 @@ public class ScrobblingTests
     public async Task ListenBrainz_OnlyAnAdminPicksTheServer_AndBrokenTokensAreRefused(
         UserRole role, string? baseUrl, string token, bool accepted)
     {
-        var user = new FixedCurrentUserAccessor(MakeUser(role: role));
+        var user = new TestCurrentUserAccessor(MakeUser(role: role));
         await using var db = CreateDb(Guid.NewGuid().ToString("N"), user.User!);
         var lastFm = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
@@ -378,7 +379,7 @@ public class ScrobblingTests
 
         var httpConnect = new DefaultHttpContext();
         var connectResult = ScrobblingEndpoints.LastFmConnect(
-            httpConnect, new FixedCurrentUserAccessor(user), dp, lastFm, lastFmOpts, frontendOpts);
+            httpConnect, new TestCurrentUserAccessor(user), dp, lastFm, lastFmOpts, frontendOpts);
         Assert.Equal(200, (connectResult as IStatusCodeHttpResult)?.StatusCode);
         Assert.NotNull(lastFm.LastCallbackUrl);
 
@@ -391,7 +392,7 @@ public class ScrobblingTests
         httpCb.Request.Headers["X-Scrobble-Callback-Mode"] = "json";
 
         var cbResult = await ScrobblingEndpoints.LastFmCallback(
-            "auth-token-123", state, httpCb, db, new FixedCurrentUserAccessor(user), dp, lastFm, frontendOpts, CancellationToken.None);
+            "auth-token-123", state, httpCb, db, new TestCurrentUserAccessor(user), dp, lastFm, frontendOpts, CancellationToken.None);
         Assert.Equal(200, (cbResult as IStatusCodeHttpResult)?.StatusCode);
 
         var saved = await db.UserScrobbleSettings.SingleAsync();
@@ -426,7 +427,7 @@ public class ScrobblingTests
             var ctx = new DefaultHttpContext();
             ctx.Request.Method = method;
             ctx.Request.Path = path;
-            await memberMiddleware.InvokeAsync(ctx, new FixedCurrentUserAccessor(member));
+            await memberMiddleware.InvokeAsync(ctx, new TestCurrentUserAccessor(member));
             Assert.True(reached, $"Expected member to be allowed {method} {path}");
         }
 
@@ -441,7 +442,7 @@ public class ScrobblingTests
         var demoCtx = new DefaultHttpContext();
         demoCtx.Request.Method = "POST";
         demoCtx.Request.Path = "/api/scrobbling/scrobble";
-        await demoMiddleware.InvokeAsync(demoCtx, new FixedCurrentUserAccessor(demo));
+        await demoMiddleware.InvokeAsync(demoCtx, new TestCurrentUserAccessor(demo));
         Assert.False(demoReached);
         Assert.Equal(403, demoCtx.Response.StatusCode);
     }
@@ -964,7 +965,7 @@ public class ScrobblingTests
 
         var initialSave = await ScrobblingEndpoints.SaveListenBrainz(
             new SaveListenBrainzRequest(null, "working-token"),
-            db, new FixedCurrentUserAccessor(user), validClient, lastFmOpts, CancellationToken.None);
+            db, new TestCurrentUserAccessor(user), validClient, lastFmOpts, CancellationToken.None);
         var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(initialSave);
         Assert.True(ok.Value!.ListenBrainzConnected);
         Assert.Equal("verified_user", ok.Value.ListenBrainzUsername);
@@ -976,7 +977,7 @@ public class ScrobblingTests
 
         var badSave = await ScrobblingEndpoints.SaveListenBrainz(
             new SaveListenBrainzRequest(null, "bad-token"),
-            db, new FixedCurrentUserAccessor(user), invalidClient, lastFmOpts, CancellationToken.None);
+            db, new TestCurrentUserAccessor(user), invalidClient, lastFmOpts, CancellationToken.None);
         Assert.Equal(400, (badSave as IStatusCodeHttpResult)?.StatusCode);
 
         var saved = await db.UserScrobbleSettings.SingleAsync();
@@ -989,7 +990,7 @@ public class ScrobblingTests
     {
         var dbName = Guid.NewGuid().ToString("N");
         var admin = MakeUser(role: UserRole.Admin);
-        var accessor = new FixedCurrentUserAccessor(admin);
+        var accessor = new TestCurrentUserAccessor(admin);
         var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, admin);
@@ -1030,7 +1031,7 @@ public class ScrobblingTests
     {
         var dbName = Guid.NewGuid().ToString("N");
         var admin = MakeUser(role: UserRole.Admin);
-        var accessor = new FixedCurrentUserAccessor(admin);
+        var accessor = new TestCurrentUserAccessor(admin);
         var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, admin);
@@ -1077,7 +1078,7 @@ public class ScrobblingTests
     {
         var dbName = Guid.NewGuid().ToString("N");
         var admin = MakeUser(role: UserRole.Admin);
-        var accessor = new FixedCurrentUserAccessor(admin);
+        var accessor = new TestCurrentUserAccessor(admin);
         var lastFmOpts = new MutableOptionsMonitor<LastFmOptions>(new LastFmOptions());
 
         await using var db = CreateDb(dbName, admin);
@@ -1175,14 +1176,14 @@ public class ScrobblingTests
         // Missing token -> missing_token
         var http1 = new DefaultHttpContext();
         var r1 = await ScrobblingEndpoints.LastFmCallback(
-            null, "some-state", http1, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
+            null, "some-state", http1, db, new TestCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
         var redir1 = Assert.IsType<RedirectHttpResult>(r1);
         Assert.EndsWith("lastfm_error=missing_token", redir1.Url);
 
         // Invalid state -> invalid_state
         var http2 = new DefaultHttpContext();
         var r2 = await ScrobblingEndpoints.LastFmCallback(
-            "tok", "tampered-state", http2, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
+            "tok", "tampered-state", http2, db, new TestCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
         var redir2 = Assert.IsType<RedirectHttpResult>(r2);
         Assert.EndsWith("lastfm_error=invalid_state", redir2.Url);
 
@@ -1191,7 +1192,7 @@ public class ScrobblingTests
         var validState = protector.Protect(user.Id.ToString("N"), TimeSpan.FromMinutes(15));
         var http3 = new DefaultHttpContext();
         var r3 = await ScrobblingEndpoints.LastFmCallback(
-            "tok", validState, http3, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
+            "tok", validState, http3, db, new TestCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
         var redir3 = Assert.IsType<RedirectHttpResult>(r3);
         Assert.EndsWith("lastfm_error=session_failed", redir3.Url);
         Assert.DoesNotContain("Raw upstream", redir3.Url);
@@ -1199,12 +1200,6 @@ public class ScrobblingTests
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-
-    private sealed class FixedCurrentUserAccessor(CurrentUser? user) : ICurrentUserAccessor
-    {
-        public CurrentUser? User => user;
-        public Guid UserId => user?.Id ?? Guid.Empty;
-    }
 
     /// <summary>A row due from <paramref name="at"/>, which is also when it was played unless <paramref name="playedAt"/> says otherwise.</summary>
     private static ScrobbleOutboxItem Outbox(

@@ -86,3 +86,9 @@ internal class NoOpAuthService : IAuthService
     public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct)
         => Task.FromResult(new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired));
 }
+
+/// <summary>Stands in for the TagLib reader: every file carries <paramref name="picture"/>, or none.</summary>
+internal sealed class FixedEmbeddedPictureReader(EmbeddedPicture? picture = null) : IEmbeddedPictureReader
+{
+    public EmbeddedPicture? ReadFront(string filePath) => picture;
+}

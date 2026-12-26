@@ -627,7 +627,7 @@ public class LibraryBuilderServiceTests
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture(pngBytes, "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture(pngBytes, "image/png")));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -678,7 +678,7 @@ public class LibraryBuilderServiceTests
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -702,7 +702,7 @@ public class LibraryBuilderServiceTests
 
         var service = CreateService(
             db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
+            new FixedEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
 
         await service.ProcessNextBatchAsync(Guid.NewGuid());
 
@@ -2092,7 +2092,7 @@ public class LibraryBuilderServiceTests
 
         // Use the real resolver/writer over the mock filesystem so folder-image detection/writing is
         // exercised end-to-end; the embedded-picture reader (which would touch TagLib) is faked.
-        var coverResolver = new CoverArtResolver(fileSystem, embeddedReader ?? new StubEmbeddedPictureReader());
+        var coverResolver = new CoverArtResolver(fileSystem, embeddedReader ?? new FixedEmbeddedPictureReader());
         var coverWriter = new AlbumCoverWriter(
             fileSystem, coverResolver, externalFetcher ?? new StubExternalCoverArtFetcher(),
             new CoverResolutionCache(), new StubCoverThumbnailService(), options,
@@ -2171,11 +2171,6 @@ public class LibraryBuilderServiceTests
 
     // Stands in for the TagLib-backed reader (which would hit the real disk). Returns a fixed
     // embedded picture for every file, or null to model files with no embedded art.
-    private sealed class StubEmbeddedPictureReader(EmbeddedPicture? picture = null) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
-    }
-
     private sealed class RecordingThrowingTagWriter : ILibraryTagWriter
     {
         public List<string> Paths { get; } = [];

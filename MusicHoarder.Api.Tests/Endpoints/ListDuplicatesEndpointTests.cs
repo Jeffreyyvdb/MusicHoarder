@@ -5,6 +5,7 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -284,7 +285,7 @@ public class ListDuplicatesEndpointTests
             seed.SaveChanges();
         }
 
-        using var asOwnerB = new MusicHoarderDbContext(options, new StubCurrentUser(OwnerB));
+        using var asOwnerB = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = OwnerB }));
         var json = Json(await SongsEndpoints.ListDuplicates(asOwnerB));
 
         Assert.Equal(0, json.GetProperty("Groups").GetInt32());
@@ -351,10 +352,4 @@ public class ListDuplicatesEndpointTests
             Status = status,
             DetectedAtUtc = DateTime.UtcNow,
         };
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = new(userId, "owner@test", UserRole.Admin, "Owner");
-        public Guid UserId => userId;
-    }
 }

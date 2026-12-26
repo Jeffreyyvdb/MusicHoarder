@@ -170,7 +170,7 @@ public class SingleAlbumIndexQueryTests
 
                 var result = await EnrichmentEndpoints.RebuildAlbum(
                     "Daft Punk", "Discovery", db, ownerCaller, new JobManager(),
-                    new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+                    new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
                     CancellationToken.None);
 
                 Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -255,7 +255,7 @@ public class SingleAlbumIndexQueryTests
 
             var result = await EnrichmentEndpoints.RebuildAlbum(
                 "Queen", "Greatest Hits", db, ownerCaller, new JobManager(),
-                new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+                new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
                 CancellationToken.None);
 
             Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -390,7 +390,7 @@ public class SingleAlbumIndexQueryTests
             EnrichOpts(enableCanonical: false), NullLogger<CanonicalAlbumConsolidator>.Instance);
         var mgRebuild = await EnrichmentEndpoints.RebuildAlbum(
             "Marvin Gaye", "United", db, caller, new JobManager(),
-            new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+            new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
             CancellationToken.None);
         Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(mgRebuild).StatusCode);
         Assert.Equal(LibraryBuildStatus.Pending, mgSolo.LibraryBuildStatus);
@@ -400,7 +400,7 @@ public class SingleAlbumIndexQueryTests
         // Verify RebuildAlbum catches both VA compilation tracks under "Various Artists".
         var vaRebuild = await EnrichmentEndpoints.RebuildAlbum(
             "Various Artists", "Summer Mix", db, caller, new JobManager(),
-            new OnlineAvailability(), consolidator, EnrichOpts(enableCanonical: false),
+            new FakeDirectoryAvailability(), consolidator, EnrichOpts(enableCanonical: false),
             CancellationToken.None);
         Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(vaRebuild).StatusCode);
         Assert.Equal(LibraryBuildStatus.Pending, va1.LibraryBuildStatus);
@@ -635,14 +635,6 @@ public class SingleAlbumIndexQueryTests
 
     private static IOptionsMonitor<QualityGradingOptions> GradeOpts() =>
         new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions());
-
-    private sealed class OnlineAvailability : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } =
-            new(true, true, "/src", "/dest", DateTime.UtcNow);
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Current);
-    }
 
     private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
 

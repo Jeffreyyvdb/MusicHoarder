@@ -376,7 +376,7 @@ public class SpotifyPeriodicBackgroundServiceTests
         var dbName = Guid.NewGuid().ToString("N");
         var services = new ServiceCollection();
         if (includeAnonymousUserAccessor)
-            services.AddScoped<ICurrentUserAccessor, AnonymousCurrentUserAccessor>();
+            services.AddScoped<ICurrentUserAccessor, TestCurrentUserAccessor>();
 
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
         configureServices?.Invoke(services);
@@ -402,12 +402,6 @@ public class SpotifyPeriodicBackgroundServiceTests
     {
         using var factory = LoggerFactory.Create(b => b.AddProvider(provider));
         return factory.CreateLogger<T>();
-    }
-
-    private sealed class AnonymousCurrentUserAccessor : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => Guid.Empty;
     }
 
     private sealed class TestPeriodicService(

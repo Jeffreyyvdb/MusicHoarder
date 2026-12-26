@@ -10,6 +10,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Artwork;
 
 namespace MusicHoarder.Api.Tests.Scanner;
 
@@ -1182,7 +1183,7 @@ public class IndexServiceTests : IDisposable
         db,
         progressTracker ?? new ScanProgressTracker(),
         new StubOwnerLookup(),
-        new CoverArtResolver(new FileSystem(), new NoPictureReader()),
+        new CoverArtResolver(new FileSystem(), new FixedEmbeddedPictureReader()),
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = sourceDirectory,
@@ -1229,11 +1230,6 @@ public class IndexServiceTests : IDisposable
     private sealed class StubOwnerLookup : IOwnerLookupService
     {
         public Guid OwnerUserId { get; } = WellKnownUsers.OwnerId;
-    }
-
-    private sealed class NoPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
     }
 
     public void Dispose()

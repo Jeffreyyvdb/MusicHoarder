@@ -29,14 +29,9 @@ public class CoverArtResolverPropertyTests
             {
                 var (magic, expected) = Formats[format];
                 var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-                var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture([.. magic, .. tail], tagMime!)));
+                var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture([.. magic, .. tail], tagMime!)));
 
                 Assert.Equal(expected, resolver.Resolve(Track)?.ContentType);
             });
-    }
-
-    private sealed class StubReader(EmbeddedPicture picture) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
     }
 }

@@ -469,7 +469,7 @@ public class TrackEditEndpointsTests
         ICoverResolutionCache? cache = null,
         ICoverThumbnailService? thumbs = null)
     {
-        var resolver = new CoverArtResolver(fs, new NoopEmbeddedPictureReader());
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader());
         return new AlbumCoverWriter(
             fs,
             resolver,
@@ -492,11 +492,6 @@ public class TrackEditEndpointsTests
         var files = new FormFileCollection { formFile };
         ctx.Request.Form = new FormCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>(), files);
         return ctx.Request;
-    }
-
-    private sealed class NoopEmbeddedPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string audioFilePath) => null;
     }
 
     private sealed class RecordingCoverResolutionCache : ICoverResolutionCache

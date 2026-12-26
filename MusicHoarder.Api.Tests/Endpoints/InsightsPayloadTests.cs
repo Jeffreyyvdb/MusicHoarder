@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -41,7 +42,7 @@ public class InsightsPayloadTests
 
     private static async Task<JsonObject> InsightsAs(DbContextOptions<MusicHoarderDbContext> options, Guid caller)
     {
-        using var db = new MusicHoarderDbContext(options, new StubCurrentUser(caller));
+        using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = caller }));
         return Payload(await DashboardEndpoints.GetInsights(db));
     }
 
@@ -223,7 +224,7 @@ public class InsightsPayloadTests
     {
         var options = NewOptions();
         SeedRichLibrary(options);
-        using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         var result = await DashboardEndpoints.GetInsights(db);
 
         // Execute the result the way ASP.NET does, through the host's JSON options.
@@ -748,10 +749,4 @@ public class InsightsPayloadTests
           }
         }
         """;
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = new(userId, "owner@test", UserRole.Admin, "Owner");
-        public Guid UserId => userId;
-    }
 }

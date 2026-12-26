@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -13,7 +14,7 @@ public class DuplicatesEndpointsTests
     public async Task Resolve_PinsKeeper_FlagsLosers()
     {
         var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         db.Songs.AddRange(
             CreateSong(1, "/a/track.flac"),
             CreateSong(2, "/b/track.mp3"),
@@ -37,7 +38,7 @@ public class DuplicatesEndpointsTests
     public async Task Resolve_KeeperInLosers_IsBadRequest()
     {
         var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         db.Songs.AddRange(CreateSong(1, "/a/track.flac"), CreateSong(2, "/b/track.mp3"));
         await db.SaveChangesAsync();
 
@@ -59,7 +60,7 @@ public class DuplicatesEndpointsTests
             await seed.SaveChangesAsync();
         }
 
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         var result = await DuplicatesEndpoints.Resolve(
             new DuplicateResolveRequest(KeeperId: 2, LoserIds: [1]), db, CancellationToken.None);
 
@@ -70,7 +71,7 @@ public class DuplicatesEndpointsTests
     public async Task Dismiss_CreatesDismissedLinks_AndClearsInSetFlags()
     {
         var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         var a = CreateSong(1, "/a/track.flac");
         var b = CreateSong(2, "/b/track.mp3");
         b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
@@ -90,7 +91,7 @@ public class DuplicatesEndpointsTests
         await db.SaveChangesAsync();
 
         var result = await DuplicatesEndpoints.Dismiss(
-            new DuplicateDismissRequest([1, 2, 3]), db, new StubCurrentUser(Owner), CancellationToken.None);
+            new DuplicateDismissRequest([1, 2, 3]), db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }), CancellationToken.None);
 
         AssertStatus(result, 200);
 
@@ -109,7 +110,7 @@ public class DuplicatesEndpointsTests
     public async Task Unresolve_RestoresPriorDuplicateFlagsAndPins()
     {
         var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         var priorPin = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         var s1 = CreateSong(1, "/a/track.flac");
         s1.DuplicateKeeperPinnedAtUtc = priorPin;
@@ -149,7 +150,7 @@ public class DuplicatesEndpointsTests
     public async Task Undismiss_RestoresActiveLinks_RemovesCreatedLinks_AndRestoresFlags()
     {
         var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }));
         var a = CreateSong(1, "/a/track.flac");
         var b = CreateSong(2, "/b/track.mp3");
         b.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
@@ -169,7 +170,7 @@ public class DuplicatesEndpointsTests
         await db.SaveChangesAsync();
 
         var dismissResult = await DuplicatesEndpoints.Dismiss(
-            new DuplicateDismissRequest([a.Id, b.Id, c.Id]), db, new StubCurrentUser(Owner), CancellationToken.None);
+            new DuplicateDismissRequest([a.Id, b.Id, c.Id]), db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser with { Id = Owner }), CancellationToken.None);
         AssertStatus(dismissResult, 200);
 
         var payload = ((Microsoft.AspNetCore.Http.IValueHttpResult)dismissResult).Value!;
@@ -225,10 +226,4 @@ public class DuplicatesEndpointsTests
         Artist = "Test Artist",
         Title = "Test Track",
     };
-
-    private sealed class StubCurrentUser(Guid userId) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = new(userId, "owner@test", UserRole.Admin, "Owner");
-        public Guid UserId => userId;
-    }
 }

@@ -81,7 +81,7 @@ public class LibraryBuilderServicePropertyTests
         });
         var coverWriter = new AlbumCoverWriter(
             fileSystem,
-            new CoverArtResolver(fileSystem, new NoPictureReader()),
+            new CoverArtResolver(fileSystem, new FixedEmbeddedPictureReader()),
             new StubExternalCoverArtFetcher(),
             new CoverResolutionCache(),
             new StubCoverThumbnailService(),
@@ -114,11 +114,6 @@ public class LibraryBuilderServicePropertyTests
             Interlocked.Increment(ref _writes);
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class NoPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
     }
 
     private sealed class NoOpTrackSyncEnqueuer : MusicHoarder.Api.Sync.ITrackSyncEnqueuer

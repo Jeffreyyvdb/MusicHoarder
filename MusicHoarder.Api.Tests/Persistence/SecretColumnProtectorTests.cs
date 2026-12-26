@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Persistence;
 
@@ -36,8 +37,8 @@ public class SecretColumnProtectorTests
         var options = NewOptions();
         var first = NewProtector();
         var second = NewProtector();
-        using var a = new MusicHoarderDbContext(options, new NoUser(), first);
-        using var b = new MusicHoarderDbContext(options, new NoUser(), second);
+        using var a = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(), first);
+        using var b = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(), second);
 
         var fromA = a.Model.FindEntityType(typeof(SpotifySettings))!.FindProperty(nameof(SpotifySettings.RefreshToken))!.GetValueConverter()!;
         var fromB = b.Model.FindEntityType(typeof(SpotifySettings))!.FindProperty(nameof(SpotifySettings.RefreshToken))!.GetValueConverter()!;
@@ -69,7 +70,7 @@ public class SecretColumnProtectorTests
 
         var protectedRow = await ReadStoredAsync(database, s => s.AccessToken != null && s.RefreshToken != null);
 
-        Assert.Equal(2, await LegacySecretColumns.ProtectAsync(database.ContextOptions, new NoUser(), protector));
+        Assert.Equal(2, await LegacySecretColumns.ProtectAsync(database.ContextOptions, new TestCurrentUserAccessor(), protector));
 
         var refreshOnly = await ReadStoredAsync(database, s => s.RefreshToken != null && s.AccessToken == null);
         var clientOnly = await ReadStoredAsync(database, s => s.ClientSecret != null && s.AccessToken == null && s.RefreshToken == null);
@@ -95,10 +96,4 @@ public class SecretColumnProtectorTests
 
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
-
-    private sealed class NoUser : ICurrentUserAccessor
-    {
-        public CurrentUser? User => null;
-        public Guid UserId => Guid.Empty;
-    }
 }

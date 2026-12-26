@@ -12,13 +12,8 @@ public class EmbeddedCoverContentTypeTests
     {
         var svg = System.Text.Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>1</script></svg>");
         var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture(svg, "image/svg+xml")));
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader(new EmbeddedPicture(svg, "image/svg+xml")));
 
         Assert.Null(resolver.Resolve(Track));
-    }
-
-    private sealed class StubReader(EmbeddedPicture? picture) : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => picture;
     }
 }

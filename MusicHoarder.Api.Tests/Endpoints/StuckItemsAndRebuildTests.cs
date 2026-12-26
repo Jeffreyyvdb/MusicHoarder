@@ -55,7 +55,7 @@ public class StuckItemsAndRebuildTests
     {
         var dbName = Guid.NewGuid().ToString("N");
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { MaxLibraryBuildAttempts = 3 });
-        var availability = new AlwaysAvailableDirectories();
+        var availability = new FakeDirectoryAvailability();
         int q1Id, q2Id, healthyId;
 
         await using (var seed = NewContext(dbName))
@@ -145,10 +145,4 @@ public class StuckItemsAndRebuildTests
         EnrichmentStatus = status,
         LibraryBuildStatus = LibraryBuildStatus.Pending,
     };
-
-    private sealed class AlwaysAvailableDirectories : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current => new(true, true, "/src", "/dest", DateTime.UtcNow);
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default) => Task.FromResult(Current);
-    }
 }

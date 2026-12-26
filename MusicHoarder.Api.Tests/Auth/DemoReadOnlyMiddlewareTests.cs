@@ -181,7 +181,7 @@ public class DemoReadOnlyMiddlewareTests
             return Task.CompletedTask;
         });
 
-        await middleware.InvokeAsync(ctx, new StubCurrentUserAccessor(user));
+        await middleware.InvokeAsync(ctx, new TestCurrentUserAccessor(user));
         return (ctx, () => called);
     }
 
@@ -190,11 +190,5 @@ public class DemoReadOnlyMiddlewareTests
         ctx.Response.Body.Position = 0;
         using var doc = await JsonDocument.ParseAsync(ctx.Response.Body);
         return doc.RootElement.GetProperty("error").GetString();
-    }
-
-    private sealed class StubCurrentUserAccessor(CurrentUser? user) : ICurrentUserAccessor
-    {
-        public CurrentUser? User { get; } = user;
-        public Guid UserId => User?.Id ?? Guid.Empty;
     }
 }

@@ -523,7 +523,7 @@ public class AlbumEditEndpointsTests
         MockFileSystem fs,
         ICoverResolutionCache? cache = null)
     {
-        var resolver = new CoverArtResolver(fs, new NoopEmbeddedPictureReader());
+        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader());
         return new AlbumCoverWriter(
             fs,
             resolver,
@@ -554,11 +554,6 @@ public class AlbumEditEndpointsTests
         };
         ctx.Request.Form = new FormCollection(fields, files);
         return ctx.Request;
-    }
-
-    private sealed class NoopEmbeddedPictureReader : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string audioFilePath) => null;
     }
 
     private sealed class RecordingCoverResolutionCache : ICoverResolutionCache

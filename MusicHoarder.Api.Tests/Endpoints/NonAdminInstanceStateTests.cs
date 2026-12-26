@@ -139,7 +139,7 @@ public class NonAdminInstanceStateTests
         purge.SetTotals(5432, 0);
         builder.Services.AddSingleton(purge);
         builder.Services.AddSingleton(grading);
-        builder.Services.AddSingleton<IDirectoryAvailability>(new FixedAvailability());
+        builder.Services.AddSingleton<IDirectoryAvailability>(new FakeDirectoryAvailability(SourceDir, DestDir));
         builder.Services.AddSingleton<IRuntimeSettingsService>(new FakeRuntimeSettings { QualityGradingEnabled = true });
         builder.Services.AddSingleton<IOptionsMonitor<QualityGradingOptions>>(new MutableOptionsMonitor<QualityGradingOptions>(new()));
         var app = builder.Build();
@@ -190,14 +190,5 @@ public class NonAdminInstanceStateTests
     {
         public bool IsService(Type serviceType) => true;
         public bool IsKeyedService(Type serviceType, object? serviceKey) => true;
-    }
-
-    private sealed class FixedAvailability : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } =
-            new(true, true, SourceDir, DestDir, DateTime.UtcNow);
-
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Current);
     }
 }

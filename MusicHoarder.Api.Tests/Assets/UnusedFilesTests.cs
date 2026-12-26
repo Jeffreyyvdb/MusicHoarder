@@ -15,6 +15,7 @@ using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Download;
 using MusicHoarder.Api.Tests.Persistence;
+using MusicHoarder.Api.Tests.Artwork;
 
 namespace MusicHoarder.Api.Tests.Assets;
 
@@ -505,13 +506,8 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
     private IndexService Index(MusicHoarderDbContext db, IFileScanner scanner) => new(
         scanner, db, new ScanProgressTracker(), new TestOwnerLookupService(),
-        new CoverArtResolver(new FileSystem(), new NoPictures()), Options(), new MusicVideoChannel(),
+        new CoverArtResolver(new FileSystem(), new FixedEmbeddedPictureReader()), Options(), new MusicVideoChannel(),
         NullLogger<IndexService>.Instance);
-
-    private sealed class NoPictures : IEmbeddedPictureReader
-    {
-        public EmbeddedPicture? ReadFront(string filePath) => null;
-    }
 
     /// <summary>Reads a file as the scanner does, then has <paramref name="path"/> deleted before the scan saves.</summary>
     private sealed class DeletesAfterReading(string path, Func<Task> delete) : IFileScanner

@@ -59,7 +59,7 @@ public sealed class WorkerCancellationTests
             fpcalc,
             null!, // duplicate detection only runs after a run that was not cancelled
             new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker()),
-            new OnlineDirectories(),
+            new FakeDirectoryAvailability("/source", "/dest"),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
@@ -86,7 +86,7 @@ public sealed class WorkerCancellationTests
             services.GetRequiredService<IServiceScopeFactory>(),
             jobs,
             new LibraryBuilderProgressTracker(),
-            new OnlineDirectories(),
+            new FakeDirectoryAvailability("/source", "/dest"),
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 SourceDirectory = "/source",
@@ -201,19 +201,6 @@ public sealed class WorkerCancellationTests
         {
             await worker.StopAsync(CancellationToken.None);
         }
-    }
-
-    private sealed class OnlineDirectories : IDirectoryAvailability
-    {
-        public DirectoryAvailabilitySnapshot Current { get; } = new(
-            SourceAvailable: true,
-            DestinationAvailable: true,
-            SourceDirectory: "/source",
-            DestinationDirectory: "/dest",
-            CheckedAtUtc: DateTime.UtcNow);
-
-        public Task<DirectoryAvailabilitySnapshot> ProbeNowAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult(Current);
     }
 
     /// <summary>An fpcalc call that only ends when it is cancelled.</summary>
