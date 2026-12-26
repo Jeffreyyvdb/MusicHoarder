@@ -480,9 +480,9 @@ public class LibraryBuilderServiceTests
         });
 
         await using var db = NewContext();
-        db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep", totalTracks: 12));
-        db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep", totalTracks: 12));
-        db.Songs.Add(CreateMatchedSong(sourceC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-stray", totalTracks: 3));
+        db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep"));
+        db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep"));
+        db.Songs.Add(CreateMatchedSong(sourceC, 5, title: "T3", trackNumber: 3, musicBrainzReleaseId: "rel-stray"));
         await db.SaveChangesAsync();
 
         var tagWriter = new RecordingTagWriter();
@@ -2013,7 +2013,6 @@ public class LibraryBuilderServiceTests
             DestinationDirectory = "/dest",
             LibraryBuilderBatchSize = batchSize,
             LibraryBuilderWorkerConcurrency = 1,
-            LibraryBuilderIdleDelaySeconds = 20,
             EnableAlbumIdentityReconciliation = enableAlbumIdentityReconciliation,
             EnableBuildNeedsReview = enableBuildNeedsReview
         });
@@ -2058,8 +2057,6 @@ public class LibraryBuilderServiceTests
         bool isUnreleased = false,
         int trackNumber = 1,
         string? musicBrainzReleaseId = null,
-        int? totalTracks = null,
-        int? totalDiscs = null,
         Guid? owner = null,
         string album = "Album",
         int? year = 2026,
@@ -2081,8 +2078,6 @@ public class LibraryBuilderServiceTests
             Year = year,
             TrackNumber = trackNumber,
             MusicBrainzReleaseId = musicBrainzReleaseId,
-            TotalTracks = totalTracks,
-            TotalDiscs = totalDiscs,
             IsUnreleased = isUnreleased,
             EnrichmentStatus = enrichmentStatus,
             LibraryBuildStatus = libraryBuildStatus
@@ -2208,7 +2203,7 @@ public class LibraryBuilderServiceTests
         {
             ct.ThrowIfCancellationRequested();
             Paths.Add(path);
-            throw new UnreadableAudioFileException(path, new ArgumentNullException(paramName: null, message: "Simulated unreadable tag data"));
+            throw new UnreadableAudioFileException(new ArgumentNullException(paramName: null, message: "Simulated unreadable tag data"));
         }
     }
 

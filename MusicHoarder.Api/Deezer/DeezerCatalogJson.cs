@@ -267,11 +267,7 @@ internal static class DeezerCatalogJson
             }
             var cover = root.StringOrNull("cover_xl") ?? root.StringOrNull("cover_big");
 
-            IReadOnlyList<DeezerAlbumTrackItem> tracks = root.TryGetProperty("tracks", out var tracksEl)
-                ? ParseAlbumTrackItems(tracksEl)
-                : [];
-
-            return new DeezerAlbumDetail(id, title, artist, year, cover, tracks, artistId,
+            return new DeezerAlbumDetail(id, title, artist, year, cover, [], artistId,
                 root.StringOrNull("record_type"), releaseDate, ReadTrue(root, "explicit_lyrics"), ReadInt(root, "nb_tracks"));
         }
         catch (JsonException)

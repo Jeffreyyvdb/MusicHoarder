@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using FuzzySharp;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;

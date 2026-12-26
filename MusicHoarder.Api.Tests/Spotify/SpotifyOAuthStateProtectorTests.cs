@@ -1,7 +1,3 @@
-using System.Buffers.Text;
-using System.Security.Cryptography;
-using System.Text;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Tests.Spotify;

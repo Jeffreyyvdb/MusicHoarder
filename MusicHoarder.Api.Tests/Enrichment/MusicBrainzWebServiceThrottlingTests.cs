@@ -16,7 +16,7 @@ public class MusicBrainzWebServiceThrottlingTests
     [Fact]
     public async Task LookupByIsrc_AfterA404_DoesNotQueryTheSameIsrcAgain()
     {
-        var handler = new RecordingHandler(_ => (HttpStatusCode.NotFound, """{ "error": "Not Found" }"""));
+        var handler = new RecordingHandler(HttpStatusCode.NotFound, """{ "error": "Not Found" }""");
         var service = CreateService(handler);
 
         Assert.Null(await service.LookupByIsrcAsync("QZ-TST-26-00001"));
@@ -25,37 +25,37 @@ public class MusicBrainzWebServiceThrottlingTests
         // A fresh service instance shares the cache (the service is transient in DI).
         Assert.Null(await CreateService(handler).LookupByIsrcAsync("QZTST2600001"));
 
-        Assert.Single(handler.Requests);
+        Assert.Equal(1, handler.Requests);
     }
 
     [Fact]
     public async Task LookupByIsrc_AfterAServerError_QueriesAgain()
     {
-        var handler = new RecordingHandler(_ => (HttpStatusCode.InternalServerError, "{}"));
+        var handler = new RecordingHandler(HttpStatusCode.InternalServerError, "{}");
         var service = CreateService(handler);
 
         Assert.Null(await service.LookupByIsrcAsync("QZTST2600002"));
         Assert.Null(await service.LookupByIsrcAsync("QZTST2600002"));
 
-        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(2, handler.Requests);
     }
 
     [Fact]
     public async Task LookupByIsrc_AfterARateLimit_QueriesAgain()
     {
-        var handler = new RecordingHandler(_ => (HttpStatusCode.ServiceUnavailable, "{}"));
+        var handler = new RecordingHandler(HttpStatusCode.ServiceUnavailable, "{}");
         var service = CreateService(handler);
 
         await Assert.ThrowsAsync<ProviderRateLimitedException>(() => service.LookupByIsrcAsync("QZTST2600003"));
         await Assert.ThrowsAsync<ProviderRateLimitedException>(() => service.LookupByIsrcAsync("QZTST2600003"));
 
-        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(2, handler.Requests);
     }
 
     [Fact]
     public async Task Requests_AreSpacedWiderThanOneSecond()
     {
-        var handler = new RecordingHandler(_ => (HttpStatusCode.OK, """{ "recordings": [] }"""));
+        var handler = new RecordingHandler(HttpStatusCode.OK, """{ "recordings": [] }""");
         var service = CreateService(handler);
 
         // Concurrent callers share the one gate, as parallel enrichment workers do.
@@ -64,7 +64,7 @@ public class MusicBrainzWebServiceThrottlingTests
 
         // The whole run, not each gap: a busy machine can record one request late and so shorten the
         // gap after it, but it can only make the run longer.
-        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(3, handler.Requests);
         Assert.True(clock.Elapsed >= TimeSpan.FromSeconds(2.1), $"three requests took {clock.Elapsed}");
     }
 
@@ -77,21 +77,14 @@ public class MusicBrainzWebServiceThrottlingTests
         Assert.Equal(MusicBrainzWebService.RequestInterval(1), MusicBrainzWebService.RequestInterval(0));
     }
 
-    private sealed class RecordingHandler(Func<HttpRequestMessage, (HttpStatusCode Status, string Json)> respond) : HttpMessageHandler
+    private sealed class RecordingHandler(HttpStatusCode status, string json) : HttpMessageHandler
     {
-        private readonly Lock _gate = new();
-        private readonly List<(string Url, DateTime AtUtc)> _requests = [];
-
-        public IReadOnlyList<(string Url, DateTime AtUtc)> Requests
-        {
-            get { lock (_gate) return _requests.ToList(); }
-        }
+        private int _requests;
+        public int Requests => Volatile.Read(ref _requests);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            lock (_gate)
-                _requests.Add((request.RequestUri!.PathAndQuery, DateTime.UtcNow));
-            var (status, json) = respond(request);
+            Interlocked.Increment(ref _requests);
             return Task.FromResult(new HttpResponseMessage(status)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json"),

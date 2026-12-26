@@ -31,11 +31,6 @@ internal sealed class PlaybackSubscriber
 
     public string DeviceId { get; }
 
-    public bool IsClosed
-    {
-        get { lock (_gate) return _closed; }
-    }
-
     public void Enqueue(PlaybackStreamEvent evt)
     {
         lock (_gate)

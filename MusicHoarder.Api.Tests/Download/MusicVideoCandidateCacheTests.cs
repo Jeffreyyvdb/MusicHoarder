@@ -30,7 +30,7 @@ public class MusicVideoCandidateCacheTests
     }
 
     private static MusicVideoProbeResult Measured(string id, MusicVideoMotion motion) =>
-        new(id, $"probed {id}", "Channel", 200, motion, 50_000_000, 30, 40, false, "https://i.ytimg.com/x.jpg");
+        new(id, $"probed {id}", "Channel", 200, motion, 50_000_000, false, "https://i.ytimg.com/x.jpg");
 
     private static readonly DateTime Now = new(2026, 11, 14, 12, 0, 0, DateTimeKind.Utc);
 
@@ -404,7 +404,7 @@ public class MusicVideoCandidateCacheTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
         _probe.OnProbe = id => new MusicVideoProbeResult(
-            id, "", "", null, MusicVideoMotion.Unknown, null, null, null, false, null, Error: "timed out");
+            id, "", "", null, MusicVideoMotion.Unknown, null, false, null, Error: "timed out");
 
         await Cache().SearchAsync(db, song, null, probeTop: true, default);
 

@@ -40,8 +40,6 @@ public record MusicVideoProbeResult(
     int? DurationSeconds,
     MusicVideoMotion Motion,
     long? EstimatedBytes,
-    double? MedianFrameDelta,
-    double? MaxFrameDelta,
     bool SquareSource,
     string? ThumbnailUrl,
     string? Error = null);
@@ -146,7 +144,7 @@ public class MusicVideoProbe(
                 // between a long art track and a short lyric video.
                 return new MusicVideoProbeResult(
                     videoId, metadata.Title, metadata.Channel, metadata.DurationSeconds,
-                    MusicVideoMotion.Unknown, metadata.EstimatedBytes, null, null,
+                    MusicVideoMotion.Unknown, metadata.EstimatedBytes,
                     IsSquareSource(metadata.Storyboards), metadata.ThumbnailUrl, "no storyboard available");
             }
 
@@ -162,8 +160,6 @@ public class MusicVideoProbe(
                 metadata.DurationSeconds,
                 motion,
                 metadata.EstimatedBytes,
-                measurement?.Median,
-                measurement?.Max,
                 IsSquareSource(metadata.Storyboards),
                 metadata.ThumbnailUrl,
                 measurement is null ? "storyboard unreadable" : null);
@@ -181,7 +177,7 @@ public class MusicVideoProbe(
     }
 
     private static MusicVideoProbeResult Unknown(string videoId, string error) =>
-        new(videoId, "", "", null, MusicVideoMotion.Unknown, null, null, null, false, null, error);
+        new(videoId, "", "", null, MusicVideoMotion.Unknown, null, false, null, error);
 
     /// <summary>Fetches the sprite sheet and reduces it to a median/max consecutive-frame difference.</summary>
     private async Task<(double Median, double Max)?> MeasureAsync(

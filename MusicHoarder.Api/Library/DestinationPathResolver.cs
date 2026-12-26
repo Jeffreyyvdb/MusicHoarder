@@ -21,8 +21,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
 
     public string ResolveDirectory(SongMetadata song)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
         var topFolder = IsVariousArtists(song.IsCompilation, song.AlbumArtist)
             ? NormalizeSegment(_compilationFolder, "Various Artists")
             : ResolveAlbumArtistSegment(song.AlbumArtist, song.Artist);
@@ -38,8 +36,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
     /// <inheritdoc/>
     public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
         var title = NormalizeSegment(song.Title, TitleFallback(song));
         var extension = NormalizeExtension(song.Extension);
 
@@ -83,8 +79,6 @@ public class DestinationPathResolver(IOptions<MusicEnricherOptions> options) : I
     /// </summary>
     public string ResolveLegacyPath(SongMetadata song)
     {
-        ArgumentNullException.ThrowIfNull(song);
-
         var artist = NormalizeSegment(song.Artist, "Unknown Artist");
         var title = NormalizeSegment(song.Title, "Unknown Title");
         var extension = NormalizeExtension(song.Extension);

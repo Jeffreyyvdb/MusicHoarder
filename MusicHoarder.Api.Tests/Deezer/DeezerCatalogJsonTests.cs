@@ -95,22 +95,17 @@ public class DeezerCatalogJsonTests
     }
 
     [Fact]
-    public void Album_ReadsIdentityKindDateAndTrackCount_AndTheEmbeddedListHasNoDiscOrPosition()
+    public void Album_ReadsIdentityKindDateAndTrackCount()
     {
         const string body = """
             { "id": 302127, "title": "Discovery", "nb_tracks": 14, "release_date": "2001-03-07", "record_type": "album",
               "explicit_lyrics": true, "cover_xl": "https://cdn/xl.jpg",
-              "artist": { "id": 27, "name": "Daft Punk" },
-              "tracks": { "data": [
-                { "id": 3135553, "title": "One More Time", "duration": 320, "explicit_lyrics": false, "preview": "https://p/1.mp3",
-                  "artist": { "id": 27, "name": "Daft Punk" } },
-                { "id": 3135554, "title": "Aerodynamic", "duration": 212, "artist": { "id": 27, "name": "Daft Punk" } } ] } }
+              "artist": { "id": 27, "name": "Daft Punk" } }
             """;
 
         var album = DeezerCatalogJson.ParseAlbum(body)!;
 
         Assert.Equal(("27", "album", new DateOnly(2001, 3, 7), true, 14), (album.ArtistId, album.RecordType, album.ReleaseDate, album.Explicit, album.TrackCount));
-        Assert.Equal([(1, 1, "27", true), (1, 2, "27", false)], album.Tracks.Select(t => (t.DiscNumber, t.TrackNumber, t.ArtistId, t.HasPreview)));
     }
 
     [Fact]

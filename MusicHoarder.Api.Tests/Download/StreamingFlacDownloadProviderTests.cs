@@ -352,8 +352,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         public Func<string, string>? AcquireResponder { get; set; }
         /// <summary>Thrown from the transport instead of answering — models an unreachable sidecar.</summary>
         public Exception? AcquireThrows { get; set; }
-        public HttpStatusCode HealthStatusCode { get; set; } = HttpStatusCode.OK;
-        public string HealthBody { get; set; } = "{\"status\":\"ok\",\"providers\":[\"qobuz\"]}";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -369,11 +367,7 @@ public class StreamingFlacDownloadProviderTests : IDisposable
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
             }
 
-            // /health or anything else
-            return new HttpResponseMessage(HealthStatusCode)
-            {
-                Content = new StringContent(HealthBody, Encoding.UTF8, "application/json")
-            };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
     }
 

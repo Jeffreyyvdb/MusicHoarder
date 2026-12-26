@@ -581,7 +581,7 @@ public class NavidromeLikeReconcilerTests
     }
 
     private static NavidromeSong Nav(string id, string path, string? mbid = null, string? artist = null, string? title = null, int? dur = null)
-        => new(id, title, artist, null, path, mbid, dur, null);
+        => new(id, title, artist, path, mbid, dur);
 
     internal sealed class FakeClient : INavidromeClient
     {

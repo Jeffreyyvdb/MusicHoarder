@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Audio;
@@ -288,15 +287,7 @@ public class QualityUpgradeServiceTests : IDisposable
     }
 
     private QualityUpgradeService CreateService(
-        MusicHoarderDbContext db, string[] chain, params IUpgradeProvider[] providers) =>
-        CreateService(db, chain, providers, [], NullLogger<QualityUpgradeService>.Instance);
-
-    private QualityUpgradeService CreateService(
-        MusicHoarderDbContext db,
-        string[] chain,
-        IUpgradeProvider[] providers,
-        IDownloadProvider[] downloadProviders,
-        ILogger<QualityUpgradeService> logger)
+        MusicHoarderDbContext db, string[] chain, params IUpgradeProvider[] providers)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -306,7 +297,7 @@ public class QualityUpgradeServiceTests : IDisposable
             DownloadProviders = chain,
         });
         return new QualityUpgradeService(
-            db, providers, downloadProviders, new JobManager(), new OwnerLookupService(), options, verifier, logger);
+            db, providers, [], new JobManager(), new OwnerLookupService(), options, verifier, NullLogger<QualityUpgradeService>.Instance);
     }
 
     private string WriteStagingFile(string name)

@@ -50,11 +50,11 @@ public class NavidromeLikeReconcilerPostgresTests
         {
             All =
             [
-                new NavidromeSong("nav-pull-like", "Pull Like", "Artist", null, "pull-like.flac", null, 200, null),
-                new NavidromeSong("nav-pull-unlike", "Pull Unlike", "Artist", null, "pull-unlike.flac", null, 200, null),
-                new NavidromeSong("nav-push-star", "Push Star", "Artist", null, "push-star.flac", null, 200, null),
-                new NavidromeSong("nav-push-unstar", "Push Unstar", "Artist", null, "push-unstar.flac", null, 200, null),
-                new NavidromeSong("nav-switched", "Switched", "Artist", null, "switched.flac", null, 200, null),
+                new NavidromeSong("nav-pull-like", "Pull Like", "Artist", "pull-like.flac", null, 200),
+                new NavidromeSong("nav-pull-unlike", "Pull Unlike", "Artist", "pull-unlike.flac", null, 200),
+                new NavidromeSong("nav-push-star", "Push Star", "Artist", "push-star.flac", null, 200),
+                new NavidromeSong("nav-push-unstar", "Push Unstar", "Artist", "push-unstar.flac", null, 200),
+                new NavidromeSong("nav-switched", "Switched", "Artist", "switched.flac", null, 200),
             ],
             Starred = { "nav-pull-like", "nav-push-unstar" },
         };
@@ -117,8 +117,8 @@ public class NavidromeLikeReconcilerPostgresTests
         {
             All =
             [
-                new NavidromeSong("nav-copy-1", "Title", "Artist", null, "push-one.flac", null, 200, null),
-                new NavidromeSong("nav-copy-2", "Title", "Artist", null, "push-one.flac", null, 200, null),
+                new NavidromeSong("nav-copy-1", "Title", "Artist", "push-one.flac", null, 200),
+                new NavidromeSong("nav-copy-2", "Title", "Artist", "push-one.flac", null, 200),
             ],
         };
 

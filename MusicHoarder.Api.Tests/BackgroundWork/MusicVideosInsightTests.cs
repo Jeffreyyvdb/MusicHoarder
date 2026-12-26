@@ -197,7 +197,7 @@ public class MusicVideosInsightTests
     {
         public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct)
             => Task.FromResult(new MusicVideoProbeResult(
-                videoIdOrUrl, "probed", "Channel", 200, MusicVideoMotion.RealVideo, 50_000_000, 30, 40, false, "https://i.ytimg.com/x.jpg"));
+                videoIdOrUrl, "probed", "Channel", 200, MusicVideoMotion.RealVideo, 50_000_000, false, "https://i.ytimg.com/x.jpg"));
     }
 
     [Fact]

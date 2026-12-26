@@ -68,7 +68,7 @@ public class MusicVideoCandidateFirstSaveRaceTests
     {
         public Task<MusicVideoProbeResult> ProbeAsync(string videoIdOrUrl, CancellationToken ct) =>
             Task.FromResult(new MusicVideoProbeResult(videoIdOrUrl, $"probed {videoIdOrUrl}", "Channel", 200,
-                MusicVideoMotion.RealVideo, 50_000_000, 30, 40, false, null));
+                MusicVideoMotion.RealVideo, 50_000_000, false, null));
     }
 
     private readonly Captured _cacheLog = new();

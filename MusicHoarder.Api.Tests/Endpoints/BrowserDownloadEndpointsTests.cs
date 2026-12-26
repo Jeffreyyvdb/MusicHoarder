@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -28,14 +27,12 @@ public class BrowserDownloadEndpointsTests : IDisposable
         catch { /* best-effort */ }
     }
 
-    private static MusicHoarderDbContext NewContext(Guid? callerId = null)
+    private static MusicHoarderDbContext NewContext()
     {
         var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options;
-        return callerId is { } id
-            ? new MusicHoarderDbContext(opts, new TestCurrentUserAccessor(new CurrentUser(id, "u@test.local", UserRole.Member, "U", Capability.None)))
-            : new MusicHoarderDbContext(opts);
+        return new MusicHoarderDbContext(opts);
     }
 
     private static IOptions<MusicEnricherOptions> OptionsOf(Action<MusicEnricherOptions>? configure = null)
@@ -67,8 +64,7 @@ public class BrowserDownloadEndpointsTests : IDisposable
         string artist,
         string album,
         int? trackNumber = null,
-        int? durationSeconds = 180,
-        bool isBuilt = true) => new()
+        int? durationSeconds = 180) => new()
         {
             OwnerUserId = ownerId,
             SourcePath = sourcePath,
@@ -82,14 +78,13 @@ public class BrowserDownloadEndpointsTests : IDisposable
             Album = album,
             TrackNumber = trackNumber,
             DurationSeconds = durationSeconds,
-            LibraryBuildStatus = isBuilt ? LibraryBuildStatus.Done : LibraryBuildStatus.Pending,
+            LibraryBuildStatus = LibraryBuildStatus.Done,
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
         };
 
     private sealed class FakeTranscodeCache(TranscodeResult result) : ITranscodeCacheService
     {
-        public string CacheDirectory => "/cache";
         public StreamFormat? LastFormat { get; private set; }
         public int? LastBitrate { get; private set; }
 
@@ -361,7 +356,6 @@ public class BrowserDownloadEndpointsTests : IDisposable
     {
         var t1Path = WriteTempFile("Artist/Big/01.flac", new byte[1024]);
         var t2Path = WriteTempFile("Artist/Big/02.flac", new byte[1024]);
-        var albumDir = Path.GetDirectoryName(t1Path)!;
 
         await using var db = NewContext();
         db.Songs.Add(NewSong(TestUsers.OwnerId, t1Path, t1Path, "01.flac", "One", "Artist", "Big", trackNumber: 1));

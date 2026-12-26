@@ -421,7 +421,6 @@ public class TagLibLibraryTagWriterTests : TempFixtureTests
         var ex = await Assert.ThrowsAsync<UnreadableAudioFileException>(
             () => new TagLibLibraryTagWriter().WriteTagsAsync(path, song, Identity(song)));
 
-        Assert.Equal(path, ex.Path);
         Assert.Contains("Not a readable audio file", ex.Message, StringComparison.Ordinal);
     }
 

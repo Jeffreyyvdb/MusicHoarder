@@ -1112,26 +1112,21 @@ public class PlaylistsEndpointsTests
     private sealed class RecordingCoverStore : IPlaylistCoverStore
     {
         public List<string> Deleted { get; } = [];
-        public HashSet<string> Stored { get; } = [];
 
         public Task<string> SaveAsync(int playlistId, byte[] bytes, string contentType, CancellationToken ct)
         {
             var ext = Api.Artwork.CoverArtResolver.ExtensionForContentType(contentType);
             var path = $"/covers/playlist-{playlistId}{ext}";
-            Stored.Add(path);
             return Task.FromResult(path);
         }
 
         public Task DeleteAsync(string? path, CancellationToken ct)
         {
             if (path is not null)
-            {
                 Deleted.Add(path);
-                Stored.Remove(path);
-            }
             return Task.CompletedTask;
         }
 
-        public bool Exists(string? path) => path is not null && Stored.Contains(path);
+        public bool Exists(string? path) => throw new NotSupportedException();
     }
 }

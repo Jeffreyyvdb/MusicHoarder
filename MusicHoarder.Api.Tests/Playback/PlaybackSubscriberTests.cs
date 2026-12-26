@@ -71,8 +71,6 @@ public class PlaybackSubscriberTests
         for (var i = 0; i <= PlaybackSubscriber.MaxPendingCommands; i++)
             subscriber.Enqueue(Command($"c{i}"));
 
-        Assert.True(subscriber.IsClosed);
-
         // What was queued is still written; then the stream ends, and the client reconnects.
         for (var i = 0; i < PlaybackSubscriber.MaxPendingCommands; i++)
             Assert.Equal(Command($"c{i}"), await subscriber.NextAsync(TimeSpan.Zero, CancellationToken.None));

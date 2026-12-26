@@ -28,11 +28,6 @@ public sealed class StorageUsageSnapshotStore
             return new StorageUsageResponse(_computing || _pending, _latest, _lastError);
     }
 
-    public bool IsComputing
-    {
-        get { lock (_lock) return _computing; }
-    }
-
     /// <summary>
     /// Asks for a fresh measurement. False when one is already running (its result is imminent);
     /// true when the request is queued — or was already queued, which is the same promise.

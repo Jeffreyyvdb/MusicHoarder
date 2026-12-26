@@ -358,10 +358,8 @@ public class StorageUsageCalculatorTests
         Assert.True(store.TryBegin());
         Assert.False(store.TryBegin());
         Assert.False(store.RequestRefresh()); // refused while running
-        Assert.True(store.IsComputing);
 
         store.Fail("boom");
-        Assert.False(store.IsComputing);
         Assert.Equal("boom", store.Get().LastError);
         Assert.False(store.Get().Computing);
     }

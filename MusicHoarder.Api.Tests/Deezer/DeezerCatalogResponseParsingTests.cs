@@ -132,30 +132,39 @@ public class DeezerCatalogResponseParsingTests
     }
 
     [Fact]
-    public void ParseAlbum_DefaultsDiscAndPositionAndFallsBackToTheBigCover()
+    public void ParseAlbum_FallsBackToTheBigCover()
     {
         var album = DeezerCatalogJson.ParseAlbum("""
             { "id": "77", "title": "Album", "release_date": "not a date",
               "cover_xl": 5, "cover_big": "https://c/big.jpg",
-              "artist": { "name": 1 },
-              "tracks": { "data": [
-                  { "id": "a", "title": "First", "duration": 61 },
-                  "skipped and not counted",
-                  { "id": 2, "title": "Second", "duration": 62, "disk_number": 2, "track_position": 9 },
-                  { "title": "Third", "disk_number": "2", "track_position": "3", "duration": "63" }
-              ] } }
+              "artist": { "name": 1 } }
             """);
 
         Assert.NotNull(album);
         Assert.Equal(("77", "Album", (string?)null, (int?)null, "https://c/big.jpg"),
             (album!.Id, album.Title, album.Artist, album.Year, album.CoverUrl));
+    }
+
+    [Fact]
+    public void ParseAlbumTracksPage_DefaultsDiscAndPositionAndSkipsNonObjects()
+    {
+        var page = DeezerCatalogJson.ParseAlbumTracksPage("""
+            { "data": [
+                  { "id": "a", "title": "First", "duration": 61 },
+                  "skipped and not counted",
+                  { "id": 2, "title": "Second", "duration": 62, "disk_number": 2, "track_position": 9 },
+                  { "title": "Third", "disk_number": "2", "track_position": "3", "duration": "63" }
+              ] }
+            """);
+
+        Assert.NotNull(page);
         Assert.Equal(
             [
                 new DeezerAlbumTrackItem(1, 1, "First", 61_000, "a"),
                 new DeezerAlbumTrackItem(2, 9, "Second", 62_000, "2"),
                 new DeezerAlbumTrackItem(1, 3, "Third", 0, null),
             ],
-            album.Tracks);
+            page!.Value.Tracks);
     }
 
     [Fact]

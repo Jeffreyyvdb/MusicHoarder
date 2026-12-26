@@ -454,10 +454,7 @@ public class DuplicateDetectionServiceTests
         long size,
         Guid? owner = null,
         string title = "Test Track",
-        string artist = "Test Artist",
-        int? durationSeconds = null,
-        string? acoustIdTrackId = null,
-        string? isrc = null)
+        int? durationSeconds = null)
     {
         return new SongMetadata
         {
@@ -470,25 +467,22 @@ public class DuplicateDetectionServiceTests
             IndexedAtUtc = DateTime.UtcNow,
             Fingerprint = fingerprint,
             Bitrate = bitrate,
-            Artist = artist,
+            Artist = "Test Artist",
             Title = title,
             DurationSeconds = durationSeconds,
-            AcoustIdTrackId = acoustIdTrackId,
-            Isrc = isrc,
         };
     }
 
     private static DuplicateDetectionService CreateService(
         MusicHoarderDbContext db,
-        IFingerprintSimilarityGate? gate = null,
-        MusicEnricherOptions? options = null)
+        IFingerprintSimilarityGate? gate = null)
     {
         var scopeFactory = new FixedScopeFactory(db);
         return new DuplicateDetectionService(
             scopeFactory,
             new DuplicateCandidateGenerator(NullLogger<DuplicateCandidateGenerator>.Instance),
             new DuplicatePairConfirmer(gate ?? new FingerprintSimilarityGate()),
-            new MutableOptionsMonitor<MusicEnricherOptions>(options ?? new MusicEnricherOptions()),
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
             NullLogger<DuplicateDetectionService>.Instance);
     }
 

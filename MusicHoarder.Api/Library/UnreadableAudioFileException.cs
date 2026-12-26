@@ -13,12 +13,8 @@ namespace MusicHoarder.Api.Library;
 /// mangled download), not a TagLib quirk, and it is also unplayable and un-fingerprintable.
 /// </para>
 /// </summary>
-public sealed class UnreadableAudioFileException(string path, Exception inner)
+public sealed class UnreadableAudioFileException(Exception inner)
     : Exception(
         $"Not a readable audio file — corrupt, truncated or an incomplete download "
         + $"({inner.GetType().Name}: {inner.Message})",
-        inner)
-{
-    /// <summary>The file that could not be opened (the build's temp copy of the source).</summary>
-    public string Path { get; } = path;
-}
+        inner);
