@@ -10,11 +10,17 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open Dependabot pull request number to evaluate and auto-merge'
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  group: dependabot-auto-merge-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -31,24 +37,86 @@ jobs:
       pull-requests: read
       statuses: read
     if: >-
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (
+          github.actor == 'dependabot[bot]' ||
+          github.event.action == 'reopened' ||
+          github.event.action == 'ready_for_review'
+        )
+      )
     steps:
       - name: Check out trusted base scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: |
             scripts
             .github/rulesets
 
+      - name: Resolve and validate pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=(
+            --repo "$REPO"
+            --pr-number "$PR_NUMBER"
+            --github-output "$GITHUB_OUTPUT"
+          )
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            args+=(--reject-draft)
+          fi
+          bash scripts/dependabot-resolve-pr.sh "${args[@]}"
+
+      # `dependabot/fetch-metadata@v3.1.0` only verifies authorship and signature on `commits[0]`
+      # and requires a `pull_request` event payload. Verify every commit on the PR branch before
+      # metadata extraction or policy evaluation so human-edited or unsigned branches fail closed.
+      - name: Verify all PR commits are signed by Dependabot
+        id: verify-commits
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          FIRST_COMMIT_MSG_FILE: ${{ runner.temp }}/dependabot-first-commit-message.txt
+        run: |
+          set -euo pipefail
+          bash scripts/dependabot-verify-commits.sh \
+            --repo "$REPO" \
+            --pr-number "$PR_NUMBER" \
+            --expected-head-sha "$HEAD_SHA" \
+            --output-first-commit-message "$FIRST_COMMIT_MSG_FILE"
+
       - name: Fetch Dependabot metadata
-        id: meta
+        id: meta-pr
+        if: github.event_name == 'pull_request'
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Dependabot metadata (workflow_dispatch)
+        id: meta-dispatch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          FIRST_COMMIT_MSG_FILE: ${{ runner.temp }}/dependabot-first-commit-message.txt
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          BASE_REF: ${{ steps.pr.outputs.base_ref }}
+        run: |
+          set -euo pipefail
+          bash scripts/dependabot-extract-metadata.sh \
+            --commit-message-file "$FIRST_COMMIT_MSG_FILE" \
+            --head-ref "$HEAD_REF" \
+            --base-ref "$BASE_REF" \
+            --github-output "$GITHUB_OUTPUT"
 
       # Auto-merge is limited to safe patch + post-1.0 minor updates targeting
       # `main` across the 8 `.github/dependabot.yml` entries covered by `ci-gate`:
@@ -70,17 +138,17 @@ jobs:
       - name: Evaluate auto-merge eligibility
         id: policy
         env:
-          DEPENDABOT_ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-          DEPENDABOT_DIRECTORY: ${{ steps.meta.outputs.directory }}
-          DEPENDABOT_UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
-          DEPENDABOT_TARGET_BRANCH: ${{ steps.meta.outputs.target-branch }}
-          DEPENDABOT_PREVIOUS_VERSION: ${{ steps.meta.outputs.previous-version }}
-          DEPENDABOT_NEW_VERSION: ${{ steps.meta.outputs.new-version }}
-          DEPENDABOT_DEPENDENCY_NAMES: ${{ steps.meta.outputs.dependency-names }}
-          DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.meta.outputs.dependency-group }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          DEPENDABOT_ECOSYSTEM: ${{ steps.meta-pr.outputs.package-ecosystem || steps.meta-dispatch.outputs.package-ecosystem }}
+          DEPENDABOT_DIRECTORY: ${{ steps.meta-pr.outputs.directory || steps.meta-dispatch.outputs.directory }}
+          DEPENDABOT_UPDATE_TYPE: ${{ steps.meta-pr.outputs.update-type || steps.meta-dispatch.outputs.update-type }}
+          DEPENDABOT_TARGET_BRANCH: ${{ steps.meta-pr.outputs.target-branch || steps.meta-dispatch.outputs.target-branch }}
+          DEPENDABOT_PREVIOUS_VERSION: ${{ steps.meta-pr.outputs.previous-version || steps.meta-dispatch.outputs.previous-version }}
+          DEPENDABOT_NEW_VERSION: ${{ steps.meta-pr.outputs.new-version || steps.meta-dispatch.outputs.new-version }}
+          DEPENDABOT_DEPENDENCY_NAMES: ${{ steps.meta-pr.outputs.dependency-names || steps.meta-dispatch.outputs.dependency-names }}
+          DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.meta-pr.outputs.dependency-group || steps.meta-dispatch.outputs.dependency-group }}
+          PR_TITLE: ${{ steps.pr.outputs.title }}
+          PR_BODY: ${{ steps.pr.outputs.body }}
+          PR_DRAFT: ${{ steps.pr.outputs.draft }}
         run: |
           set -euo pipefail
           result="$(bash scripts/dependabot-auto-merge-policy.sh --github-output "$GITHUB_OUTPUT")"
@@ -141,9 +209,12 @@ jobs:
 
       # Merging with `GITHUB_TOKEN` suppresses `push` events on `main` (skipping
       # post-merge CI, CodeQL, cache refreshes, and Dokploy deploys). Require a
-      # short-lived GitHub App installation token from Dependabot secrets
-      # (`Settings > Secrets and variables > Dependabot`: `AUTO_MERGE_APP_ID`
-      # and `AUTO_MERGE_APP_PRIVATE_KEY`). Never fall back to `GITHUB_TOKEN`.
+      # short-lived GitHub App installation token (`AUTO_MERGE_APP_ID` and
+      # `AUTO_MERGE_APP_PRIVATE_KEY`). Configure both secrets in
+      # `Settings > Secrets and variables > Dependabot` AND in
+      # `Settings > Secrets and variables > Actions` because maintainer-triggered
+      # `workflow_dispatch` and `pull_request` runs read Actions secrets rather
+      # than Dependabot secrets. Never fall back to `GITHUB_TOKEN`.
       #
       # Required GitHub App configuration (single-repository installation on this
       # repo only; no Workflows, Administration, or organization-wide access):
@@ -160,7 +231,7 @@ jobs:
           AUTO_MERGE_APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
           POLICY_ELIGIBLE: ${{ steps.policy.outputs.eligible }}
           POLICY_CATEGORY: ${{ steps.policy.outputs.category }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           set -euo pipefail
           has_app_id=false
@@ -242,7 +313,7 @@ jobs:
         if: steps.policy.outputs.category == 'breaking' && steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           REASON: ${{ steps.policy.outputs.reason }}
         run: |
           set -euo pipefail
@@ -284,8 +355,8 @@ jobs:
           steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           set -euo pipefail
           bash scripts/dependabot-wait-for-ci.sh \
@@ -301,8 +372,8 @@ jobs:
           steps.ruleset-preflight.outputs.ci_gate_required == 'true' &&
           steps.app-token.outputs.token != ''
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ steps.pr.outputs.html_url }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
