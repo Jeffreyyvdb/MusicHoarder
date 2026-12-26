@@ -1174,6 +1174,12 @@ public static class AlbumsEndpoints
         if (request.ClearYear && request.Year.HasValue)
             return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
 
+        if (request.TotalDiscs is <= 0)
+            return Results.BadRequest(new { message = "Total discs must be a positive integer." });
+
+        if (request.ClearTotalDiscs && request.TotalDiscs.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both totalDiscs and clearTotalDiscs." });
+
         var distinctIds = request.SongIds.Distinct().ToList();
 
         async Task<IResult> ExecuteAsync()
@@ -1231,6 +1237,20 @@ public static class AlbumsEndpoints
                     song.Year = request.Year.Value;
                 if (request.Genre is not null)
                     song.Genre = request.Genre.TrimToNull();
+                if (request.ClearTotalDiscs)
+                    song.TotalDiscs = null;
+                else if (request.TotalDiscs.HasValue)
+                    song.TotalDiscs = request.TotalDiscs.Value;
+                if (request.Label is not null)
+                    song.Label = request.Label.TrimToNull();
+                if (request.CatalogNumber is not null)
+                    song.CatalogNumber = request.CatalogNumber.TrimToNull();
+                if (request.ReleaseDate is not null)
+                    song.ReleaseDate = request.ReleaseDate.TrimToNull();
+                if (request.AlbumArtistSort is not null)
+                    song.AlbumArtistSort = request.AlbumArtistSort.TrimToNull();
+                if (request.IsCompilation.HasValue)
+                    song.IsCompilation = request.IsCompilation.Value;
 
                 if (song.EnrichmentStatus != EnrichmentStatus.Matched)
                 {
@@ -1257,7 +1277,15 @@ public static class AlbumsEndpoints
                     song.Year,
                     song.TrackNumber,
                     song.DiscNumber,
+                    song.TotalDiscs,
                     song.Genre,
+                    song.Composer,
+                    song.Label,
+                    song.CatalogNumber,
+                    song.ReleaseDate,
+                    song.ArtistSort,
+                    song.AlbumArtistSort,
+                    song.IsCompilation,
                     song.EnrichmentStatus,
                     song.LibraryBuildStatus,
                     song.IsManuallyApproved,

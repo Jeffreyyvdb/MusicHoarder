@@ -28,7 +28,7 @@ public enum SongAcquisitionIntent
 public class SongMetadata
 {
     private const int MaxErrorLength = 1024;
-    private const int MaxLyricsCharacters = 131_072;
+    internal const int MaxLyricsCharacters = 131_072;
 
     public int Id { get; set; }
 

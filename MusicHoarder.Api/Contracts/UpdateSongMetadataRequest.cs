@@ -11,4 +11,13 @@ public record UpdateSongMetadataRequest(
     string? Genre = null,
     bool ClearYear = false,
     bool ClearTrackNumber = false,
-    bool ClearDiscNumber = false);
+    bool ClearDiscNumber = false,
+    string? Composer = null,
+    string? Label = null,
+    string? CatalogNumber = null,
+    string? ReleaseDate = null,
+    string? ArtistSort = null,
+    string? AlbumArtistSort = null,
+    bool? IsCompilation = null,
+    int? TotalDiscs = null,
+    bool ClearTotalDiscs = false);

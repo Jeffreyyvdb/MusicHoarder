@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';
-  import { Loader2, Upload, X } from '@lucide/svelte';
+  import { ChevronDown, Loader2, Upload, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -9,6 +9,7 @@
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
   import { keepOpenForToasts } from '#lib/components/ui/sonner/index.ts';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import {
     coverUrlForSong,
@@ -29,6 +30,8 @@
     hasUnsavedAlbumChanges,
     seedAlbumSnapshot,
     type AlbumMixedFlags,
+    type AlbumNumericField,
+    type AlbumStringField,
     type AlbumTagValues
   } from './edit-album-sheet-state.ts';
 
@@ -59,9 +62,10 @@
   let snapshotArtist = $state('');
   let trackCount = $state(0);
   let hasDestination = $state(true);
+  let extendedOpen = $state(false);
 
   type FormError = {
-    field: 'year' | null;
+    field: AlbumNumericField | null;
     message: string;
   };
 
@@ -72,7 +76,10 @@
   let formError = $state<FormError | null>(null);
   let uploadedCoverVersion = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
-  let yearInputEl = $state<HTMLInputElement | null>(null);
+  let numericInputs = $state<Record<AlbumNumericField, HTMLInputElement | null>>({
+    year: null,
+    totalDiscs: null
+  });
   let formEl = $state<HTMLFormElement | null>(null);
   let confirmDiscardOpen = $state(false);
   let discardingChanges = false;
@@ -120,6 +127,7 @@
     snapshotArtist = snapshot.snapshotArtist;
     trackCount = snapshot.trackCount;
     hasDestination = snapshot.hasDestination;
+    extendedOpen = false;
     coverError = null;
     formError = null;
     uploadedCoverVersion = null;
@@ -129,8 +137,8 @@
     lastFocusedFormEl = null;
   });
 
-  function clearYearError() {
-    if (formError?.field === 'year') {
+  function clearNumericError(field: AlbumNumericField) {
+    if (formError?.field === field) {
       formError = null;
     }
   }
@@ -211,7 +219,7 @@
         field,
         message: err instanceof Error ? err.message : 'Check the highlighted fields.'
       };
-      if (field === 'year') yearInputEl?.focus();
+      if (field) numericInputs[field]?.focus();
       return;
     }
 
@@ -227,7 +235,10 @@
           year: updated.year ?? null,
           trackNumber: updated.trackNumber ?? null,
           discNumber: updated.discNumber ?? null,
+          totalDiscs: updated.totalDiscs ?? null,
           genre: updated.genre,
+          label: updated.label,
+          releaseDate: updated.releaseDate,
           libraryBuildStatus: updated.libraryBuildStatus,
           hasCoverArt: updated.hasCoverArt,
           coverVersion: updated.coverVersion
@@ -307,10 +318,11 @@
 </script>
 
 {#snippet textField(
-  field: 'album' | 'albumArtist' | 'artist' | 'genre',
+  field: AlbumStringField,
   idSuffix: string,
   label: string,
-  mixedLabel = 'Mixed values'
+  mixedLabel = 'Mixed values',
+  placeholder?: string
 )}
   <div>
     <div class="mb-1 flex items-center justify-between gap-2">
@@ -324,9 +336,35 @@
     <Input
       id="{uid}-{idSuffix}"
       type="text"
-      placeholder={mixed[field] ? 'Multiple values' : undefined}
+      placeholder={mixed[field] ? 'Multiple values' : placeholder}
       bind:value={values[field]}
       busy={saving}
+      class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
+    />
+  </div>
+{/snippet}
+
+{#snippet numericField(field: AlbumNumericField, idSuffix: string, label: string)}
+  <div>
+    <div class="mb-1 flex items-center justify-between gap-2">
+      <Label for="{uid}-{idSuffix}" class="text-muted-foreground text-xs font-medium">
+        {label}
+      </Label>
+      {#if mixed[field] && values[field] === ''}
+        <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
+      {/if}
+    </div>
+    <Input
+      bind:ref={numericInputs[field]}
+      id="{uid}-{idSuffix}"
+      type="text"
+      inputmode="numeric"
+      placeholder={mixed[field] ? 'Multiple values' : 'None'}
+      bind:value={values[field]}
+      oninput={() => clearNumericError(field)}
+      busy={saving}
+      aria-invalid={formError?.field === field || undefined}
+      aria-describedby={formError?.field === field ? `${uid}-form-error` : undefined}
       class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
     />
   </div>
@@ -342,7 +380,7 @@
       data-elevated=""
       onInteractOutside={handleInteractOutside}
       onEscapeKeydown={handleEscapeKeydown}
-      class="bg-popover text-popover-foreground border-separator data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-x-0 bottom-0 z-50 flex max-h-[92svh] w-full flex-col rounded-t-2xl border-t shadow-[0_8px_24px_rgb(0_0_0/0.14)] duration-150 focus-visible:outline-hidden md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-[420px] md:rounded-none md:border-t-0 md:border-l"
+      class="bg-popover text-popover-foreground border-separator data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-x-0 bottom-0 z-50 flex max-h-[92svh] w-full flex-col rounded-t-2xl border-t shadow-[0_8px_24px_rgb(0_0_0/0.14)] duration-150 focus-visible:outline-hidden md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-[440px] md:rounded-none md:border-t-0 md:border-l"
     >
       <div
         class="border-separator flex shrink-0 items-start justify-between gap-3 border-b px-6 py-4"
@@ -387,12 +425,12 @@
               artist={values.albumArtist || values.artist || snapshotArtist || 'Unknown'}
               title={values.album || snapshotTitle || 'Album'}
               {coverUrl}
-              size={80}
+              size={76}
               corner={8}
               dprCap={2}
               class="border-separator shrink-0 border"
             />
-            <div class="min-w-0 flex-1 space-y-2.5">
+            <div class="min-w-0 flex-1 space-y-2">
               <input
                 bind:this={fileInputEl}
                 type="file"
@@ -427,7 +465,7 @@
                 ondragleave={onDragLeave}
                 ondrop={onDrop}
                 class={cn(
-                  'rounded-lg border border-dashed px-3 py-2.5 text-center transition-colors',
+                  'rounded-lg border border-dashed px-3 py-2 text-center transition-colors',
                   dragActive ? 'border-primary bg-primary/8' : 'border-control-border bg-muted'
                 )}
               >
@@ -452,31 +490,77 @@
             {@render textField('artist', 'artist', 'Artist')}
 
             <div class="grid grid-cols-2 gap-3">
-              <div>
-                <div class="mb-1 flex items-center justify-between gap-2">
-                  <Label for="{uid}-year" class="text-muted-foreground text-xs font-medium">
-                    Year
-                  </Label>
-                  {#if mixed.year && values.year === ''}
-                    <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
-                  {/if}
-                </div>
-                <Input
-                  bind:ref={yearInputEl}
-                  id="{uid}-year"
-                  type="text"
-                  inputmode="numeric"
-                  placeholder={mixed.year ? 'Multiple values' : 'None'}
-                  bind:value={values.year}
-                  oninput={clearYearError}
-                  busy={saving}
-                  aria-invalid={formError?.field === 'year' || undefined}
-                  aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
-                />
-              </div>
-              {@render textField('genre', 'genre', 'Genre', 'Mixed')}
+              {@render numericField('year', 'year', 'Year')}
+              {@render numericField('totalDiscs', 'total-discs', 'Total discs')}
             </div>
+
+            {@render textField('genre', 'genre', 'Genre')}
+          </div>
+
+          <!-- Collapsible Extended tags section -->
+          <div class="border-separator border-t pt-4">
+            <button
+              type="button"
+              aria-expanded={extendedOpen}
+              aria-controls={extendedOpen ? `${uid}-extended-tags` : undefined}
+              onclick={() => (extendedOpen = !extendedOpen)}
+              class="group flex min-h-8 w-full items-center justify-between py-1 text-left"
+            >
+              <span class="text-foreground text-sm font-semibold">Extended tags</span>
+              <ChevronDown
+                class={cn(
+                  'text-muted-foreground group-hover:text-foreground size-4 transition-transform duration-150',
+                  extendedOpen ? 'rotate-0' : '-rotate-90'
+                )}
+                aria-hidden="true"
+              />
+            </button>
+
+            {#if extendedOpen}
+              <div id="{uid}-extended-tags" class="mt-3 space-y-3.5">
+                <div class="grid grid-cols-2 gap-3">
+                  {@render textField('label', 'label', 'Label', 'Mixed')}
+                  {@render textField('catalogNumber', 'catalog-number', 'Catalog #', 'Mixed')}
+                </div>
+
+                {@render textField(
+                  'releaseDate',
+                  'release-date',
+                  'Release date',
+                  'Mixed values',
+                  'YYYY-MM-DD'
+                )}
+
+                {@render textField(
+                  'albumArtistSort',
+                  'album-artist-sort',
+                  'Album artist sort',
+                  'Mixed values'
+                )}
+
+                <div class="flex items-center justify-between gap-3 pt-1">
+                  <div class="flex items-center gap-2">
+                    <Label
+                      for="{uid}-compilation"
+                      class="text-foreground cursor-pointer text-sm font-normal"
+                    >
+                      Compilation
+                    </Label>
+                    {#if mixed.isCompilation && values.isCompilation == null}
+                      <span class="text-muted-foreground-dim text-nav-xs">Mixed</span>
+                    {/if}
+                  </div>
+                  <Switch
+                    id="{uid}-compilation"
+                    checked={values.isCompilation === true}
+                    onCheckedChange={(checked) => {
+                      values.isCompilation = checked;
+                    }}
+                    disabled={saving}
+                  />
+                </div>
+              </div>
+            {/if}
           </div>
 
           {#if formError}

@@ -66,6 +66,7 @@ export const API_ACTIONS = {
   'DELETE /songs/:id': 'song-remove',
   'PATCH /songs/:id/metadata': 'song-edit-tags',
   'PUT /songs/:id/cover': 'song-edit-cover',
+  'PUT /api/songs/:id/lyrics': 'song-edit-lyrics',
   'PATCH /api/albums/metadata': 'album-edit-tags',
   'PUT /api/albums/cover': 'album-edit-cover',
   'POST /api/songs/:id/report': 'song-report',
