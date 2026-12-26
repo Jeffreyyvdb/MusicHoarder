@@ -455,7 +455,7 @@ public class StorageUsageCalculatorTests
         return Microsoft.Extensions.Options.Options.Create(o);
     }
 
-    private static StorageUsageCalculator Create(
+    internal static StorageUsageCalculator Create(
         MusicHoarderDbContext db,
         IFileSystem fs,
         IOptions<MusicEnricherOptions>? options = null,

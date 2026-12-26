@@ -92,6 +92,23 @@ public class ArtistCreditHealerTests
     }
 
     [Fact]
+    public async Task HealAsync_NoOpRun_LoadsZeroTrackedSongs()
+    {
+        await using var db = NewContext();
+        var song = Song("/a.flac", musicBrainzId: "rec-current");
+        AddAttempt(song, EnrichmentProvider.MusicBrainzWeb,
+            Candidate(mbid: "rec-other", artists: "Wrong; Credit"));
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var result = await Healer(db).HealAsync();
+
+        Assert.Equal(0, result.SongsHealed);
+        Assert.Empty(db.ChangeTracker.Entries<SongMetadata>());
+    }
+
+    [Fact]
     public async Task HealAsync_FallsBackToSpotifyAttempt()
     {
         await using var db = NewContext();

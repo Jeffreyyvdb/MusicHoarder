@@ -66,9 +66,18 @@ public static class LibraryBuildQuery
                 || (buildNeedsReview && s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
                 || (hostedStorage && s.OwnerUserId != WellKnownUsers.OwnerId
                     && (s.EnrichmentStatus != EnrichmentStatus.Pending || s.IndexedAtUtc < enrichmentWaitCutoff)))
-            .Where(s => s.LibraryBuildStatus != LibraryBuildStatus.Done
-                || (s.DestinationPath == null && (!hostedStorage || s.AudioAssetId == null))
+            // Branch on hostedStorage in C# rather than capturing it in the expression tree so EF emits a
+            // parameter-free predicate that PostgreSQL can prove matches IX_Songs_PendingBuild.
+            ;
+        query = hostedStorage
+            ? query.Where(s => s.LibraryBuildStatus != LibraryBuildStatus.Done
+                || (s.DestinationPath == null && s.AudioAssetId == null)
                 || s.PreviousDestinationPath != null)
+            : query.Where(s => s.LibraryBuildStatus != LibraryBuildStatus.Done
+                || s.DestinationPath == null
+                || s.PreviousDestinationPath != null);
+
+        query = query
             // Quarantine a track that's failed too many times so a persistently un-writable file can't
             // loop the builder forever (issue #239). Only Failed rows carry a non-zero counter; success
             // and any reset/requeue zero it, so a manual re-build always gets another run.

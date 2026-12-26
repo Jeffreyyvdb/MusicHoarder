@@ -49,6 +49,31 @@ public sealed class LibraryManifestWriter(
     public const string Folder = ".manifest";
     public const string FileName = "library.tsv";
 
+    /// <summary>
+    /// Every song column <see cref="BuildAsync"/>, <see cref="IdentityOf"/>, <see cref="EntryFor"/>,
+    /// and <see cref="IDestinationPathResolver.ResolvePath(SongMetadata, AlbumIdentity?)"/> read.
+    /// Loading only these keeps the hourly hosted-mode manifest pass off TOASTed fingerprints, lyrics,
+    /// and metadata JSON.
+    /// </summary>
+    private static readonly SongColumnSet ManifestSongColumns = new(
+        nameof(SongMetadata.Id),
+        nameof(SongMetadata.OwnerUserId),
+        nameof(SongMetadata.DestinationPath),
+        nameof(SongMetadata.AudioAssetId),
+        nameof(SongMetadata.EnrichmentStatus),
+        nameof(SongMetadata.IsUnreleased),
+        nameof(SongMetadata.Extension),
+        nameof(SongMetadata.FileName),
+        nameof(SongMetadata.Title),
+        nameof(SongMetadata.Artist),
+        nameof(SongMetadata.AlbumArtist),
+        nameof(SongMetadata.Album),
+        nameof(SongMetadata.Year),
+        nameof(SongMetadata.IsCompilation),
+        nameof(SongMetadata.TrackNumber),
+        nameof(SongMetadata.DiscNumber),
+        nameof(SongMetadata.TotalDiscs));
+
     public async Task<IReadOnlyList<LibraryManifestEntry>> BuildAsync(CancellationToken ct)
     {
         var opts = options.Value;
@@ -60,12 +85,24 @@ public sealed class LibraryManifestWriter(
 
         var songs = await db.Songs
             .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Include(s => s.AudioAsset)
             .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
                 && s.LibraryBuildStatus == LibraryBuildStatus.Done)
             .OrderBy(s => s.Id)
+            .WithOnly(db, ManifestSongColumns)
             .ToListAsync(ct);
+
+        Dictionary<int, string>? assetPaths = null;
+        if (store is not null && songs.Any(s =>
+                s.AudioAssetId is not null
+                && (Normalize(s.DestinationPath) is not { } copy
+                    || !copy.StartsWith(destination, StringComparison.Ordinal))))
+        {
+            assetPaths = await db.AudioAssets
+                .AsNoTracking()
+                .Where(a => a.PurgedAtUtc == null)
+                .Select(a => new { a.Id, a.StoragePath })
+                .ToDictionaryAsync(a => a.Id, a => a.StoragePath, ct);
+        }
 
         var identities = opts.EnableAlbumIdentityReconciliation
             ? await ElectAlbumIdentitiesAsync(ownerId, ct)
@@ -77,7 +114,11 @@ public sealed class LibraryManifestWriter(
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var song in songs)
         {
-            var entry = EntryFor(song, destination, store, IdentityOf(song, identities));
+            var storedAssetPath = song.AudioAssetId is { } assetId && assetPaths is not null
+                && assetPaths.TryGetValue(assetId, out var path)
+                ? path
+                : null;
+            var entry = EntryFor(song, storedAssetPath, destination, store, IdentityOf(song, identities));
             if (entry is null)
                 continue;
             entries.Add(entry with { OrganizedPath = Unique(entry.OrganizedPath, song.Id, taken) });
@@ -93,9 +134,9 @@ public sealed class LibraryManifestWriter(
     {
         var members = await db.Songs
             .IgnoreQueryFilters()
-            .AsNoTracking()
             .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && !s.IsSynthetic
                 && !s.IsDuplicate && !s.IsUnreleased && s.EnrichmentStatus == EnrichmentStatus.Matched)
+            .WithOnly(db, LibraryBuilderService.AlbumElectionColumns)
             .ToListAsync(ct);
         return members
             .Select(s => (Key: AlbumGroupKey.For(s), Song: s))
@@ -111,7 +152,7 @@ public sealed class LibraryManifestWriter(
         return AlbumGroupKey.For(song) is { } key && identities.TryGetValue(key, out var identity) ? identity : null;
     }
 
-    private LibraryManifestEntry? EntryFor(SongMetadata song, string destination, string? store, AlbumIdentity? identity)
+    private LibraryManifestEntry? EntryFor(SongMetadata song, string? storedAssetPath, string destination, string? store, AlbumIdentity? identity)
     {
         var copy = Normalize(song.DestinationPath);
         if (copy is not null && copy.StartsWith(destination, StringComparison.Ordinal))
@@ -120,7 +161,7 @@ public sealed class LibraryManifestWriter(
             return new LibraryManifestEntry(relative, LibraryManifestSource.Library, relative);
         }
 
-        var stored = Normalize(song.AudioAsset is { PurgedAtUtc: null } asset ? asset.StoragePath : null);
+        var stored = Normalize(storedAssetPath);
         if (store is null || stored is null || !stored.StartsWith(store, StringComparison.Ordinal))
             return null;
 

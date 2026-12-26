@@ -407,7 +407,7 @@ public sealed class StorageUsageCalculator(
     {
         try
         {
-            var withLyrics = db.Songs
+            var stats = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .ExcludingDemoTenant()
@@ -415,19 +415,20 @@ public sealed class StorageUsageCalculator(
                 .Where(s => s.PlainLyrics != null || s.SyncedLyrics != null
                     || s.TranscribedSyncedLyrics != null || s.TranscribedPlainLyrics != null
                     || s.RomanizedSyncedLyrics != null || s.RomanizedPlainLyrics != null
-                    || s.TranslatedSyncedLyrics != null || s.TranslatedPlainLyrics != null);
+                    || s.TranslatedSyncedLyrics != null || s.TranslatedPlainLyrics != null)
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Tracks = g.Count(),
+                    Characters = g.Sum(s => (long)(
+                        (s.PlainLyrics ?? "").Length + (s.SyncedLyrics ?? "").Length
+                        + (s.TranscribedSyncedLyrics ?? "").Length + (s.TranscribedPlainLyrics ?? "").Length
+                        + (s.RomanizedSyncedLyrics ?? "").Length + (s.RomanizedPlainLyrics ?? "").Length
+                        + (s.TranslatedSyncedLyrics ?? "").Length + (s.TranslatedPlainLyrics ?? "").Length)),
+                })
+                .FirstOrDefaultAsync(ct);
 
-            var tracks = await withLyrics.CountAsync(ct);
-            if (tracks == 0)
-                return new StorageLyrics(0, 0);
-
-            var characters = await withLyrics.SumAsync(s => (long)(
-                (s.PlainLyrics ?? "").Length + (s.SyncedLyrics ?? "").Length
-                + (s.TranscribedSyncedLyrics ?? "").Length + (s.TranscribedPlainLyrics ?? "").Length
-                + (s.RomanizedSyncedLyrics ?? "").Length + (s.RomanizedPlainLyrics ?? "").Length
-                + (s.TranslatedSyncedLyrics ?? "").Length + (s.TranslatedPlainLyrics ?? "").Length), ct);
-
-            return new StorageLyrics(characters, tracks);
+            return stats is null ? new StorageLyrics(0, 0) : new StorageLyrics(stats.Characters, stats.Tracks);
         }
         catch (OperationCanceledException)
         {
