@@ -253,7 +253,10 @@ public static class CatalogEndpoints
             .Where(w => w.DeezerTrackId != null && ids.Contains(w.DeezerTrackId))
             .Select(w => new
             {
-                w.DeezerTrackId, w.Id, w.Status, w.UpdatedAtUtc, w.LikeOnArrivalAtUtc,
+                w.DeezerTrackId, w.Id, w.Status, w.UpdatedAtUtc,
+                // A download that came to nothing brings no like: the heart is empty, and pressing it asks again.
+                LikeWaits = w.LikeOnArrivalAtUtc != null && w.Status != WishlistItemStatus.NotFound
+                    && (w.Status != WishlistItemStatus.Failed || w.NextAttemptAtUtc != null),
                 SongId = w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc == null ? w.DownloadedSongId : null,
             })
             .ToListAsync(ct);
@@ -262,7 +265,7 @@ public static class CatalogEndpoints
             .ToDictionary(g => g.Key, g =>
             {
                 var newest = g.OrderByDescending(r => r.UpdatedAtUtc).First();
-                return new CatalogRequest(newest.Id, newest.Status.ToString(), newest.LikeOnArrivalAtUtc is not null, newest.SongId);
+                return new CatalogRequest(newest.Id, newest.Status.ToString(), newest.LikeWaits, newest.SongId);
             });
     }
 

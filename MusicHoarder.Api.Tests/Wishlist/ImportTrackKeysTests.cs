@@ -71,4 +71,18 @@ public class ImportTrackKeysTests
             Assert.False(new ImportMatch(item, ByIsrcOnly: false).LeavesTheRowAlone);
         }
     }
+
+    [Fact]
+    public void A_finished_download_with_no_song_is_gone_once_that_song_was_removed_or_is_long_overdue()
+    {
+        var finished = new WishlistItem { Status = WishlistItemStatus.Downloaded, UpdatedAtUtc = Now };
+        var match = new ImportMatch(finished, ByIsrcOnly: true);
+
+        Assert.False((match with { SongWasRemoved = true }).LeavesTheRowAlone);
+        Assert.True((match with { SongWasRemoved = true }).SongIsGone(Now));
+        Assert.False(match.SongIsGone(Now.AddMinutes(30)));
+        Assert.True(match.SongIsGone(Now.AddHours(2)));
+    }
+
+    private static readonly DateTime Now = new(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
 }

@@ -24,6 +24,8 @@ let liked = $state.raw<ReadonlyMap<string, boolean>>(new Map());
 /** The request each add made here belongs to. */
 const itemIds = new Map<string, number>();
 const reading = new Set<string>();
+/** Moves on at sign-out: an answer to a question from before it belongs to the previous account. */
+let session = 0;
 
 const ARRIVES = 'It downloads in the background.';
 
@@ -40,6 +42,8 @@ function remember(tracks: readonly CatalogTrack[]): void {
     const fresh = new Set(tracks.map((t) => t.deezerId));
     added = new Map([...added].filter(([id]) => !fresh.has(id) || adding.has(id)));
     liked = new Map([...liked].filter(([id]) => !fresh.has(id) || adding.has(id)));
+    // The request may have been removed and made anew elsewhere: the track names the one there is.
+    for (const id of fresh) if (!adding.has(id)) itemIds.delete(id);
   });
 }
 
@@ -77,11 +81,16 @@ function know(deezerId: string): void {
   untrack(() => {
     if (known.has(deezerId) || reading.has(deezerId)) return;
     reading.add(deezerId);
+    const asked = session;
     // oxlint-disable-next-line local/no-silent-fetch-catch -- best effort: the song plays without it
     void fetchCatalogTrack(deezerId)
-      .then((track) => remember([track]))
+      .then((track) => {
+        if (asked === session) remember([track]);
+      })
       .catch(() => {})
-      .finally(() => reading.delete(deezerId));
+      .finally(() => {
+        if (asked === session) reading.delete(deezerId);
+      });
   });
 }
 
@@ -90,6 +99,7 @@ async function request(
   track: CatalogTrack,
   wish: { like?: true; playlistId?: number } = {}
 ): Promise<ImportTrackResult> {
+  const asked = session;
   adding = new Set([...adding, track.deezerId]);
   try {
     const result = await importTrack({
@@ -101,11 +111,13 @@ async function request(
       coverUrl: track.coverUrl,
       ...wish
     });
-    added = new Map([...added, [track.deezerId, result.status ?? 'Pending']]);
-    itemIds.set(track.deezerId, result.wishlistItemId);
+    if (asked === session) {
+      added = new Map([...added, [track.deezerId, result.status ?? 'Pending']]);
+      itemIds.set(track.deezerId, result.wishlistItemId);
+    }
     return result;
   } finally {
-    adding = new Set([...adding].filter((id) => id !== track.deezerId));
+    if (asked === session) adding = new Set([...adding].filter((id) => id !== track.deezerId));
   }
 }
 
@@ -128,6 +140,7 @@ async function add(track: CatalogTrack): Promise<void> {
 
 async function like(track: CatalogTrack): Promise<void> {
   if (adding.has(track.deezerId)) return;
+  const asked = session;
   const wanted = labelOf(track) === null;
   setLiked(track.deezerId, true);
   try {
@@ -137,23 +150,33 @@ async function like(track: CatalogTrack): Promise<void> {
         description: ARRIVES
       });
   } catch (err) {
-    setLiked(track.deezerId, false);
+    if (asked === session) setLiked(track.deezerId, false);
     toast.error(messageOf(err, 'Could not add that song to favourites.'));
   }
 }
 
-/** Takes the like back. Answers the song's id when it is in the library by now, and keeps the like. */
-async function withdrawLike(track: CatalogTrack): Promise<number | null> {
+/**
+ * Takes the like back. When the song is in the library by now the like is on it already, and
+ * `unlikeSong` takes it off there.
+ */
+async function withdrawLike(
+  track: CatalogTrack,
+  unlikeSong: (songId: number) => Promise<unknown>
+): Promise<void> {
   const id = track.deezerId;
   const itemId = itemIds.get(id) ?? known.get(id)?.wishlistItemId;
-  if (itemId == null || adding.has(id)) return null;
+  if (itemId == null || adding.has(id)) return;
+  const asked = session;
   setLiked(id, false);
   try {
-    return (await withdrawImportLike(itemId)).songId;
+    const { songId } = await withdrawImportLike(itemId).catch((err: unknown) => {
+      // The request was removed, and the like with it.
+      if (err instanceof ApiError && err.status === 404) return { songId: null };
+      throw err;
+    });
+    if (songId !== null) await unlikeSong(songId);
   } catch (err) {
-    // The request was removed, and the like with it.
-    if (err instanceof ApiError && err.status === 404) return null;
-    setLiked(id, true);
+    if (asked === session) setLiked(id, true);
     throw err;
   }
 }
@@ -170,6 +193,8 @@ function reset(): void {
   added = new Map();
   liked = new Map();
   itemIds.clear();
+  reading.clear();
+  session += 1;
 }
 
 export const catalogAdds = {

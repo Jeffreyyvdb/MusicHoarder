@@ -33,9 +33,7 @@ export async function toggleCatalogLike(track: CatalogTrack): Promise<void> {
     return;
   }
   try {
-    const arrived = await catalogAdds.withdrawLike(track);
-    // It arrived between this page's last look and now, so the like is on the song already.
-    if (arrived !== null) await unlikeSong(arrived);
+    await catalogAdds.withdrawLike(track, unlikeSong);
   } catch (err) {
     toast.error('Could not update favourites', {
       description: messageOf(err, 'Try again.')

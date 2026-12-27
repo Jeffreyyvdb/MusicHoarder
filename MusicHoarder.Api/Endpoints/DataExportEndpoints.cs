@@ -194,7 +194,22 @@ public static class DataExportEndpoints
             await WriteListAsync("requests", after => Own(db.WishlistItems)
                 .Where(w => w.OwnerUserId == _me && w.Id > after)
                 .OrderBy(w => w.Id)
-                .Select(w => new Row<object>(w.Id, new { w.Title, w.Artist, w.Album, w.Status, w.CreatedAtUtc })));
+                .Select(w => new Row<object>(w.Id, new
+                {
+                    w.Title,
+                    w.Artist,
+                    w.Album,
+                    w.Status,
+                    w.CreatedAtUtc,
+                    // What they asked to happen when the song arrives. A playlist no longer shared with them is not named.
+                    w.LikeOnArrivalAtUtc,
+                    PlaylistsOnArrival = db.WishlistItemPlaylists.IgnoreQueryFilters()
+                        .Where(p => p.WishlistItemId == w.Id
+                            && (p.Playlist.OwnerUserId == _me || p.Playlist.Collaborators.Any(c => c.UserId == _me)))
+                        .OrderBy(p => p.PlaylistId)
+                        .Select(p => p.Playlist.Name)
+                        .ToList(),
+                })));
             await WriteListAsync("requestLists", after => Own(db.WishlistSources)
                 .Where(s => s.OwnerUserId == _me && s.Id > after)
                 .OrderBy(s => s.Id)

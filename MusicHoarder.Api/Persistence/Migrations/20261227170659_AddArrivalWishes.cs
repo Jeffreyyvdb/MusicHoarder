@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226231557_AddArrivalWishes : Migration
+public partial class _20261227170659_AddArrivalWishes : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -43,12 +43,6 @@ public partial class _20261226231557_AddArrivalWishes : Migration
             });
 
         migrationBuilder.CreateIndex(
-            name: "IX_WishlistItems_OwnerUserId_LikeOnArrivalAtUtc",
-            table: "WishlistItems",
-            columns: new[] { "OwnerUserId", "LikeOnArrivalAtUtc" },
-            filter: "\"LikeOnArrivalAtUtc\" IS NOT NULL");
-
-        migrationBuilder.CreateIndex(
             name: "IX_WishlistItemPlaylists_PlaylistId",
             table: "WishlistItemPlaylists",
             column: "PlaylistId");
@@ -59,10 +53,6 @@ public partial class _20261226231557_AddArrivalWishes : Migration
     {
         migrationBuilder.DropTable(
             name: "WishlistItemPlaylists");
-
-        migrationBuilder.DropIndex(
-            name: "IX_WishlistItems_OwnerUserId_LikeOnArrivalAtUtc",
-            table: "WishlistItems");
 
         migrationBuilder.DropColumn(
             name: "LikeOnArrivalAtUtc",

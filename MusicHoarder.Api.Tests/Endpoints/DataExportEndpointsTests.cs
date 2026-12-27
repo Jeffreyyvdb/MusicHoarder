@@ -71,6 +71,31 @@ public class DataExportEndpointsTests
     }
 
     [PostgresFact]
+    public async Task A_request_says_what_should_happen_when_its_song_arrives()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedAsync(pg, songs: 1);
+        await using (var db = pg.NewContext())
+        {
+            var request = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Title == "Alice wish");
+            request.LikeOnArrivalAtUtc = When;
+            var hers = await db.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Name == "Alice list");
+            var noLongerShared = new Playlist { OwnerUserId = Bob.Id, Name = "Bob private", CreatedAtUtc = When, UpdatedAtUtc = When };
+            db.Playlists.Add(noLongerShared);
+            await db.SaveChangesAsync();
+            foreach (var playlist in new[] { hers, noLongerShared })
+                db.WishlistItemPlaylists.Add(new WishlistItemPlaylist { WishlistItemId = request.Id, PlaylistId = playlist.Id, AddedAtUtc = When });
+            await db.SaveChangesAsync();
+        }
+
+        var file = (await SendAsync(pg, Alice)).Body!.Value;
+
+        var exported = Assert.Single(file.GetProperty("requests").EnumerateArray());
+        Assert.Equal(When, exported.GetProperty("likeOnArrivalAtUtc").GetDateTime());
+        Assert.Equal("Alice list", Assert.Single(exported.GetProperty("playlistsOnArrival").EnumerateArray()).GetString());
+    }
+
+    [PostgresFact]
     public async Task A_library_of_several_pages_comes_out_whole_and_in_order()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();

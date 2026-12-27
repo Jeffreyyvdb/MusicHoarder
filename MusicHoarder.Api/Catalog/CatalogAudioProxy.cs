@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using Microsoft.Extensions.Primitives;
 using MusicHoarder.Api.Endpoints;
@@ -70,7 +71,8 @@ internal static class CatalogAudioProxy
             }
 
             CopyHeaders(upstream, context.Response);
-            await upstream.Content.CopyToAsync(context.Response.Body, ct);
+            await using var audioStream = await upstream.Content.ReadAsStreamAsync(ct);
+            await CopyAsync(audioStream, context.Response.Body, CatalogHttp.SilenceTimeout, ct);
             return Results.Empty;
         }
         catch (CatalogResolveException ex)
@@ -102,6 +104,31 @@ internal static class CatalogAudioProxy
         using var headersBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         headersBudget.CancelAfter(CatalogHttp.HeadersTimeout);
         return await client.SendAsync(BuildUpstreamRequest(url, range), HttpCompletionOption.ResponseHeadersRead, headersBudget.Token);
+    }
+
+    /// <summary>
+    /// Copies until the end, and gives up on a source that sends nothing for <paramref name="silence"/>.
+    /// Only reading is timed: a paused player may leave its side unread for as long as it likes.
+    /// </summary>
+    internal static async Task CopyAsync(Stream source, Stream destination, TimeSpan silence, CancellationToken ct)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            while (true)
+            {
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                patience.CancelAfter(silence);
+                var read = await source.ReadAsync(buffer, patience.Token);
+                if (read == 0)
+                    return;
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     internal static bool IsStaleUrlStatus(HttpStatusCode status) =>

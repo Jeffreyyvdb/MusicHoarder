@@ -89,7 +89,7 @@ public sealed class ArrivalWishes(
         var targetId = (await PlaylistTracks.PlayableForOwnerAsync(db, arrival.OwnerId, [arrival.LinkedSongId], ct))
             .GetValueOrDefault(arrival.LinkedSongId, arrival.LinkedSongId);
 
-        var granted = await db.WithSongsLockedAsync([targetId], () => GrantLockedAsync(arrival, targetId, ct), ct);
+        var granted = await db.WithSongsLockedAsync([targetId], () => GrantLockedAsync(arrival, targetId, ct), ct, account: arrival.OwnerId);
         if (granted is null)
             return;
 
@@ -119,8 +119,14 @@ public sealed class ArrivalWishes(
         if (item is null || target is null)
             return null;
 
-        var likeChanged = item.LikeOnArrivalAtUtc is not null && !target.IsLiked;
-        target.LikedAtUtc ??= item.LikeOnArrivalAtUtc;
+        // The right to like songs may have been taken away since. The playlists ask for no such right.
+        var owner = await db.Users.AsNoTracking().Where(u => u.Id == arrival.OwnerId)
+            .Select(u => new { u.Role, u.Capabilities }).FirstOrDefaultAsync(ct);
+        var mayLike = owner is not null
+            && CapabilityDefaults.Effective(owner.Role, owner.Capabilities).HasFlag(Capability.TrackListening);
+        var likeChanged = mayLike && item.LikeOnArrivalAtUtc is not null && !target.IsLiked;
+        if (likeChanged)
+            target.LikedAtUtc = item.LikeOnArrivalAtUtc;
         item.LikeOnArrivalAtUtc = null;
 
         var exportChanged = false;

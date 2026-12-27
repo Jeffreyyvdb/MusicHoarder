@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261226231557_AddArrivalWishes")]
-partial class _20261226231557_AddArrivalWishes
+[Migration("20261227170722_AddArrivalLikeIndex")]
+partial class _20261227170722_AddArrivalLikeIndex
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)

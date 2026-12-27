@@ -120,6 +120,35 @@ public class CatalogAudioResolverTests
     }
 
     [Fact]
+    public async Task GuessesMadeAtTheSameMoment_StillLeaveASlotFree()
+    {
+        for (var round = 0; round < 50; round++)
+        {
+            var gate = new TaskCompletionSource();
+            var locator = new FakeLocator(_ => CatalogTestData.Audio()) { Gate = gate };
+            var deezer = new FakeDeezerCatalogService();
+            for (var id = 1; id <= 9; id++)
+                deezer.TracksById[$"{id}"] = new DeezerCatalogTrack($"{id}", $"Song {id}", "Artist", "Album", 2001, 1, 200_000, null);
+            var resolver = new CatalogAudioResolver(deezer, locator, new FakeVideoStore(), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
+                NullLogger<CatalogAudioResolver>.Instance);
+
+            using var together = new Barrier(8);
+            var started = await Task.WhenAll(Enumerable.Range(1, 8).Select(id => Task.Factory.StartNew(() =>
+            {
+                together.SignalAndWait();
+                return resolver.Warm($"{id}");
+            }, TaskCreationOptions.LongRunning)));
+
+            Assert.InRange(started.Count(s => s), 1, CatalogAudioResolver.YtDlpSlots - 1);
+            var before = locator.Calls;
+            var play = resolver.ResolveAsync("9", default);
+            Assert.Equal(before + 1, locator.Calls);
+            gate.SetResult();
+            await play;
+        }
+    }
+
+    [Fact]
     public async Task SongsSkippedWhileTheyWaitTheirTurn_AreNeverLookedUp()
     {
         var gate = new TaskCompletionSource();

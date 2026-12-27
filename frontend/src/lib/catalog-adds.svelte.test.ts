@@ -169,7 +169,10 @@ describe('liking a catalog track the library does not have', () => {
     const track = trackWith();
     await adds.like(track);
 
-    await expect(adds.withdrawLike(track)).resolves.toBe(42);
+    const unlikeSong = vi.fn(async () => {});
+    await adds.withdrawLike(track, unlikeSong);
+
+    expect(unlikeSong).toHaveBeenCalledExactlyOnceWith(42);
 
     expect(api.withdrawImportLike).toHaveBeenCalledWith(7);
     expect(adds.isLiked(track)).toBe(false);
@@ -180,9 +183,55 @@ describe('liking a catalog track the library does not have', () => {
     const track = { ...trackWith('Pending'), wishlistItemId: 9, likeWaiting: true };
     adds.remember([track]);
 
-    await expect(adds.withdrawLike(track)).rejects.toThrow('offline');
+    await expect(adds.withdrawLike(track, vi.fn())).rejects.toThrow('offline');
 
     expect(adds.isLiked(track)).toBe(true);
+  });
+
+  it('stays liked when the song had arrived and could not be unliked', async () => {
+    api.withdrawImportLike.mockResolvedValue({ songId: 42 });
+    const track = { ...trackWith('Pending'), wishlistItemId: 9, likeWaiting: true };
+    adds.remember([track]);
+    const unlikeSong = vi.fn().mockRejectedValue(new Error('offline'));
+
+    await expect(adds.withdrawLike(track, unlikeSong)).rejects.toThrow('offline');
+
+    expect(adds.isLiked(track)).toBe(true);
+  });
+
+  it('is taken back from the request there is now, not one replaced elsewhere', async () => {
+    api.importTrack.mockResolvedValue({ wishlistItemId: 7, status: 'Pending' });
+    api.withdrawImportLike.mockResolvedValue({ songId: null });
+    const track = trackWith();
+    await adds.like(track);
+    adds.remember([{ ...track, wishlistStatus: 'Pending', wishlistItemId: 8, likeWaiting: true }]);
+
+    await adds.withdrawLike(track, vi.fn());
+
+    expect(api.withdrawImportLike).toHaveBeenCalledExactlyOnceWith(8);
+  });
+
+  it('answers that arrive after sign-out leave nothing behind for the next account', async () => {
+    let read!: (track: CatalogTrack) => void;
+    let queued!: (result: object) => void;
+    api.fetchCatalogTrack.mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
+    api.importTrack.mockImplementationOnce(() => new Promise((resolve) => (queued = resolve)));
+    const seen = { ...trackWith('Pending'), wishlistItemId: 9, likeWaiting: true };
+    const asked = trackWith();
+    adds.know(seen.deezerId);
+    const like = adds.like(asked);
+
+    adds.reset();
+    read(seen);
+    queued({ wishlistItemId: 7, status: 'Pending' });
+    await like;
+
+    expect(adds.track(seen.deezerId)).toBeUndefined();
+    expect(adds.isLiked(asked)).toBe(false);
+    expect(adds.hasAsked()).toBe(false);
+    api.fetchCatalogTrack.mockResolvedValue({ ...seen, likeWaiting: false });
+    adds.know(seen.deezerId);
+    await vi.waitFor(() => expect(adds.track(seen.deezerId)?.likeWaiting).toBe(false));
   });
 
   it('is no longer liked when the request was removed meanwhile', async () => {
@@ -191,7 +240,7 @@ describe('liking a catalog track the library does not have', () => {
     const track = { ...trackWith('Pending'), wishlistItemId: 9, likeWaiting: true };
     adds.remember([track]);
 
-    await expect(adds.withdrawLike(track)).resolves.toBeNull();
+    await adds.withdrawLike(track, vi.fn());
 
     expect(adds.isLiked(track)).toBe(false);
   });
