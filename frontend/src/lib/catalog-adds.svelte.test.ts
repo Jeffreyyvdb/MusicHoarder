@@ -211,6 +211,34 @@ describe('liking a catalog track the library does not have', () => {
     expect(api.withdrawImportLike).toHaveBeenCalledExactlyOnceWith(8);
   });
 
+  it('is not taken off the arrived song once somebody else is signed in', async () => {
+    let withdrawn!: (result: object) => void;
+    api.withdrawImportLike.mockImplementationOnce(
+      () => new Promise((resolve) => (withdrawn = resolve))
+    );
+    const track = { ...trackWith('Pending'), wishlistItemId: 9, likeWaiting: true };
+    adds.remember([track]);
+    const unlikeSong = vi.fn(async () => {});
+    const withdrawal = adds.withdrawLike(track, unlikeSong);
+
+    adds.reset();
+    withdrawn({ songId: 42 });
+    await withdrawal;
+
+    expect(unlikeSong).not.toHaveBeenCalled();
+  });
+
+  it('still counts as asked for after its state was read again while it is on its way', async () => {
+    api.importTrack.mockResolvedValue({ wishlistItemId: 7, status: 'Pending' });
+    const track = trackWith();
+    await adds.like(track);
+
+    adds.remember([{ ...track, wishlistStatus: 'Downloading' }]);
+    expect(adds.hasAsked()).toBe(true);
+    adds.remember([{ ...track, wishlistStatus: 'Downloaded' }]);
+    expect(adds.hasAsked()).toBe(false);
+  });
+
   it('answers that arrive after sign-out leave nothing behind for the next account', async () => {
     let read!: (track: CatalogTrack) => void;
     let queued!: (result: object) => void;

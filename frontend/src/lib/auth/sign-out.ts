@@ -45,6 +45,8 @@ export async function signOutAndReset(
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
+  // At once, on either exit: a change still on its way must not carry on as the next account.
+  catalogAdds.reset();
   // Before either exit below: a home screen must not keep the last track of an account that left.
   await clearWidgets();
   await clearNativeSkips();
@@ -65,7 +67,6 @@ export async function signOutAndReset(
   resetGrantors();
   resetFolderCovers();
   resetTrackLyrics();
-  catalogAdds.reset();
   deviceAccounts.reset();
   options?.onBeforeNavigate?.();
   await goto('/login', { refreshAll: true });

@@ -2023,7 +2023,11 @@ function warmNextCatalogSong() {
       })
       .catch(() => {})
       .finally(() => {
-        if (warming === id) warming = null;
+        if (warming !== id) return;
+        warming = null;
+        // The listener moved on while this was asked: another song is next now.
+        const after = queue[queueIndex + 1];
+        if (after && isCatalogSong(after) && after.catalogId !== id) warmNextCatalogSong();
       });
   if (cachedPlayerApi) {
     void run(cachedPlayerApi);
@@ -2079,6 +2083,17 @@ function dropPendingLoad() {
       refreshActionHandlers();
     }
   });
+}
+
+/** The song on the element was picked again: one still in its pre-flight must not take its place. */
+function keepLoadedSong() {
+  if (!sourceFinished) {
+    dropPendingLoad();
+    return;
+  }
+  // `dropPendingLoad` would put the pick on the element, in place of the song asked for.
+  pendingLoad = null;
+  supersedeLoad();
 }
 
 function cuePaused(el: PlayerAudio, song: PlayerSong) {
@@ -2371,6 +2386,7 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
   // By its stream too: a share link's track is not the library song with the same id (as playSong).
   const isLoaded =
     !leftovers && currentSong?.id === song.id && currentSong?.streamUrl === song.streamUrl;
+  if (isLoaded) keepLoadedSong();
   const carriesOn = options.resumeIfLoaded && isLoaded;
   if (!carriesOn) seedQueue(song, contextQueue, index, options);
   sync?.playIntent();
@@ -3698,8 +3714,7 @@ function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined
   untrack(() => {
     const own = new Map<PlayerSong, PlayerSong>();
     const swap = (item: PlayerSong): PlayerSong => {
-      if (!isCatalogSong(item) || item === queue[queueIndex] || item.id === currentSong?.id)
-        return item;
+      if (!isCatalogSong(item)) return item;
       const done = own.get(item);
       if (done) return done;
       const row = libraryCopyOf(item);
@@ -3709,10 +3724,19 @@ function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined
       own.set(item, copy);
       return copy;
     };
-    const next = queue.map(swap);
+    const pick = queue[queueIndex];
+    const playing = currentSong;
+    const playingAt = playing ? songIndexNear(queue, playing.id, queueIndex) : -1;
+    const next = queue.map((item, at) =>
+      at === queueIndex || at === playingAt ? item : swap(item)
+    );
     if (own.size === 0) return;
     queue = next;
-    if (unshuffledQueue) unshuffledQueue = unshuffledQueue.map(swap);
+    // Its places are not the queue's, so every entry of those two songs waits here.
+    if (unshuffledQueue)
+      unshuffledQueue = unshuffledQueue.map((item) =>
+        item.id === pick?.id || item.id === playing?.id ? item : swap(item)
+      );
     resetStandbyDeck();
     refreshActionHandlers();
     sync?.changed();
