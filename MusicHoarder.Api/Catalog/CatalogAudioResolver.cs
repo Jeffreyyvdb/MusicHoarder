@@ -64,6 +64,8 @@ public sealed class CatalogAudioResolver(
         public Lazy<Task<ResolvedAudio>> Task { get; }
         public CancellationTokenSource Abandoned { get; } = new();
         public int Waiters { get; set; }
+
+        /// <summary>At work, or about to be: the run releases the slot when it ends.</summary>
         public bool HasSlot { get; set; }
 
         public Run(Func<Run, Task<ResolvedAudio>> start) => Task = new Lazy<Task<ResolvedAudio>>(() => start(this));
@@ -101,10 +103,17 @@ public sealed class CatalogAudioResolver(
         {
             if (inflight.ContainsKey(deezerId))
                 return true;
-            // Always leaves a slot for a song somebody pressed play on.
-            if (ytDlpSlots.CurrentCount <= 1)
+            // Taken here rather than by the run, so that guesses made at the same moment count each other.
+            if (!ytDlpSlots.Wait(0))
                 return false;
+            // Always leaves a slot for a song somebody pressed play on.
+            if (ytDlpSlots.CurrentCount == 0)
+            {
+                ytDlpSlots.Release();
+                return false;
+            }
             run = GetOrAddRun(deezerId);
+            run.HasSlot = true;
         }
 
         _ = run.Task.Value;
@@ -160,7 +169,11 @@ public sealed class CatalogAudioResolver(
             budget.CancelAfter(ResolveBudget);
 
             ResolvedAudio audio;
-            await ytDlpSlots.WaitAsync(budget.Token);
+            bool hasSlot;
+            lock (gate)
+                hasSlot = run.HasSlot;
+            if (!hasSlot)
+                await ytDlpSlots.WaitAsync(budget.Token);
             try
             {
                 lock (gate)

@@ -135,9 +135,13 @@ Settings → Account; Play asks nothing about that. The CSV import rejects
 - **Contact:** a project email (public), website `https://musichoarder.app`, no phone number.
 - **AI asset declaration:** don't label. The images are real screenshots, the repo's icon and an
   HTML layout of both.
-- **The listing must say a server is needed** and point to the demo, and keep the line that the app
-  does not sell or stream music, only plays files the user already owns. Without it, the app reads
-  as a streaming or piracy app.
+- **The listing must say a server is needed** and point to the demo, and say that the app sells no
+  music and comes with none. Until December 2026 it also said that the app streams nothing and only
+  plays files the user owns. That stopped being true for members when they could play catalog songs
+  the library does not have, whose audio their server finds on YouTube. The Android app offers what
+  the web app does, so the listing says it. Paste the new text into Play Console before that release
+  reaches the track. Play may object to such an app; the content rating answers stay, because these
+  songs are audio only.
 
 ## When a change touches the declarations
 

@@ -179,6 +179,9 @@ internal static class CatalogHttp
 {
     internal static readonly TimeSpan HeadersTimeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>The longest a stream under way may send nothing.</summary>
+    internal static readonly TimeSpan SilenceTimeout = TimeSpan.FromSeconds(30);
+
     internal static HttpStatusCode[] PassThroughStatuses { get; } =
         [HttpStatusCode.OK, HttpStatusCode.PartialContent, HttpStatusCode.RequestedRangeNotSatisfiable];
 
