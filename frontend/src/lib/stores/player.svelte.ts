@@ -1144,6 +1144,8 @@ let airPlayWireless = false;
 const PRELOAD_LEAD_SECONDS = 15;
 /** Before any preload or crossfade of the next song starts. */
 const ENDS_SOON_SECONDS = 30;
+/** From the element's own reports, because `currentTime` stands still while the page is hidden. */
+let endsSoon = $state(false);
 const CROSSFADE_TICK_MS = 50;
 
 interface StandbyDeckState {
@@ -1653,6 +1655,7 @@ function attachDeckListeners(el: PlayerAudio) {
       return;
     }
     lastPlayedPosition = el.currentTime;
+    endsSoon = el.duration - el.currentTime < ENDS_SOON_SECONDS;
     if (trackRetries > 0 && lastPlayedPosition > retriedFrom + RETRY_BUDGET_RESET_S) {
       trackRetries = 0;
     }
@@ -3880,7 +3883,7 @@ export const localPlayback = {
   hasCatalogUpNext: (): boolean =>
     queue.some((song, index) => index !== queueIndex && isCatalogSong(song)),
   /** Close enough to the end that what follows is about to be loaded. */
-  endsSoon: (): boolean => duration > 0 && duration - currentTime < ENDS_SOON_SECONDS,
+  endsSoon: (): boolean => endsSoon,
   /** The session just moved to another device: show it, even if the bar was hidden. */
   revealMiniPlayer(): void {
     miniPlayerDismissed = false;
