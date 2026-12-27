@@ -164,6 +164,28 @@ public class CatalogBrowseTests
         Assert.Equal([null, "Downloaded"], ok.Value!.Tracks.Select(t => t.WishlistStatus));
     }
 
+    [Theory]
+    [InlineData(WishlistItemStatus.Pending, false, true)]
+    [InlineData(WishlistItemStatus.Failed, true, true)]
+    [InlineData(WishlistItemStatus.Failed, false, false)]
+    [InlineData(WishlistItemStatus.NotFound, false, false)]
+    public async Task Album_ALikeWaits_OnlyWhileItsSongMayStillArrive(WishlistItemStatus status, bool retries, bool waits)
+    {
+        await using var db = NewContext();
+        db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = WellKnownUsers.OwnerId, DeezerTrackId = "2", Title = "t", Artist = "a", Status = status,
+            LikeOnArrivalAtUtc = DateTime.UtcNow, NextAttemptAtUtc = retries ? DateTime.UtcNow.AddHours(1) : null,
+        });
+        await db.SaveChangesAsync();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Albums["7"] = Album(Item("2", 1, 2));
+
+        var ok = Assert.IsType<Ok<CatalogAlbum>>(await GetAlbum("7", deezer, db));
+
+        Assert.Equal(waits, Assert.Single(ok.Value!.Tracks).LikeWaiting);
+    }
+
     [Fact]
     public async Task Album_AnUnknownId_Answers404()
     {

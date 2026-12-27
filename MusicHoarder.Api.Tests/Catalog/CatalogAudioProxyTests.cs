@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Http;
@@ -85,6 +86,20 @@ public class CatalogAudioProxyTests
         Assert.Equal(StatusCodes.Status502BadGateway, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Null(context.Response.ContentLength);
         Assert.Equal(0, context.Response.Headers.ContentRange.Count);
+    }
+
+    [Fact]
+    public async Task AStreamThatGoesSilent_IsGivenUp_AfterWhatItSent()
+    {
+        var pipe = new Pipe();
+        await pipe.Writer.WriteAsync(new byte[] { 1, 2, 3 });
+        using var received = new MemoryStream();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CatalogAudioProxy.CopyAsync(pipe.Reader.AsStream(), received, TimeSpan.FromMilliseconds(50), default)
+                .WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal(new byte[] { 1, 2, 3 }, received.ToArray());
     }
 
     private sealed class FailingStream : Stream

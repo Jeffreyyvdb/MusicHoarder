@@ -92,6 +92,7 @@ type PlayerApiClient = Pick<
   | 'reportSongPlayed'
   | 'resolveCatalogFullSong'
   | 'submitScrobble'
+  | 'warmCatalogSong'
 >;
 type PlayerSongsStore = (typeof import('#lib/stores/songs.svelte.ts'))['songsStore'];
 
@@ -407,6 +408,8 @@ let bufferingTimer: ReturnType<typeof setTimeout> | null = null;
 /** Pre-mute level, restored on unmute so toggling mute is non-destructive. */
 let lastNonZeroVolume = 1;
 let loadGeneration = 0;
+/** Ends the catalog lookup the current load waits for. */
+let catalogLookup: AbortController | null = null;
 /**
  * The pick whose pre-flight is on its way (see `loadAndPlay`): the queue has moved to it, the
  * element has not yet. Stale once another load bumps the generation.
@@ -1139,6 +1142,8 @@ let airPlayWireless = false;
 
 /** Standby deck preloading and active crossfade state (web only; native uses its own engine). */
 const PRELOAD_LEAD_SECONDS = 15;
+/** Before any preload or crossfade of the next song starts. */
+const ENDS_SOON_SECONDS = 30;
 const CROSSFADE_TICK_MS = 50;
 
 interface StandbyDeckState {
@@ -1148,6 +1153,8 @@ interface StandbyDeckState {
   url: string;
   converted: boolean;
   preflightPromise?: Promise<Response>;
+  /** Ends the catalog lookup this deck waits for. */
+  lookup?: AbortController;
   ready: boolean;
   failed: boolean;
 }
@@ -1297,6 +1304,7 @@ function detachDeck(el: PlayerAudio) {
 
 function resetStandbyDeck() {
   const prev = standby;
+  prev?.lookup?.abort();
   standby = null;
   if (standbyAudioEl && standbyAudioEl !== activeCrossfade?.outgoingEl) {
     if (prev || standbyAudioEl.src) {
@@ -1369,6 +1377,7 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
     ready: false,
     failed: false
   };
+  standby?.lookup?.abort();
   standby = nextStandby;
 
   const beginLoad = () => {
@@ -1395,7 +1404,8 @@ function maybePreloadNextTrack(activeEl: PlayerAudio) {
   }
 
   if (isCatalogSong(target.song)) {
-    void catalogPreflight(target.song).then((failure) => {
+    nextStandby.lookup = new AbortController();
+    void catalogPreflight(target.song, nextStandby.lookup.signal).then((failure) => {
       if (standby !== nextStandby) return;
       if (failure) {
         nextStandby.failed = true;
@@ -1448,7 +1458,7 @@ function promoteStandbyDeck(
   audioEl = incomingEl;
   standbyAudioEl = outgoingEl;
 
-  loadGeneration += 1;
+  supersedeLoad();
   pendingLoad = null;
   queueIndex = incomingIndex;
   currentSong = incomingSong;
@@ -1866,6 +1876,16 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
     });
 }
 
+/**
+ * Every load, stop or restore that replaces the one before it starts here. The server drops a catalog
+ * lookup that still waits its turn once nobody asks for it, so skipping through songs must hang up.
+ */
+function supersedeLoad(): number {
+  catalogLookup?.abort();
+  catalogLookup = null;
+  return ++loadGeneration;
+}
+
 /** Load a fresh song onto the element and start playback (no queue changes). */
 async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   if (!ensureAudioEl() || !audioEl) return;
@@ -1882,7 +1902,7 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   cancelCrossfade();
   resetStandbyDeck();
   notifyLocalPlay();
-  const gen = ++loadGeneration;
+  const gen = supersedeLoad();
   pendingLoad = { gen, songId: song.id };
 
   // The pre-flight turns a missing file into a clear toast while the old song keeps playing, but
@@ -1895,7 +1915,8 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   // a song ends), and a failed pre-flight would leave the store on the song before it.
   if (!document.hidden && !nativeEl && !offlineStore.active) {
     if (isCatalogSong(song)) {
-      const failure = await catalogPreflight(song);
+      catalogLookup = new AbortController();
+      const failure = await catalogPreflight(song, catalogLookup.signal);
       if (gen !== loadGeneration) return;
       if (failure) {
         toast.error(failure.title, { description: failure.description });
@@ -1950,11 +1971,12 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
 type CatalogEntry = PlayerSong & { catalogId: string };
 
 async function catalogPreflight(
-  song: CatalogEntry
+  song: CatalogEntry,
+  signal: AbortSignal
 ): Promise<{ title: string; description?: string } | null> {
   const { ApiError, resolveCatalogFullSong } = cachedPlayerApi ?? (await loadPlayerApi());
   try {
-    await resolveCatalogFullSong(song.catalogId);
+    await resolveCatalogFullSong(song.catalogId, signal);
     return null;
   } catch (err) {
     const code = err instanceof ApiError ? err.code : null;
@@ -1978,16 +2000,24 @@ function moveOnFromUnplayable(song: PlayerSong): boolean {
   return true;
 }
 
+/** How long to leave a server that was too busy to look ahead before asking again. */
+const WARM_RETRY_MS = 15_000;
 let warming: string | null = null;
+let warmRetry: ReturnType<typeof setTimeout> | undefined;
 
+/** Has the next song's audio found ahead of time, by the route that gives way to people who wait. */
 function warmNextCatalogSong() {
+  clearTimeout(warmRetry);
   const next = queue[queueIndex + 1];
   if (!next || !isCatalogSong(next) || warming !== null) return;
   const id = next.catalogId;
   warming = id;
   const run = (api: PlayerApiClient) =>
     api
-      .resolveCatalogFullSong(id)
+      .warmCatalogSong(id)
+      .then(({ started }) => {
+        if (!started) warmRetry = setTimeout(warmNextCatalogSong, WARM_RETRY_MS);
+      })
       .catch(() => {})
       .finally(() => {
         if (warming === id) warming = null;
@@ -2034,7 +2064,7 @@ function dropPendingLoad() {
     if (pendingLoad === null || pendingLoad.gen !== loadGeneration) return;
     const pick = pendingPick();
     pendingLoad = null;
-    loadGeneration += 1;
+    supersedeLoad();
     const el = audioEl;
     if (sourceFinished && pick && el) {
       cuePaused(el, pick);
@@ -2151,7 +2181,7 @@ function reconcileOfflineQueue() {
       if (pending || wantsPlayback || elementPlaying()) {
         void loadAndPlay(next, 'next');
       } else if (audioEl) {
-        loadGeneration++;
+        supersedeLoad();
         cuePaused(audioEl, next);
       }
     } else {
@@ -3256,7 +3286,7 @@ function restoreMiniPlayer() {
 }
 
 function stop() {
-  loadGeneration += 1; // a pick in its pre-flight, or a reload's gated resume, must not land after this
+  supersedeLoad(); // a pick in its pre-flight, or a reload's gated resume, must not land after this
   stopCrossfade(false);
   resetStandbyDeck();
   if (audioEl) {
@@ -3511,7 +3541,7 @@ function restorePlayback(userId: string) {
   miniPlayerDismissed = snapshot.miniPlayerDismissed;
   setVolume(snapshot.volume);
 
-  loadGeneration += 1; // supersede any play that was somehow already in flight
+  supersedeLoad(); // supersede any play that was somehow already in flight
   currentSong = song;
   currentTime = position;
   duration = 0;
@@ -3603,7 +3633,7 @@ function adoptQueue(target: AdoptTarget): Promise<PlayOutcome> {
   shuffleOn = target.shuffle === true;
   unshuffledQueue = null;
 
-  loadGeneration += 1; // a pick still in its pre-flight must not land over this
+  supersedeLoad(); // a pick still in its pre-flight must not land over this
   currentSong = song;
   currentTime = target.positionSec;
   duration = 0;
@@ -3658,13 +3688,15 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
 
 /**
  * Songs of the queue that stream from the catalog become the library's own copy once there is one.
- * The song on the element plays on as it is: a new source would interrupt it.
+ * The song on the element plays on as it is: a new source would interrupt it. It is not always the
+ * queue's place, which moves ahead while a pick is looked up and comes back when that is dropped.
  */
 function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined) {
   untrack(() => {
     const own = new Map<PlayerSong, PlayerSong>();
     const swap = (item: PlayerSong): PlayerSong => {
-      if (!isCatalogSong(item) || item === queue[queueIndex]) return item;
+      if (!isCatalogSong(item) || item === queue[queueIndex] || item.id === currentSong?.id)
+        return item;
       const done = own.get(item);
       if (done) return done;
       const row = libraryCopyOf(item);
@@ -3847,6 +3879,8 @@ export const localPlayback = {
   adoptArrived,
   hasCatalogUpNext: (): boolean =>
     queue.some((song, index) => index !== queueIndex && isCatalogSong(song)),
+  /** Close enough to the end that what follows is about to be loaded. */
+  endsSoon: (): boolean => duration > 0 && duration - currentTime < ENDS_SOON_SECONDS,
   /** The session just moved to another device: show it, even if the bar was hidden. */
   revealMiniPlayer(): void {
     miniPlayerDismissed = false;

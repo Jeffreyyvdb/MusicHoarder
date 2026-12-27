@@ -3006,8 +3006,13 @@ export async function warmCatalogSong(deezerId: string): Promise<{ started: bool
 }
 
 /** Finds the YouTube audio for a catalog track (a few seconds cold, instant once warm). */
-export async function resolveCatalogFullSong(deezerId: string): Promise<CatalogFullSong> {
-  return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`);
+export async function resolveCatalogFullSong(
+  deezerId: string,
+  signal?: AbortSignal
+): Promise<CatalogFullSong> {
+  return requestJson<CatalogFullSong>(`/api/catalog/full/${encodeURIComponent(deezerId)}/resolve`, {
+    signal
+  });
 }
 
 // ── Discover (Spotify's own playlists, from the Spotify Playlist Archive) ─────

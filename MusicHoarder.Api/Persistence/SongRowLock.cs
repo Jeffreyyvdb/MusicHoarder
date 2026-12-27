@@ -17,10 +17,12 @@ public static class SongRowLock
 
     /// <summary>
     /// <see cref="WithSongLockedAsync"/> for several songs at once, locked in id order so that two callers with
-    /// overlapping songs wait for each other instead of deadlocking.
+    /// overlapping songs wait for each other instead of deadlocking. Work that also locks other rows of
+    /// <paramref name="account"/> names it: its row is then locked first (shared), as deleting the account
+    /// does, so the two wait for each other as well.
     /// </summary>
     public static async Task<T> WithSongsLockedAsync<T>(
-        this MusicHoarderDbContext db, int[] songIds, Func<Task<T>> work, CancellationToken ct)
+        this MusicHoarderDbContext db, int[] songIds, Func<Task<T>> work, CancellationToken ct, Guid? account = null)
     {
         if (!db.Database.IsRelational())
             return await work();
@@ -28,6 +30,8 @@ public static class SongRowLock
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
+            if (account is { } userId)
+                await db.Database.ExecuteSqlAsync($"SELECT 1 FROM \"Users\" WHERE \"Id\" = {userId} FOR SHARE", ct);
             await db.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM \"Songs\" WHERE \"Id\" = ANY({songIds}) ORDER BY \"Id\" FOR UPDATE", ct);
             var result = await work();

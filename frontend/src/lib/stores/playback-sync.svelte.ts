@@ -1242,9 +1242,12 @@ function start(user: SessionUser | null | undefined): void {
       localPlayback.adoptArrived((song) => libraryCopyOf({ ...song, deezerId: song.catalogId }));
     });
     // Only library pages hear of new songs. One saved from the queue can arrive on any page, so each
-    // song that starts is a moment to look again (at most twice a minute, see `revalidate`).
+    // song that starts, or is about to end, is a moment to look again (at most twice a minute, see
+    // `revalidate`). The end matters for the song right after it, which is picked before it starts.
     const playingId = $derived(localPlayback.song?.id ?? null);
+    const endsSoon = $derived(localPlayback.endsSoon());
     $effect(() => {
+      void endsSoon;
       if (
         playingId === null ||
         !untrack(() => catalogAdds.hasAsked() && localPlayback.hasCatalogUpNext())

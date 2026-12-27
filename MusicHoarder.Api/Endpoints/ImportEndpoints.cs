@@ -333,14 +333,14 @@ public static class ImportEndpoints
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var match = keys.Match(await db.WishlistItems.Include(w => w.DownloadedSong).Where(keys.SharesAKey()).ToListAsync(ct));
         var existing = match.Item;
-        if (hasWishes && existing is { Status: WishlistItemStatus.Downloaded, DownloadedSongId: null, DownloadedFilePath: { } file })
+        if (existing is { Status: WishlistItemStatus.Downloaded, DownloadedSongId: null, DownloadedFilePath: { } file })
             match = match with
             {
                 SongWasRemoved = await db.Songs.IgnoreQueryFilters()
                     .AnyAsync(s => s.OwnerUserId == currentUser.UserId && s.SourcePath == file && s.DeletedAtUtc != null, ct),
             };
 
-        if (existing is not null && (match.LeavesTheRowAlone || (hasWishes && match.HasItsSong(now))))
+        if (existing is not null && (hasWishes && match.HasItsSong(now) || match.LeavesTheRowAlone && !(hasWishes && match.SongIsGone(now))))
         {
             existing.DeezerTrackId ??= deezerTrackId;
             await db.SaveChangesAsync(ct);

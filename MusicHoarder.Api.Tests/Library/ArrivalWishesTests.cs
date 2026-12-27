@@ -148,6 +148,90 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Liking_a_removed_song_that_another_import_brought_fetches_it_again()
+    {
+        var removed = await AddSongAsync(Owner);
+        await using (var db = _pg.NewContext())
+        {
+            var song = await db.Songs.SingleAsync(s => s.Id == removed);
+            song.SoftDelete();
+            db.WishlistItems.Add(new WishlistItem
+            {
+                OwnerUserId = Owner, SpotifyTrackId = "spotify", Isrc = "GBDUW0000059", Title = "Song", Artist = "Artist",
+                Status = WishlistItemStatus.Downloaded, DownloadedFilePath = song.SourcePath,
+                CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(StatusCodes.Status202Accepted, await ImportAsync(like: true, playlist: null));
+
+        await using var after = _pg.NewContext();
+        var asked = await after.WishlistItems.SingleAsync();
+        Assert.Equal((WishlistItemStatus.Pending, DeezerId), (asked.Status, asked.DeezerTrackId));
+    }
+
+    [PostgresTheory]
+    [InlineData(Capability.DownloadMusic, false)]
+    [InlineData(Capability.DownloadMusic | Capability.TrackListening, true)]
+    public async Task A_like_arrives_only_for_somebody_who_may_still_like_songs(Capability now, bool liked)
+    {
+        var arrived = await AddSongAsync(TestUsers.FriendId);
+        var playlist = await AddPlaylistAsync(TestUsers.FriendId);
+        await using (var db = _pg.NewContext())
+        {
+            await db.Users.Where(u => u.Id == TestUsers.FriendId).ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Role, UserRole.Member).SetProperty(x => x.Capabilities, now));
+            var item = new WishlistItem
+            {
+                OwnerUserId = TestUsers.FriendId, Title = "Song", Artist = "Artist", Status = WishlistItemStatus.Downloaded,
+                DownloadedSongId = arrived, LikeOnArrivalAtUtc = DateTime.UtcNow, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+            };
+            db.WishlistItems.Add(item);
+            await db.SaveChangesAsync();
+            db.WishlistItemPlaylists.Add(new WishlistItemPlaylist { WishlistItemId = item.Id, PlaylistId = playlist, AddedAtUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        await GrantAsync();
+
+        await using var after = _pg.NewContext();
+        Assert.Equal(liked, (await after.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == arrived)).LikedAtUtc is not null);
+        Assert.Null((await after.WishlistItems.IgnoreQueryFilters().SingleAsync()).LikeOnArrivalAtUtc);
+        Assert.Equal([arrived], await after.PlaylistEntries.IgnoreQueryFilters().Where(e => e.PlaylistId == playlist).Select(e => e.SongId).ToArrayAsync());
+    }
+
+    [PostgresFact]
+    public async Task An_arrival_waits_for_the_deletion_of_its_account_before_it_locks_the_song()
+    {
+        await ImportAsync(like: true, playlist: null);
+        var arrived = await AddSongAsync(Owner);
+        await LinkAsync(arrived);
+
+        await using var deleting = _pg.NewContext();
+        await using var tx = await deleting.Database.BeginTransactionAsync();
+        await deleting.Database.ExecuteSqlAsync($"SELECT 1 FROM \"Users\" WHERE \"Id\" = {Owner} FOR UPDATE");
+        var grant = GrantAsync();
+        await using (var watching = _pg.NewContext())
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await watching.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() == 0)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "The arrival never waited.");
+                await Task.Delay(20);
+            }
+        }
+
+        // Throws when the arrival holds the song.
+        await deleting.Database.ExecuteSqlAsync($"SELECT 1 FROM \"Songs\" WHERE \"Id\" = {arrived} FOR UPDATE NOWAIT");
+        await tx.CommitAsync();
+        await grant;
+
+        await using var after = _pg.NewContext();
+        Assert.NotNull((await after.Songs.SingleAsync(s => s.Id == arrived)).LikedAtUtc);
+    }
+
+    [PostgresFact]
     public async Task Liking_a_song_that_was_downloaded_but_is_not_listed_yet_waits_for_it()
     {
         await ImportAsync(like: false, playlist: null);
