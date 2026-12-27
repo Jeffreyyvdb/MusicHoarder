@@ -2023,7 +2023,11 @@ function warmNextCatalogSong() {
       })
       .catch(() => {})
       .finally(() => {
-        if (warming === id) warming = null;
+        if (warming !== id) return;
+        warming = null;
+        // The listener moved on while this was asked: another song is next now.
+        const after = queue[queueIndex + 1];
+        if (after && isCatalogSong(after) && after.catalogId !== id) warmNextCatalogSong();
       });
   if (cachedPlayerApi) {
     void run(cachedPlayerApi);
@@ -2079,6 +2083,17 @@ function dropPendingLoad() {
       refreshActionHandlers();
     }
   });
+}
+
+/** The song on the element was picked again: one still in its pre-flight must not take its place. */
+function keepLoadedSong() {
+  if (!sourceFinished) {
+    dropPendingLoad();
+    return;
+  }
+  // `dropPendingLoad` would put the pick on the element, in place of the song asked for.
+  pendingLoad = null;
+  supersedeLoad();
 }
 
 function cuePaused(el: PlayerAudio, song: PlayerSong) {
@@ -2371,6 +2386,7 @@ async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQ
   // By its stream too: a share link's track is not the library song with the same id (as playSong).
   const isLoaded =
     !leftovers && currentSong?.id === song.id && currentSong?.streamUrl === song.streamUrl;
+  if (isLoaded) keepLoadedSong();
   const carriesOn = options.resumeIfLoaded && isLoaded;
   if (!carriesOn) seedQueue(song, contextQueue, index, options);
   sync?.playIntent();
