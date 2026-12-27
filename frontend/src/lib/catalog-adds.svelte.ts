@@ -174,7 +174,8 @@ async function withdrawLike(
       if (err instanceof ApiError && err.status === 404) return { songId: null };
       throw err;
     });
-    if (songId !== null) await unlikeSong(songId);
+    // Under another account by now, the same call would take away that person's like.
+    if (songId !== null && asked === session) await unlikeSong(songId);
   } catch (err) {
     if (asked === session) setLiked(id, true);
     throw err;
@@ -204,8 +205,12 @@ export const catalogAdds = {
   songIdOf,
   isAdding: (deezerId: string): boolean => adding.has(deezerId),
   isLiked,
-  /** Whether a song was asked for here since its state was last read. */
-  hasAsked: (): boolean => added.size > 0,
+  /** Whether a song this page knows of may still arrive, asked for here or before. */
+  hasAsked: (): boolean =>
+    added.size > 0 ||
+    [...known.values()].some(
+      (track) => track.wishlistStatus === 'Pending' || track.wishlistStatus === 'Downloading'
+    ),
   labelOf,
   canAdd,
   add,

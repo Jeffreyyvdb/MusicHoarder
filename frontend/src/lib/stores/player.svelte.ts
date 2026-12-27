@@ -3714,8 +3714,7 @@ function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined
   untrack(() => {
     const own = new Map<PlayerSong, PlayerSong>();
     const swap = (item: PlayerSong): PlayerSong => {
-      if (!isCatalogSong(item) || item === queue[queueIndex] || item.id === currentSong?.id)
-        return item;
+      if (!isCatalogSong(item)) return item;
       const done = own.get(item);
       if (done) return done;
       const row = libraryCopyOf(item);
@@ -3725,10 +3724,19 @@ function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined
       own.set(item, copy);
       return copy;
     };
-    const next = queue.map(swap);
+    const pick = queue[queueIndex];
+    const playing = currentSong;
+    const playingAt = playing ? songIndexNear(queue, playing.id, queueIndex) : -1;
+    const next = queue.map((item, at) =>
+      at === queueIndex || at === playingAt ? item : swap(item)
+    );
     if (own.size === 0) return;
     queue = next;
-    if (unshuffledQueue) unshuffledQueue = unshuffledQueue.map(swap);
+    // Its places are not the queue's, so every entry of those two songs waits here.
+    if (unshuffledQueue)
+      unshuffledQueue = unshuffledQueue.map((item) =>
+        item.id === pick?.id || item.id === playing?.id ? item : swap(item)
+      );
     resetStandbyDeck();
     refreshActionHandlers();
     sync?.changed();

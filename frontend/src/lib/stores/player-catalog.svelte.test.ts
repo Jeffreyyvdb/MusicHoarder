@@ -330,6 +330,21 @@ describe('a catalog track the library has by now', () => {
     expect(playerStore.upNextSlice(5).map((song) => song.id)).toEqual([-102, -103]);
   });
 
+  it('plays from the library when the same song comes round again later in the queue', async () => {
+    const { playerStore, localPlayback, catalogSong } = await loadPlayer();
+    const song = catalogSong('101');
+    await playerStore.startQueue([song, song, catalogSong('102')], 0);
+
+    localPlayback.adoptArrived((item) =>
+      item.catalogId === '101'
+        ? ({ id: 5, title: 'Own', artist: 'Artist', fileName: 'own.flac' } as ApiSong)
+        : undefined
+    );
+
+    expect(playerStore.currentSong?.id).toBe(-101);
+    expect(playerStore.upNextSlice(5).map((item) => item.id)).toEqual([5, -102]);
+  });
+
   it('is told apart as close to its end, when what follows is still to be loaded', async () => {
     const { playerStore, localPlayback, catalogSong, audio } = await loadPlayer();
     await playerStore.startQueue([catalogSong('101'), catalogSong('102')], 0);
