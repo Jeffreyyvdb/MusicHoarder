@@ -142,6 +142,39 @@ describe('the next catalog track', () => {
 });
 
 describe('a catalog track skipped while it is looked up', () => {
+  it('does not take over from the song playing when that one is picked again', async () => {
+    const { playerStore, localPlayback, catalogSong, audio } = await loadPlayer();
+    await playerStore.startQueue([catalogSong('101'), catalogSong('102')], 0);
+    let found!: (value: object) => void;
+    api.resolveCatalogFullSong.mockImplementationOnce(
+      () => new Promise((resolve) => (found = resolve))
+    );
+    localPlayback.next();
+    await vi.waitFor(() => expect(api.resolveCatalogFullSong).toHaveBeenCalledTimes(2));
+
+    await playerStore.startQueue([catalogSong('101'), catalogSong('103')], 0);
+    found({});
+    await settle();
+
+    expect(playerStore.currentSong?.id).toBe(-101);
+    expect(audio.src).toBe('/api/mh/api/catalog/full/101');
+    expect(playerStore.upNextSlice(5).map((song) => song.id)).toEqual([-103]);
+  });
+
+  it('leaves the one that is next by now looked up ahead', async () => {
+    const { playerStore, localPlayback, catalogSong } = await loadPlayer();
+    let warmed!: (value: { started: boolean }) => void;
+    api.warmCatalogSong.mockImplementationOnce(() => new Promise((resolve) => (warmed = resolve)));
+    await playerStore.startQueue([catalogSong('101'), catalogSong('102'), catalogSong('103')], 0);
+    localPlayback.next();
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(-102));
+
+    warmed({ started: true });
+    await settle();
+
+    expect(api.warmCatalogSong.mock.calls).toEqual([['102'], ['103']]);
+  });
+
   it('has its lookup ended by the next pick, and by stopping, without a message', async () => {
     api.resolveCatalogFullSong.mockImplementation(
       (_id, signal) =>
