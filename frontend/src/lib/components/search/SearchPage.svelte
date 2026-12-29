@@ -177,11 +177,16 @@
 
   const owned = $derived(buildOwnedIndex(builtSongs));
   const results = $derived(
-    mergeSearchResults({ library: libraryHits, catalog: catalogResult, owned, terms, view })
+    mergeSearchResults({
+      library: libraryHits,
+      catalog: catalogResult,
+      owned,
+      terms,
+      view,
+      artistPageHasCatalog: canAdd
+    })
   );
-  const resultCount = $derived(
-    results.library.length + results.catalog.length + (results.top ? 1 : 0)
-  );
+  const resultCount = $derived(results.list.length + (results.top ? 1 : 0));
   const working = $derived(libraryPending || catalogPending);
 
   // The song most likely to be played next, once the results have been looked at for a moment: each
@@ -189,7 +194,10 @@
   const LOOKED_AT_MS = 800;
   const likelyPlay = $derived.by(() => {
     if (results.top?.from === 'library') return null;
-    const hit = results.top?.kind === 'song' ? results.top : results.catalog.find(isCatalogSongHit);
+    const hit =
+      results.top?.kind === 'song'
+        ? results.top
+        : results.list.find((other) => other.kind === 'song');
     return hit && isCatalogSongHit(hit) ? hit.track.deezerId : null;
   });
   $effect(() => {
@@ -227,13 +235,9 @@
     return catalogPlayerSong(hit.track);
   }
 
-  /**
-   * Plays `hit` and then the other songs from the same place. Library songs never run on into the
-   * catalog, where each song has to be found on YouTube first.
-   */
+  /** Plays `hit` and then the other songs, in the order they are listed. */
   function play(hit: SearchHit) {
-    const list: readonly SearchHit[] = hit.from === 'library' ? results.library : results.catalog;
-    const all = hit.key === results.top?.key ? [hit, ...list] : list;
+    const all = results.top ? [results.top, ...results.list] : results.list;
     const songs = all.flatMap((other) => {
       const entry = entryOf(other);
       return entry ? [{ key: other.key, entry }] : [];
@@ -381,31 +385,18 @@
         </section>
       {/if}
 
-      {#if results.library.length > 0 || libraryPending}
-        <section aria-labelledby="library-results" aria-busy={libraryPending}>
-          <h2 id="library-results" class={headingClass}>In your library</h2>
-          {#if libraryPending}
-            {@render skeletonRows(4)}
-          {:else}
-            <ul>
-              {#each results.library as hit (hit.key)}
-                <li>{@render row(hit)}</li>
-              {/each}
-            </ul>
-            {#if view === 'songs' && libraryHits.length >= VIEW_LIMIT}
-              <Button variant="ghost" href="/tracks?q={encodeURIComponent(query)}">
-                Show all in My tracks
-              </Button>
-            {/if}
-          {/if}
-        </section>
-      {/if}
-
-      {#if results.catalog.length > 0 || catalogPending || catalogError}
-        <section aria-labelledby="catalog-results" aria-busy={catalogPending}>
-          <h2 id="catalog-results" class={headingClass}>From the catalog</h2>
-          {#if catalogPending}
-            {@render skeletonRows(6)}
+      {#if results.list.length > 0 || working || catalogError}
+        <section aria-labelledby="search-results" aria-busy={working}>
+          <h2 id="search-results" class={headingClass}>
+            {results.top ? 'More results' : 'Results'}
+          </h2>
+          <ul>
+            {#each results.list as hit (hit.key)}
+              <li>{@render row(hit)}</li>
+            {/each}
+          </ul>
+          {#if working}
+            {@render skeletonRows(results.list.length > 0 ? 3 : 6)}
           {:else if catalogError}
             <LoadErrorState
               variant="banner"
@@ -413,12 +404,11 @@
               detail={catalogError}
               onRetry={load.retry}
             />
-          {:else}
-            <ul>
-              {#each results.catalog as hit (hit.key)}
-                <li>{@render row(hit)}</li>
-              {/each}
-            </ul>
+          {/if}
+          {#if view === 'songs' && libraryHits.length >= VIEW_LIMIT}
+            <Button variant="ghost" href="/tracks?q={encodeURIComponent(query)}">
+              Show all in My tracks
+            </Button>
           {/if}
         </section>
       {/if}

@@ -42,7 +42,14 @@ export type LibraryHit =
 
 export type CatalogHit =
   | { from: 'catalog'; kind: 'song'; key: string; track: CatalogTrack }
-  | { from: 'catalog'; kind: 'album'; key: string; album: CatalogAlbumHit }
+  | {
+      from: 'catalog';
+      kind: 'album';
+      key: string;
+      album: CatalogAlbumHit;
+      /** How many of its songs the library has, when it has the album in part. */
+      have?: number;
+    }
   | { from: 'catalog'; kind: 'artist'; key: string; artist: CatalogArtistHit };
 
 export type SearchHit = LibraryHit | CatalogHit;
@@ -160,14 +167,18 @@ function isExact(hit: SearchHit, terms: readonly string[]): boolean {
   );
 }
 
+/** The catalog's results: an artist goes before the songs only when the best song is theirs. */
 function catalogHits(result: CatalogSearchResult): CatalogHit[] {
+  const singer = normalizeForSearch(result.tracks.at(0)?.artist ?? '');
+  const artists = result.artists.map((artist): CatalogHit => ({
+    from: 'catalog',
+    kind: 'artist',
+    key: `catalog-artist-${artist.deezerId}`,
+    artist
+  }));
+  const sings = (hit: CatalogHit) => normalizeForSearch(hitName(hit).name) === singer;
   return [
-    ...result.artists.map((artist): CatalogHit => ({
-      from: 'catalog',
-      kind: 'artist',
-      key: `catalog-artist-${artist.deezerId}`,
-      artist
-    })),
+    ...artists.filter(sings),
     ...result.tracks.map((track): CatalogHit => ({
       from: 'catalog',
       kind: 'song',
@@ -179,7 +190,8 @@ function catalogHits(result: CatalogSearchResult): CatalogHit[] {
       kind: 'album',
       key: `catalog-album-${album.deezerId}`,
       album
-    }))
+    })),
+    ...artists.filter((hit) => !sings(hit))
   ];
 }
 
@@ -200,85 +212,150 @@ function exactCatalogHit(hits: readonly CatalogHit[], terms: readonly string[]):
   return exact.find((hit) => hit.kind !== 'artist') ?? artist ?? null;
 }
 
-/**
- * The catalog's results in the order the mixed view lists them. The catalog always offers some
- * artists and albums, however far from the query, so those that do not carry its words go last.
- */
-function mixedCatalogOrder(hits: readonly CatalogHit[], terms: readonly string[]): CatalogHit[] {
-  const songs = hits.filter((hit) => hit.kind === 'song').slice(0, MIXED_CATALOG_SONGS);
-  const others = hits.filter((hit) => hit.kind !== 'song');
-  const named = others.filter((hit) => {
-    const { name, by } = hitName(hit);
-    return matchesTerms(normalizeFields(name, by), terms);
-  });
-  return [
-    ...named.filter((hit) => hit.kind === 'artist'),
-    ...songs,
-    ...named.filter((hit) => hit.kind === 'album'),
-    ...others.filter((hit) => !named.includes(hit))
-  ];
+/** Records that sell a well-known song's name under somebody else's: not what a search is after. */
+const IMITATION =
+  /\b(karaoke|tribute|made famous by|made popular by|originally performed|in the style of)\b/;
+
+function isImitation(hit: SearchHit, terms: readonly string[]): boolean {
+  const { name, by } = hitName(hit);
+  const found = IMITATION.exec(normalizeForSearch(`${name} ${by}`));
+  return found !== null && !found[1].split(' ').some((word) => terms.includes(word));
 }
+
+/**
+ * How well a result answers the query. Three steps only: within one the library goes first and the
+ * catalog keeps its own order, which knows how popular a song is.
+ */
+function relevance(hit: SearchHit, terms: readonly string[]): number {
+  if (isImitation(hit, terms)) return 0;
+  // Every common word is also the name of an artist nobody was looking for.
+  if (hit.kind !== 'artist' && isExact(hit, terms)) return 3;
+  const { name, by } = hitName(hit);
+  const album = hit.kind !== 'song' ? '' : (hit.from === 'library' ? hit.song : hit.track).album;
+  const words = normalizeForSearch(`${name} ${by} ${album ?? ''}`).split(' ');
+  if (terms.every((term) => words.some((word) => word.startsWith(term)))) return 2;
+  // The catalog always offers some artists and albums, however far from the query; a song it offers
+  // is one it saw through a typo.
+  return hit.kind === 'song' || hit.from === 'library' ? 1 : 0;
+}
+
+/** Many songs share a short name. Past the best known few they give way to the other matches. */
+const MAX_SAME_NAME = 3;
+
+/** Best first. With `namesArtist` the query is an artist's name, so a song called that is no better. */
+function rank(
+  hits: readonly SearchHit[],
+  terms: readonly string[],
+  namesArtist: boolean
+): SearchHit[] {
+  let sameName = 0;
+  return hits
+    .map((hit) => {
+      const score = relevance(hit, terms);
+      const crowded = score === 3 && hit.from === 'catalog' && ++sameName > MAX_SAME_NAME;
+      return { hit, score: crowded || namesArtist ? Math.min(score, 2) : score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .map(({ hit }) => hit);
+}
+
+/** The first song of a ranked list, unless the query fits something else better. */
+function bestOf(ranked: readonly SearchHit[], terms: readonly string[]): SearchHit | null {
+  const song = ranked.find((hit) => hit.kind === 'song');
+  const first = ranked.at(0) ?? null;
+  return song && first && relevance(song, terms) >= Math.min(relevance(first, terms), 2)
+    ? song
+    : first;
+}
+
+const nameKey = (title: string, artist: string) =>
+  `${normalizeForSearch(title)}\u0000${normalizeForSearch(artist)}`;
 
 export type SearchResults = {
   top: SearchHit | null;
-  library: LibraryHit[];
-  catalog: CatalogHit[];
+  /** Everything else, best first, whichever source it is from. */
+  list: SearchHit[];
 };
 
 /**
- * Both sources as the page shows them: a top result, then what the library has, then what only the
- * catalog has. `catalog` is null until it answers; the library's best match is the top result
- * straight away and gives way only to a catalog result the query names exactly, so the page does not
- * reshuffle under a finger when the catalog arrives.
+ * Both sources as one list, best first, with the top result apart. `catalog` is null until it
+ * answers; the library's best match is the top result straight away and gives way only to a catalog
+ * result the query names exactly, so the page does not reshuffle under a finger when the catalog
+ * arrives.
  *
- * A catalog song the library already holds is left out. When the library search missed it (a typo the
- * catalog saw through), the library's own copy is listed instead.
+ * What is there twice is listed once. A song is the library's, also when the library search missed it (a
+ * typo the catalog saw through). An album the library has in part is the catalog's, whose page plays
+ * the whole of it. An artist is the library's when `artistPageHasCatalog`: that page then shows
+ * their other releases too.
  */
 export function mergeSearchResults({
   library,
   catalog,
   owned,
   terms,
-  view
+  view,
+  artistPageHasCatalog = false,
+  catalogSongs = MIXED_CATALOG_SONGS
 }: {
   library: readonly LibraryHit[];
   catalog: CatalogSearchResult | null;
   owned: ReadonlyMap<string, ApiSong>;
   terms: readonly string[];
   view: SearchView;
+  artistPageHasCatalog?: boolean;
+  /** The most catalog songs the mixed view lists. */
+  catalogSongs?: number;
 }): SearchResults {
-  const libraryList = [...library];
-  const catalogList: CatalogHit[] = [];
+  const fromLibrary: SearchHit[] = [...library];
+  const found: CatalogHit[] = [];
   const listed = new Set(library.map((hit) => hit.key));
+  const albumAt = new Map<string, number>();
+  const artists = new Set<string>();
+  library.forEach((hit, index) => {
+    if (hit.kind === 'album') albumAt.set(nameKey(hit.album.title, hit.album.artist), index);
+    if (hit.kind === 'artist') artists.add(normalizeForSearch(hit.artist.label));
+  });
 
   for (const hit of catalog ? catalogHits(catalog) : []) {
     if (view !== 'all' && VIEW_KIND[view] !== hit.kind) continue;
-    const song = hit.kind === 'song' ? ownedSong(owned, hit.track) : undefined;
-    if (!song) {
-      catalogList.push(hit);
-      continue;
+    if (hit.kind === 'song') {
+      const song = ownedSong(owned, hit.track);
+      if (!song) {
+        // One recording is on many releases. The clean and the explicit version are two.
+        const recording = `${nameKey(hit.track.title, hit.track.artist)}\u0000${hit.track.explicit}`;
+        if (!listed.has(recording)) found.push(hit);
+        listed.add(recording);
+        continue;
+      }
+      const own = songHit(song);
+      if (listed.has(own.key) || matchesTerms(normalizeFields(...trackSearchFields(song)), terms))
+        continue;
+      listed.add(own.key);
+      fromLibrary.push(own);
+    } else if (hit.kind === 'album') {
+      const at = albumAt.get(nameKey(hit.album.title, hit.album.artist));
+      const own = at === undefined ? undefined : fromLibrary[at];
+      if (at === undefined || own?.kind !== 'album') found.push(hit);
+      // A second edition of the same name finds the first in its place, and is left out.
+      else if (own.from === 'library' && own.album.trackCount < hit.album.trackCount)
+        fromLibrary[at] = { ...hit, have: own.album.trackCount };
+    } else if (!artistPageHasCatalog || !artists.has(normalizeForSearch(hit.artist.name))) {
+      found.push(hit);
     }
-    const own = songHit(song);
-    if (listed.has(own.key) || matchesTerms(normalizeFields(...trackSearchFields(song)), terms))
-      continue;
-    listed.add(own.key);
-    libraryList.push(own);
   }
 
-  const best = libraryList.at(0);
+  const genuine = found.filter((hit) => !isImitation(hit, terms));
+  const best = fromLibrary.at(0);
   const top =
     best && isExact(best, terms)
       ? best
-      : (exactCatalogHit(catalogList, terms) ??
-        best ??
-        catalogList.find((hit) => hit.kind === 'song') ??
-        catalogList.at(0) ??
-        null);
-  return {
-    top,
-    library: libraryList.filter((hit) => hit.key !== top?.key),
-    catalog: (view === 'all' ? mixedCatalogOrder(catalogList, terms) : catalogList).filter(
-      (hit) => hit.key !== top?.key
-    )
-  };
+      : (exactCatalogHit(genuine, terms) ?? best ?? bestOf(rank(found, terms, false), terms));
+
+  let songs = 0;
+  const list = rank([...fromLibrary, ...found], terms, top?.kind === 'artist').filter(
+    (hit) =>
+      hit.key !== top?.key &&
+      (view !== 'all' || hit.from === 'library' || hit.kind !== 'song' || ++songs <= catalogSongs)
+  );
+  return { top, list };
 }
