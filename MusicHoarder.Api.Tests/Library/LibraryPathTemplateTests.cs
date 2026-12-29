@@ -324,6 +324,73 @@ public class LibraryPathTemplateTests
     }
 
     [Fact]
+    public async Task ArtistInTheName_KeepsTwoUnnumberedTracksOfOneTitle()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        SongMetadata By(string file, string artist)
+        {
+            var song = Song(file, "Freestyle", track: 0);
+            (song.TrackNumber, song.Artist) = (null, artist);
+            return Add(db, files, song);
+        }
+        var first = By("first", "Guest A");
+        var second = By("second", "Guest B");
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files, LibraryPathTemplate.Parse("{albumartist}/{album}/{artist} - {title}"));
+
+        AssertBuilt(files, await Reload(db, first), "/dest/Artist/Album/Guest A - Freestyle.mp3");
+        AssertBuilt(files, await Reload(db, second), "/dest/Artist/Album/Guest B - Freestyle.mp3");
+    }
+
+    [Fact]
+    public async Task TheDefault_SeesANameThatAFileOfAnotherTemplateHas_InAnotherCase()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var fresh = Add(db, files, Song("fresh", "Intro", track: 1));
+        var released = AddReleased(db, files, Song("released", "1-01 - INTRO", track: 2), $"{Album}/1-01 - INTRO.mp3");
+        released.LibraryPathTemplate = TitleOnly.Source;
+        await db.SaveChangesAsync();
+
+        await BuildAsync(db, files, Numbered, batchSize: 1);
+
+        AssertBuilt(files, await Reload(db, fresh), $"{Album}/1-01 - Intro (2).mp3");
+    }
+
+    [Fact]
+    public async Task ABuild_SeesTheNameAFileWasMovedTo_InAnotherCase_WhenAStaleRequestWroteTheOldPathBack()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        var released = AddReleasedBuilt(db, files, Song("released", "INTRO", track: 1), $"{Album}/1-01 - INTRO.mp3");
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await MoveAsync(db, files, TitleOnly));
+        (await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == released.Id)).DestinationPath = $"{Album}/1-01 - INTRO.mp3";
+        var fresh = Add(db, files, Song("fresh", "Intro", track: 2));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await BuildAsync(db, files);
+
+        AssertBuilt(files, await Reload(db, fresh), $"{Album}/1-02 - Intro.mp3");
+    }
+
+    [Fact]
+    public async Task Preview_LeavesOutAFileThatTwoSongsPointAt()
+    {
+        await using var db = NewContext();
+        var files = new MockFileSystem();
+        AddReleasedBuilt(db, files, Song("one", "Song", track: 1), $"{Album}/1-01 - Song.mp3");
+        AddReleasedBuilt(db, files, Song("two", "Song", track: 1), $"{Album}/1-01 - Song.mp3").MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(0, (await Mover(db, files).PreviewAsync(TitleOnly, CancellationToken.None)).Files);
+        Assert.Equal(0, await MoveAsync(db, files, TitleOnly));
+    }
+
+    [Fact]
     public async Task TitleOnly_KeepsBothTracks_WhenTwoOfOneAlbumShareATitle()
     {
         await using var db = NewContext();
@@ -555,12 +622,13 @@ public class LibraryPathTemplateTests
         var song = AddReleasedBuilt(db, files, Song("released", "Intro", track: 1), $"{Album}/1-01 - Intro.mp3");
         song.PlanLibraryFileMove($"{Album}/Intro.mp3");
         files.File.Move($"{Album}/1-01 - Intro.mp3", $"{Album}/Intro.mp3");
-        Add(db, files, Song("other", "Intro", track: 2));
+        var other = Add(db, files, Song("other", "Intro", track: 2));
         await db.SaveChangesAsync();
 
-        Assert.Equal(1, (await BuildAsync(db, files)).Failed);
+        await BuildAsync(db, files);
 
         Assert.Equal("released", files.File.ReadAllText($"{Album}/Intro.mp3"));
+        AssertBuilt(files, await Reload(db, other), $"{Album}/1-02 - Intro.mp3");
     }
 
     [Theory]

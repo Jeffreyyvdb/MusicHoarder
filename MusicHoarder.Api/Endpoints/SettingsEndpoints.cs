@@ -86,8 +86,9 @@ public static class SettingsEndpoints
                         ReleaseStagedSources: effective.ReleaseStagedSourcesEnabled,
                         AutoDownloadMusicVideos: effective.AutoDownloadMusicVideos,
                         AutomaticExplicitUpgrades: effective.AutomaticExplicitUpgradesEnabled),
-                    // Hosted storage keeps files by content hash, so there are no paths to choose there.
-                    LibraryOutput: opts.StorageMode == StorageMode.Hosted
+                    // Hosted storage keeps files by content hash, so there are no paths to choose there. A
+                    // template can hold folder names of the host, which only an admin may see.
+                    LibraryOutput: !isOwner || opts.StorageMode == StorageMode.Hosted
                         ? null
                         : new LibraryOutputView(effective.LibraryPath.Source, LibraryPathTemplate.Default.Source),
                     UpdatedAtUtc: effective.UpdatedAtUtc,

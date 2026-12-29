@@ -520,8 +520,9 @@ public class LibraryBuilderService(
                 .Select(x => (x.Song, x.Identity, DestinationPath: destinationPathResolver.ResolvePath(x.Song, x.Identity, template)))
                 .ToList();
             // The default template puts a track's number in its name, so there only a file from another
-            // template can be in the way.
-            if (!template.IsDefault || rawCandidates.Any(s => s.LibraryPathTemplate is not null))
+            // template can be in the way: one of this batch, or one still waiting to be moved or rebuilt.
+            if (!template.IsDefault || rawCandidates.Any(s => s.LibraryPathTemplate is not null)
+                || await db.Songs.IgnoreQueryFilters().AnyAsync(s => s.DeletedAtUtc == null && s.LibraryPathTemplate != null, ct))
                 resolved = await GiveEachTrackItsOwnNameAsync(db, resolved, template, ct);
             foreach (var byPath in resolved
                 .GroupBy(x => x.DestinationPath, StringComparer.Ordinal))
@@ -725,14 +726,21 @@ public class LibraryBuilderService(
             .Select(x => Path.GetDirectoryName(x.DestinationPath)! + Path.DirectorySeparatorChar)
             .Distinct(StringComparer.Ordinal)
             .ToList();
+        // Where a file is when a stale request wrote its old path back.
+        var movedTo = await db.Songs
+            .IgnoreQueryFilters()
+            .Where(s => s.DeletedAtUtc == null && s.RenamedToPath != null
+                && (s.DestinationPath == s.RenamedFromPath || s.PreviousDestinationPath == s.RenamedFromPath))
+            .Select(s => new { s.Id, s.RenamedToPath })
+            .ToDictionaryAsync(s => s.Id, s => s.RenamedToPath, ct);
         var holders = (await db.Songs
                 .IgnoreQueryFilters()
                 .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
                 .Where(BuildPathStartsWithAnyPredicate(
-                    folderPrefixes, ignoreCase: true, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath)))
+                    folderPrefixes, ignoreCase: true, nameof(SongMetadata.DestinationPath), nameof(SongMetadata.PreviousDestinationPath), nameof(SongMetadata.RenamedToPath)))
                 .WithOnly(db, NameHolderColumns)
                 .ToListAsync(ct))
-            .SelectMany(h => new[] { h.DestinationPath, h.PreviousDestinationPath }.OfType<string>().Select(path => (Song: h, Path: path)))
+            .SelectMany(h => new[] { h.DestinationPath, h.PreviousDestinationPath, movedTo.GetValueOrDefault(h.Id) }.OfType<string>().Select(path => (Song: h, Path: path)))
             .ToList();
 
         var names = new LibraryFileNames(destinationPathResolver, template);

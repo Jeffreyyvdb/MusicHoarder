@@ -232,7 +232,7 @@ public class PlaylistsEndpointsTests
         row.CoverImagePath = "/covers/playlist-1.jpg";
         await db.SaveChangesAsync();
 
-        var result = await PlaylistsEndpoints.DeletePlaylist(id, db, exporter, coverStore, default);
+        var result = await PlaylistsEndpoints.DeletePlaylist(id, db, exporter, coverStore, default, Accessor(Admin));
 
         Assert.Equal(StatusCodes.Status200OK, StatusOf(result));
         Assert.Empty(await db.Playlists.ToListAsync());
@@ -325,7 +325,7 @@ public class PlaylistsEndpointsTests
             road.Id, new UpdatePlaylistRequest("Renamed", null), db, Accessor(Admin), Scope(Admin), Owner,
             new RecordingExporter(), new LibraryPlaylistExportQueue(), default)));
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.DeletePlaylist(
-            road.Id, db, new RecordingExporter(), new RecordingCoverStore(), default)));
+            road.Id, db, new RecordingExporter(), new RecordingCoverStore(), default, Accessor(Admin))));
     }
 
     [Fact]
@@ -873,9 +873,9 @@ public class PlaylistsEndpointsTests
 
         var coverStore = new RecordingCoverStore();
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
-            synced.Id, CoverUploadRequest(JpegBytes, "cover.jpg"), db, Scope(Admin), coverStore, default)));
+            synced.Id, CoverUploadRequest(JpegBytes, "cover.jpg"), db, Scope(Admin), coverStore, default, Accessor(Admin))));
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.DeletePlaylistCover(
-            synced.Id, db, Scope(Admin), coverStore, default)));
+            synced.Id, db, Scope(Admin), coverStore, default, Accessor(Admin))));
     }
 
     [Fact]
@@ -897,7 +897,7 @@ public class PlaylistsEndpointsTests
 
             // Upload JPEG.
             var uploaded = Value<PlaylistDto>(await PlaylistsEndpoints.UploadPlaylistCover(
-                created.Id, CoverUploadRequest(JpegBytes, "art.jpg"), db, Scope(Admin), coverStore, default));
+                created.Id, CoverUploadRequest(JpegBytes, "art.jpg"), db, Scope(Admin), coverStore, default, Accessor(Admin)));
             Assert.StartsWith($"/api/playlists/{created.Id}/cover?v=", uploaded.CoverUrl);
             var jpgPath = (await db.Playlists.AsNoTracking().SingleAsync(p => p.Id == created.Id)).CoverImagePath!;
             Assert.EndsWith(".jpg", jpgPath);
@@ -912,7 +912,7 @@ public class PlaylistsEndpointsTests
 
             // Replace with PNG deletes the previous .jpg file.
             var replaced = Value<PlaylistDto>(await PlaylistsEndpoints.UploadPlaylistCover(
-                created.Id, CoverUploadRequest(PngBytes, "art.png"), db, Scope(Admin), coverStore, default));
+                created.Id, CoverUploadRequest(PngBytes, "art.png"), db, Scope(Admin), coverStore, default, Accessor(Admin)));
             var pngPath = (await db.Playlists.AsNoTracking().SingleAsync(p => p.Id == created.Id)).CoverImagePath!;
             Assert.EndsWith(".png", pngPath);
             Assert.True(File.Exists(pngPath));
@@ -921,7 +921,7 @@ public class PlaylistsEndpointsTests
 
             // DELETE removes the cover file and clears CoverUrl.
             var deleted = Value<PlaylistDto>(await PlaylistsEndpoints.DeletePlaylistCover(
-                created.Id, db, Scope(Admin), coverStore, default));
+                created.Id, db, Scope(Admin), coverStore, default, Accessor(Admin)));
             Assert.Null(deleted.CoverUrl);
             Assert.False(File.Exists(pngPath));
         }
@@ -942,14 +942,14 @@ public class PlaylistsEndpointsTests
 
         var nonImage = Encoding.UTF8.GetBytes("definitely not an image");
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
-            created.Id, CoverUploadRequest(nonImage, "notes.txt"), db, Scope(Admin), coverStore, default)));
+            created.Id, CoverUploadRequest(nonImage, "notes.txt"), db, Scope(Admin), coverStore, default, Accessor(Admin))));
 
         var tooLarge = new byte[CoverUploadHelper.MaxCoverUploadBytes + 1];
         tooLarge[0] = 0xFF;
         tooLarge[1] = 0xD8;
         tooLarge[2] = 0xFF;
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
-            created.Id, CoverUploadRequest(tooLarge, "huge.jpg"), db, Scope(Admin), coverStore, default)));
+            created.Id, CoverUploadRequest(tooLarge, "huge.jpg"), db, Scope(Admin), coverStore, default, Accessor(Admin))));
     }
 
     [Fact]
@@ -968,14 +968,14 @@ public class PlaylistsEndpointsTests
 
             // Member can upload & delete cover on own playlist.
             var uploaded = Value<PlaylistDto>(await PlaylistsEndpoints.UploadPlaylistCover(
-                memberPlaylistId, CoverUploadRequest(PngBytes, "art.png"), memberDb, Scope(Member), coverStore, default));
+                memberPlaylistId, CoverUploadRequest(PngBytes, "art.png"), memberDb, Scope(Member), coverStore, default, Accessor(Member)));
             Assert.NotNull(uploaded.CoverUrl);
 
             // Member gets 404 on admin's playlist.
             Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await PlaylistsEndpoints.UploadPlaylistCover(
-                adminPlaylistId, CoverUploadRequest(PngBytes, "art.png"), memberDb, Scope(Member), coverStore, default)));
+                adminPlaylistId, CoverUploadRequest(PngBytes, "art.png"), memberDb, Scope(Member), coverStore, default, Accessor(Member))));
             Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await PlaylistsEndpoints.DeletePlaylistCover(
-                adminPlaylistId, memberDb, Scope(Member), coverStore, default)));
+                adminPlaylistId, memberDb, Scope(Member), coverStore, default, Accessor(Member))));
         }
     }
 
