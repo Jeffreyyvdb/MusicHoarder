@@ -39,16 +39,19 @@ internal static class CatalogAudioProxy
                 if (!CatalogHosts.IsGoogleVideo(audio.StreamUrl))
                     return Results.Json(new { error = "youtube_failed", message = "The resolved audio URL is not a YouTube one." }, statusCode: StatusCodes.Status422UnprocessableEntity);
 
+                var sentAt = DateTimeOffset.UtcNow;
+                var giveUp = sentAt + NotYetValidLimit;
                 upstream = await SendAsync(client, audio.StreamUrl, range, ct);
 
                 // A URL YouTube has just handed out answers 403 for its first seconds. Another one would be
-                // as fresh, so wait for this one: it usually works a little before the moment named.
-                var giveUp = DateTimeOffset.UtcNow + NotYetValidLimit;
-                while (upstream.StatusCode == HttpStatusCode.Forbidden && DateTimeOffset.UtcNow < audio.AvailableAt && DateTimeOffset.UtcNow < giveUp)
+                // as fresh, so wait for this one: it usually works a little before the moment named. What counts
+                // is when it was asked: the answer to an early question can come after that moment.
+                while (upstream.StatusCode == HttpStatusCode.Forbidden && sentAt < audio.AvailableAt && sentAt < giveUp)
                 {
                     upstream.Dispose();
                     upstream = null;
                     await Task.Delay(NotYetValidRetry, ct);
+                    sentAt = DateTimeOffset.UtcNow;
                     upstream = await SendAsync(client, audio.StreamUrl, range, ct);
                 }
 

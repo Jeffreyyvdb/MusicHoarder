@@ -393,7 +393,7 @@ public static class CatalogEndpoints
         CatalogResolveFailure.CatalogUnavailable =>
             Results.Json(new { error = "catalog_unavailable", message = ex.Message }, statusCode: StatusCodes.Status502BadGateway),
         CatalogResolveFailure.YtDlpMissing =>
-            Results.Json(new { error = "youtube_unavailable", message = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable),
+            Results.Json(new { error = "youtube_unavailable", message = showHostDetails ? ex.Message : "Songs from the catalog cannot be played on this server right now." }, statusCode: StatusCodes.Status503ServiceUnavailable),
         _ =>
             Results.UnprocessableEntity(new { error = "youtube_failed", message = showHostDetails ? ex.Message : "YouTube would not play this song. Try again in a moment." }),
     };

@@ -165,6 +165,27 @@ public class CatalogAudioProxyTests
         Assert.Equal(0, resolver.Invalidations);
     }
 
+    [Fact]
+    public async Task AnEarlyQuestion_AnsweredAfterTheUrlStartedWorking_IsAskedAgain_NotReplaced()
+    {
+        var availableAt = DateTimeOffset.UtcNow.AddSeconds(1);
+        var resolver = new FakeResolver(_ => CatalogTestData.Audio() with { AvailableAt = availableAt });
+        var asked = 0;
+        var handler = new FakeHandler(_ =>
+        {
+            if (++asked > 1)
+                return CatalogTestData.Response(HttpStatusCode.OK, [5, 5]);
+            SpinWait.SpinUntil(() => DateTimeOffset.UtcNow > availableAt);
+            return CatalogTestData.Response(HttpStatusCode.Forbidden);
+        });
+        var context = CatalogTestData.ContextWithBody();
+
+        await Stream(context, resolver, handler);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal((1, 0), (resolver.Resolves, resolver.Invalidations));
+    }
+
     [Theory]
     [InlineData("https://rr1.googlevideo.com/videoplayback?x=1\n1798322546\n", 1798322546L)]
     [InlineData("https://rr1.googlevideo.com/videoplayback?x=1\nNA\n", null)]
