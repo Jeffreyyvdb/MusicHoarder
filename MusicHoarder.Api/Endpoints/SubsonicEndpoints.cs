@@ -174,7 +174,7 @@ public static class SubsonicEndpoints
             "updateplaylist" => await HandleUpdatePlaylistAsync(
                 req, db, currentUser, scopeResolver, ownerLookup, playlistExportQueue, ct),
             "deleteplaylist" => await HandleDeletePlaylistAsync(
-                req, db, playlistExporter, playlistCoverStore, ct),
+                req, db, currentUser, playlistExporter, playlistCoverStore, ct),
 
             // Interactions
             "star" => await HandleStarAsync(
@@ -914,22 +914,33 @@ public static class SubsonicEndpoints
             if (!SubsonicIds.TryParsePlaylistId(playlistIdParam, out var existingId))
                 return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotFound, "Playlist not found.");
 
-            var existing = await db.Playlists.Include(p => p.Entries)
+            var existing = await db.Playlists.Include(p => p.Entries).Include(p => p.Collaborators)
                 .FirstOrDefaultAsync(p => p.Id == existingId, ct);
             if (existing is null)
                 return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotFound, "Playlist not found.");
+            var renames = !string.IsNullOrWhiteSpace(nameParam) && nameParam != existing.Name;
+            if (RefusePlaylistWrite(req, existing, currentUser, details: renames, tracks: true) is { } refused)
+                return refused;
             if (existing.IsSmart)
                 return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotAuthorized, "Smart playlists cannot be manually edited.");
 
             if (!string.IsNullOrWhiteSpace(nameParam))
                 existing.Name = nameParam.Length > PlaylistsEndpoints.MaxNameLength ? nameParam[..PlaylistsEndpoints.MaxNameLength] : nameParam;
 
+            // A song that stays keeps who added it, and when.
+            var kept = existing.Entries.GroupBy(e => e.SongId).ToDictionary(g => g.Key, g => g.First());
             db.PlaylistEntries.RemoveRange(existing.Entries);
             existing.Entries.Clear();
 
             var pos = 0;
             foreach (var songId in requestedSongIds.Where(playable.ContainsKey).Select(id => playable[id]).Distinct())
-                existing.Entries.Add(new PlaylistEntry { SongId = songId, Position = pos++, AddedAtUtc = now });
+                existing.Entries.Add(new PlaylistEntry
+                {
+                    SongId = songId,
+                    Position = pos++,
+                    AddedByUserId = kept.TryGetValue(songId, out var before) ? before.AddedByUserId : currentUser.UserId,
+                    AddedAtUtc = before?.AddedAtUtc ?? now,
+                });
 
             existing.UpdatedAtUtc = now;
             await db.SaveChangesAsync(ct);
@@ -955,7 +966,7 @@ public static class SubsonicEndpoints
 
             var pos = 0;
             foreach (var songId in requestedSongIds.Where(playable.ContainsKey).Select(id => playable[id]).Distinct())
-                playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = pos++, AddedAtUtc = now });
+                playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = pos++, AddedByUserId = currentUser.UserId, AddedAtUtc = now });
 
             db.Playlists.Add(playlist);
             await db.SaveChangesAsync(ct);
@@ -992,7 +1003,7 @@ public static class SubsonicEndpoints
         if (!SubsonicIds.TryParsePlaylistId(playlistIdParam, out var playlistId))
             return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotFound, "Playlist not found.");
 
-        var playlist = await db.Playlists.Include(p => p.Entries)
+        var playlist = await db.Playlists.Include(p => p.Entries).Include(p => p.Collaborators)
             .FirstOrDefaultAsync(p => p.Id == playlistId, ct);
         if (playlist is null)
             return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotFound, "Playlist not found.");
@@ -1004,6 +1015,11 @@ public static class SubsonicEndpoints
             .Distinct()
             .OrderDescending()
             .ToList();
+
+        var changesDetails = !string.IsNullOrWhiteSpace(req.Get("name")) || req.ContainsKey("comment");
+        var changesTracks = toAdd.Count > 0 || toRemoveIndices.Count > 0;
+        if (RefusePlaylistWrite(req, playlist, currentUser, changesDetails, changesTracks) is { } refused)
+            return refused;
 
         if (playlist.IsSmart && (toAdd.Count > 0 || toRemoveIndices.Count > 0))
             return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotAuthorized, "Smart playlists cannot be manually edited.");
@@ -1058,7 +1074,7 @@ public static class SubsonicEndpoints
                     continue;
                 if (!present.Add(resolvedId))
                     continue;
-                playlist.Entries.Add(new PlaylistEntry { SongId = resolvedId, Position = nextPos++, AddedAtUtc = now });
+                playlist.Entries.Add(new PlaylistEntry { SongId = resolvedId, Position = nextPos++, AddedByUserId = currentUser.UserId, AddedAtUtc = now });
             }
         }
 
@@ -1071,9 +1087,25 @@ public static class SubsonicEndpoints
         return SubsonicResponseWriter.Ok(req);
     }
 
+    /// <summary>
+    /// The playlist query filter also returns playlists the caller only collaborates on, so every write
+    /// checks the role here, by the web app's rules: the owner changes the name and description, the
+    /// owner and editors change the tracks, a viewer changes nothing.
+    /// </summary>
+    private static IResult? RefusePlaylistWrite(
+        SubsonicRequest req, Playlist playlist, ICurrentUserAccessor currentUser, bool details, bool tracks)
+    {
+        if (details && !PlaylistsEndpoints.IsPlaylistOwner(playlist, currentUser))
+            return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotAuthorized, "Only the playlist owner can change its name or description.");
+        if ((tracks || !details) && !PlaylistsEndpoints.CanEditTracks(playlist, currentUser))
+            return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotAuthorized, "Only the playlist owner and its editors can change its tracks.");
+        return null;
+    }
+
     private static async Task<IResult> HandleDeletePlaylistAsync(
         SubsonicRequest req,
         MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
         ILibraryPlaylistExporter exporter,
         IPlaylistCoverStore coverStore,
         CancellationToken ct)
@@ -1085,7 +1117,7 @@ public static class SubsonicEndpoints
         if (!SubsonicIds.TryParsePlaylistId(id, out var playlistId))
             return SubsonicResponseWriter.Error(req, SubsonicErrorCodes.NotFound, "Playlist not found.");
 
-        var result = await PlaylistsEndpoints.DeletePlaylist(playlistId, db, exporter, coverStore, ct);
+        var result = await PlaylistsEndpoints.DeletePlaylist(playlistId, db, exporter, coverStore, ct, currentUser);
         if (result is IStatusCodeHttpResult statusResult)
         {
             if (statusResult.StatusCode == StatusCodes.Status404NotFound)
