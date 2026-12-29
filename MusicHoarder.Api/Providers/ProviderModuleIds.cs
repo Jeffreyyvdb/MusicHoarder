@@ -56,7 +56,7 @@ public static class ProviderModuleIds
     // Music videos
     public const string MusicVideoYouTube = "music-video:youtube";
 
-    // Catalog search & previews
+    // Catalog
     public const string CatalogDeezer = "catalog:deezer";
     public const string CatalogYouTube = "catalog:youtube";
 

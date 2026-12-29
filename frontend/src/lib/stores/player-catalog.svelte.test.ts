@@ -4,7 +4,8 @@ import { FakeAudio, playerSong as librarySong } from '#lib/testing/fake-audio.ts
 const api = vi.hoisted(() => ({
   fetchRadio: vi.fn(async (): Promise<number[]> => []),
   reportSongPlayed: vi.fn(async () => {}),
-  resolveCatalogFullSong: vi.fn(async (_id: string) => ({}))
+  resolveCatalogFullSong: vi.fn(async (_id: string, _signal?: AbortSignal) => ({})),
+  warmCatalogSong: vi.fn(async (_id: string) => ({ started: true }))
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 const notePlayed = vi.hoisted(() => vi.fn());
@@ -18,7 +19,8 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   fetchRadio: api.fetchRadio,
   reportSongPlayed: api.reportSongPlayed,
   resolveCatalogFullSong: api.resolveCatalogFullSong,
-  toPlayerSong: vi.fn()
+  toPlayerSong: vi.fn(),
+  warmCatalogSong: api.warmCatalogSong
 }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed, songsById: new Map() }
@@ -51,6 +53,7 @@ beforeEach(() => {
   api.fetchRadio.mockReset().mockResolvedValue([]);
   api.reportSongPlayed.mockClear();
   api.resolveCatalogFullSong.mockReset().mockResolvedValue({});
+  api.warmCatalogSong.mockReset().mockResolvedValue({ started: true });
   toast.mockClear();
   toast.error.mockClear();
   notePlayed.mockClear();
@@ -69,7 +72,7 @@ describe('a catalog track', () => {
 
     await playerStore.startQueue([catalogSong('101')], 0);
 
-    expect(api.resolveCatalogFullSong).toHaveBeenCalledWith('101');
+    expect(api.resolveCatalogFullSong).toHaveBeenCalledWith('101', expect.any(AbortSignal));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(audio.src).toBe('/api/mh/api/catalog/full/101');
     expect(audio.play).toHaveBeenCalled();
@@ -105,12 +108,28 @@ describe('a catalog track', () => {
 });
 
 describe('the next catalog track', () => {
-  it('has its full version looked up while this one starts, one at a time', async () => {
+  it('is looked up ahead by the route that gives way, one at a time', async () => {
     const { playerStore, catalogSong } = await loadPlayer();
 
     await playerStore.startQueue([catalogSong('101'), catalogSong('102'), catalogSong('103')], 0);
 
-    expect(api.resolveCatalogFullSong.mock.calls.map(([id]) => id)).toEqual(['101', '102']);
+    expect(api.resolveCatalogFullSong.mock.calls.map(([id]) => id)).toEqual(['101']);
+    expect(api.warmCatalogSong.mock.calls).toEqual([['102']]);
+  });
+
+  it('is asked for again when the server was too busy', async () => {
+    vi.useFakeTimers();
+    try {
+      api.warmCatalogSong.mockResolvedValueOnce({ started: false });
+      const { playerStore, catalogSong } = await loadPlayer();
+
+      await playerStore.startQueue([catalogSong('101'), catalogSong('102')], 0);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(api.warmCatalogSong.mock.calls).toEqual([['102'], ['102']]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is not looked up when what follows is a library song', async () => {
@@ -118,7 +137,64 @@ describe('the next catalog track', () => {
 
     await playerStore.startQueue([catalogSong('101'), librarySong(5)], 0);
 
-    expect(api.resolveCatalogFullSong).toHaveBeenCalledTimes(1);
+    expect(api.warmCatalogSong).not.toHaveBeenCalled();
+  });
+});
+
+describe('a catalog track skipped while it is looked up', () => {
+  it('does not take over from the song playing when that one is picked again', async () => {
+    const { playerStore, localPlayback, catalogSong, audio } = await loadPlayer();
+    await playerStore.startQueue([catalogSong('101'), catalogSong('102')], 0);
+    let found!: (value: object) => void;
+    api.resolveCatalogFullSong.mockImplementationOnce(
+      () => new Promise((resolve) => (found = resolve))
+    );
+    localPlayback.next();
+    await vi.waitFor(() => expect(api.resolveCatalogFullSong).toHaveBeenCalledTimes(2));
+
+    await playerStore.startQueue([catalogSong('101'), catalogSong('103')], 0);
+    found({});
+    await settle();
+
+    expect(playerStore.currentSong?.id).toBe(-101);
+    expect(audio.src).toBe('/api/mh/api/catalog/full/101');
+    expect(playerStore.upNextSlice(5).map((song) => song.id)).toEqual([-103]);
+  });
+
+  it('leaves the one that is next by now looked up ahead', async () => {
+    const { playerStore, localPlayback, catalogSong } = await loadPlayer();
+    let warmed!: (value: { started: boolean }) => void;
+    api.warmCatalogSong.mockImplementationOnce(() => new Promise((resolve) => (warmed = resolve)));
+    await playerStore.startQueue([catalogSong('101'), catalogSong('102'), catalogSong('103')], 0);
+    localPlayback.next();
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(-102));
+
+    warmed({ started: true });
+    await settle();
+
+    expect(api.warmCatalogSong.mock.calls).toEqual([['102'], ['103']]);
+  });
+
+  it('has its lookup ended by the next pick, and by stopping, without a message', async () => {
+    api.resolveCatalogFullSong.mockImplementation(
+      (_id, signal) =>
+        new Promise((_, reject) =>
+          signal!.addEventListener('abort', () => reject(new Error('aborted')))
+        )
+    );
+    const { playerStore, catalogSong } = await loadPlayer();
+    const signals = () =>
+      api.resolveCatalogFullSong.mock.calls.map(([, signal]) => signal!.aborted);
+
+    void playerStore.startQueue([catalogSong('101'), catalogSong('102')], 0);
+    await vi.waitFor(() => expect(signals()).toEqual([false]));
+    void playerStore.startQueue([catalogSong('102')], 0);
+    await vi.waitFor(() => expect(signals()).toEqual([true, false]));
+    playerStore.stop();
+    await settle();
+
+    expect(signals()).toEqual([true, true]);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

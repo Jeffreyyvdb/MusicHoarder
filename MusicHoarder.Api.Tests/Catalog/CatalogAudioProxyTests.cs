@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Http;
@@ -87,6 +88,20 @@ public class CatalogAudioProxyTests
         Assert.Equal(0, context.Response.Headers.ContentRange.Count);
     }
 
+    [Fact]
+    public async Task AStreamThatGoesSilent_IsGivenUp_AfterWhatItSent()
+    {
+        var pipe = new Pipe();
+        await pipe.Writer.WriteAsync(new byte[] { 1, 2, 3 });
+        using var received = new MemoryStream();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CatalogAudioProxy.CopyAsync(pipe.Reader.AsStream(), received, TimeSpan.FromMilliseconds(50), default)
+                .WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal(new byte[] { 1, 2, 3 }, received.ToArray());
+    }
+
     private sealed class FailingStream : Stream
     {
         public override bool CanRead => true;
@@ -132,6 +147,51 @@ public class CatalogAudioProxyTests
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
         Assert.Equal(new byte[] { 5, 5 }, CatalogTestData.BodyOf(context));
     }
+
+    [Fact]
+    public async Task AUrlThatIsNotValidYet_IsWaitedFor_NotReplaced()
+    {
+        var resolver = new FakeResolver(_ => CatalogTestData.Audio() with { AvailableAt = DateTimeOffset.UtcNow.AddSeconds(10) });
+        var asked = 0;
+        var handler = new FakeHandler(_ => ++asked < 3
+            ? CatalogTestData.Response(HttpStatusCode.Forbidden)
+            : CatalogTestData.Response(HttpStatusCode.OK, [5, 5]));
+        var context = CatalogTestData.ContextWithBody();
+
+        await Stream(context, resolver, handler);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal(1, resolver.Resolves);
+        Assert.Equal(0, resolver.Invalidations);
+    }
+
+    [Fact]
+    public async Task AnEarlyQuestion_AnsweredAfterTheUrlStartedWorking_IsAskedAgain_NotReplaced()
+    {
+        var availableAt = DateTimeOffset.UtcNow.AddSeconds(1);
+        var resolver = new FakeResolver(_ => CatalogTestData.Audio() with { AvailableAt = availableAt });
+        var asked = 0;
+        var handler = new FakeHandler(_ =>
+        {
+            if (++asked > 1)
+                return CatalogTestData.Response(HttpStatusCode.OK, [5, 5]);
+            SpinWait.SpinUntil(() => DateTimeOffset.UtcNow > availableAt);
+            return CatalogTestData.Response(HttpStatusCode.Forbidden);
+        });
+        var context = CatalogTestData.ContextWithBody();
+
+        await Stream(context, resolver, handler);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal((1, 0), (resolver.Resolves, resolver.Invalidations));
+    }
+
+    [Theory]
+    [InlineData("https://rr1.googlevideo.com/videoplayback?x=1\n1798322546\n", 1798322546L)]
+    [InlineData("https://rr1.googlevideo.com/videoplayback?x=1\nNA\n", null)]
+    [InlineData("", null)]
+    public void ReadsWhenTheUrlStartsWorking(string stdout, long? expected) =>
+        Assert.Equal(expected, YtDlpAudioLocator.AvailableAtOf(stdout)?.ToUnixTimeSeconds());
 
     [Fact]
     public async Task AUrlThatIsStillRefused_AfterTheRetry_Answers502_AndTriesNoThird()

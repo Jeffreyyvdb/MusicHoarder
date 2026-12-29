@@ -19,8 +19,6 @@ public record DeezerCatalogTrack(
     string? Artists = null,
     /// <summary>Album cover (<c>album.cover_medium</c>, else <c>cover_big</c>).</summary>
     string? CoverUrl = null,
-    /// <summary>The 30-second clip. Its URL carries an expiring token, so it is never stored or sent to a client.</summary>
-    string? PreviewUrl = null,
     bool Explicit = false,
     string? AlbumId = null,
     string? ArtistId = null);
@@ -52,8 +50,7 @@ public record DeezerAlbumTrackItem(
     /// <summary>The track's own artist — differs from the album's on a compilation or a feature.</summary>
     string? Artist = null,
     string? ArtistId = null,
-    bool Explicit = false,
-    bool HasPreview = false);
+    bool Explicit = false);
 
 /// <summary>
 /// An album search hit (<c>GET /search/album</c>): enough identity to verify a match, and what a

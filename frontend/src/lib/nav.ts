@@ -37,7 +37,7 @@ import UsersRound from '@lucide/svelte/icons/users-round';
 import VolumeX from '@lucide/svelte/icons/volume-x';
 import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
-import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { canRequestMusic, canStreamCatalog, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { SHARED_WITH_ME_PATH } from '#lib/shared-with-me.ts';
@@ -202,7 +202,7 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: 'home dashboard summary recently added'
       },
       {
-        // The library and, for an account that may request music, the catalog, in one list.
+        // The library and, for everyone but the demo, the catalog, in one list.
         id: 'search',
         label: 'Search',
         href: '/search',
@@ -633,6 +633,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
       '/liked',
       // The music on this phone, opened from Your Library in the app.
       '/downloads',
+      // Albums and artists the library does not have, opened from Search.
+      ...(canStreamCatalog(user) ? [CATALOG_PATH] : []),
       // Everyone manages their own account: passkeys, signing out.
       '/settings'
     ])

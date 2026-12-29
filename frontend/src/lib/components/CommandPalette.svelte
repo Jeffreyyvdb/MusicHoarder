@@ -37,12 +37,10 @@
     commandPaletteStatus
   } from '#lib/components/command-palette-status.ts';
   import CatalogPaletteResults from '#lib/components/CatalogPaletteResults.svelte';
-  import CatalogPreviewBar from '#lib/components/CatalogPreviewBar.svelte';
-  import { catalogPreview, previewAvailable } from '#lib/catalog-preview.svelte.ts';
-  import { localPlayback, playerStore } from '#lib/stores/player.svelte.ts';
+  import { playerStore } from '#lib/stores/player.svelte.ts';
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
-  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { canRequestMusic, canStreamCatalog, isAdmin } from '#lib/auth/capabilities.ts';
   import { isApplePlatform } from '#lib/keyboard.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { sectionHref } from '#lib/components/settings/sections.ts';
@@ -171,10 +169,11 @@
   let query = $state('');
 
   // ── the catalog ─────────────────────────────────────────────────────────────
-  // Beyond the library: the admin can search the music catalog for what they typed (⌘↵, or the
-  // last row), hear a result and queue its download without leaving the palette. Only on request,
+  // Beyond the library: search the music catalog for what was typed (⌘↵, or the last row), then
+  // play a result or, for whoever may request music, add it. Only on request,
   // because every catalog search is a call to an outside service.
-  const canSearchCatalog = $derived(canRequestMusic(page.data.user));
+  const canSearchCatalog = $derived(canStreamCatalog(page.data.user));
+  const canAdd = $derived(canRequestMusic(page.data.user));
   const MIN_CATALOG_QUERY = 2;
   // Never for the easter egg or a `looping:<key>` query: the key must not leave the device.
   const offersCatalog = $derived.by(
@@ -187,7 +186,6 @@
   let highlighted = $state('');
   let catalogResults = $state<ReturnType<typeof CatalogPaletteResults> | null>(null);
   let listEl = $state<HTMLElement | null>(null);
-  const canPreview = previewAvailable();
 
   const modifierHint = $derived(isApplePlatform() ? '⌘↵' : 'Ctrl ↵');
 
@@ -213,24 +211,15 @@
     void tick().then(() => listEl?.scrollTo({ top: 0 }));
   }
 
-  // ⌘↵ / Ctrl+↵ is the catalog key: on a catalog row it adds that track, anywhere else it searches
+  // ⌘↵ / Ctrl+↵ is the catalog key: on a catalog row it adds that track for whoever may, else it searches
   // the catalog for the query. Caught on the way down, before the list's own Enter handling.
   function onKeydownCapture(event: KeyboardEvent) {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !canSearchCatalog) return;
     event.preventDefault();
     event.stopPropagation();
-    if (catalogShown && catalogResults?.addByValue(highlighted)) return;
+    if (canAdd && catalogShown && catalogResults?.addByValue(highlighted)) return;
     searchCatalog();
   }
-
-  // A preview never outlives the palette, and gives way to the library player.
-  $effect(() => {
-    if (!dialogOpen) untrack(() => catalogPreview.release());
-  });
-  $effect(() => () => catalogPreview.release());
-  $effect(() => {
-    if (localPlayback.isPlaying) untrack(() => catalogPreview.yieldToMainPlayer());
-  });
 
   // The palette reads the shared songs store rather than fetching its own copy:
   // one full-library download per session, already warm on any page that has
@@ -350,9 +339,9 @@
   const matchesShowPlayer = $derived(
     canRestorePlayer && (!hasQuery || rankBySearch(showPlayerActionIndex, terms, 1).length > 0)
   );
-  const detectedLink = $derived(canSearchCatalog ? parseMusicLink(query) : null);
+  const detectedLink = $derived(canAdd ? parseMusicLink(query) : null);
   const matchesAddLink = $derived(
-    canSearchCatalog && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
+    canAdd && !detectedLink && hasQuery && rankBySearch(actionIndex, terms, 1).length > 0
   );
   const matchesShortcutHelp = $derived(
     hasQuery && rankBySearch(shortcutHelpActionIndex, terms, 1).length > 0
@@ -683,6 +672,8 @@
             query={catalogQuery}
             onhighlight={(value) => (highlighted = value)}
             onnavigate={navigate}
+            onplay={dismiss}
+            {canAdd}
             onstatus={(message) => (catalogStatus = message)}
             onclear={() => {
               query = '';
@@ -893,18 +884,9 @@
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {statusMessage}
     </div>
-    <!-- Outside the command root: it takes Enter for its highlighted row, so a button in here
-         could not be pressed by key. -->
-    {#if catalogPreview.track}
-      <CatalogPreviewBar
-        class="border-border shrink-0 border-t px-3 pt-2 pb-3 max-md:pb-[max(12px,env(safe-area-inset-bottom))]"
-      />
-    {/if}
     {#if catalogShown}
       <p class="text-muted-foreground hidden shrink-0 border-t px-3 py-2 text-xs md:block">
-        {canPreview
-          ? `↵ to open, or preview a song · ${modifierHint} to add a song`
-          : `↵ to open, or add a song`}
+        {canAdd ? `↵ to open or play · ${modifierHint} to add a song` : `↵ to open or play`}
       </p>
     {/if}
   </Dialog.Content>

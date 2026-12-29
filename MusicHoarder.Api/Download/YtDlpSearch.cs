@@ -47,7 +47,7 @@ internal sealed record YtDlpSearchOutcome(
 }
 
 /// <summary>
-/// The YouTube search the wishlist downloader and the catalog's full-song audition share, so both
+/// The YouTube search the wishlist downloader and the catalog's playback share, so both
 /// land on the same video for the same track: query building, a flat yt-dlp search, and the
 /// <see cref="Pick"/>.
 /// </summary>

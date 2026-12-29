@@ -18,6 +18,11 @@ export function isCatalogSongId(id: number | null | undefined): boolean {
   return id != null && id < 0;
 }
 
+/** The list-sized cover Deezer's search gives, in the size Now Playing fills a screen with. */
+function playerCover(url: string | null): string | null {
+  return url?.replace(/\/250x250-(?=[^/]*$)/, '/1000x1000-') ?? null;
+}
+
 export function catalogPlayerSong(
   track: Pick<CatalogTrack, 'deezerId' | 'title' | 'artist' | 'album' | 'coverUrl'>
 ): PlayerSong {
@@ -26,7 +31,7 @@ export function catalogPlayerSong(
     title: track.title,
     artist: track.artist,
     streamUrl: catalogFullUrl(track.deezerId),
-    coverUrl: track.coverUrl,
+    coverUrl: playerCover(track.coverUrl),
     album: track.album,
     catalogId: track.deezerId
   };

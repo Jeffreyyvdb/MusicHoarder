@@ -24,6 +24,6 @@ YOURS
 • No ads, no subscription
 • Free and open source under the MIT license
 
-MusicHoarder does not sell or stream music. It plays files you already own, from a server you run.
+MusicHoarder sells no music and comes with none. It plays from a server you run: the files you own, and songs that server finds online when you search for one you don't have.
 
 Source code and setup guide: github.com/Jeffreyyvdb/MusicHoarder

@@ -79,4 +79,13 @@ public class YtDlpErrorsTests
     {
         Assert.Equal("exited 2: ERROR: something new", YtDlpErrors.Describe(2, "ERROR: something new"));
     }
+
+    [Theory]
+    [InlineData("ERROR: [youtube] x: Video unavailable. This video is not available", true)]
+    [InlineData("ERROR: [youtube] x: Private video. Sign in if you've been granted access", true)]
+    [InlineData("ERROR: [youtube] x: Video unavailable. This content isn't available, try again later. Your account has been rate-limited by YouTube for up to an hour", false)]
+    [InlineData("ERROR: [youtube] x: Sign in to confirm you're not a bot", false)]
+    [InlineData("", false)]
+    public void ARateLimit_IsNotAVideoThatIsGone(string stderr, bool gone) =>
+        Assert.Equal(gone, YtDlpErrors.LooksLikeVideoGone(stderr));
 }

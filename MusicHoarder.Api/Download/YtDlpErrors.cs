@@ -7,6 +7,9 @@ namespace MusicHoarder.Api.Download;
 /// </summary>
 public static class YtDlpErrors
 {
+    private static readonly string[] VideoGoneMessages =
+        ["Video unavailable", "This video is not available", "Private video", "video has been removed", "available in your country"];
+
     /// <summary>
     /// True when yt-dlp resolved the video but offered nothing downloadable. This is an environment
     /// problem (bot check / missing PO token / client set), never a property of the track: the same
@@ -16,6 +19,17 @@ public static class YtDlpErrors
         !string.IsNullOrWhiteSpace(stderr)
         && (stderr.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase)
             || stderr.Contains("Only images are available", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// True when this one video cannot be watched, or not from this server's country, whatever client asks:
+    /// another upload of the song may still play. YouTube words a rate limit as an unavailable video too,
+    /// and that one is about this server.
+    /// </summary>
+    public static bool LooksLikeVideoGone(string? stderr) =>
+        !string.IsNullOrWhiteSpace(stderr)
+        && !stderr.Contains("rate-limited", StringComparison.OrdinalIgnoreCase)
+        && !stderr.Contains("try again later", StringComparison.OrdinalIgnoreCase)
+        && VideoGoneMessages.Any(s => stderr.Contains(s, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Maps common yt-dlp stderr signatures to an actionable owner-facing hint. The ones that bite a

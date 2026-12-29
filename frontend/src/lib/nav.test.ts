@@ -186,11 +186,11 @@ describe('what each account may see', () => {
   const allowed = (path: string, user: Parameters<typeof allowedPathPrefixesFor>[0]) =>
     isPathAllowedFor(path, user);
 
-  it('opens the catalog pages to an admin only', () => {
+  it('opens the catalog pages to every account but the demo', () => {
     for (const path of ['/catalog/album/302127', '/catalog/artist/27']) {
       expect(allowed(path, admin), path).toBe(true);
       expect(allowed(path, demo), path).toBe(false);
-      expect(allowed(path, member), path).toBe(false);
+      expect(allowed(path, member), path).toBe(true);
     }
   });
 

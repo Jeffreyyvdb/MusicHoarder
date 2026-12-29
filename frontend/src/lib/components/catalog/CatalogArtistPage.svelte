@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { page } from '$app/state';
-  import { ChevronRight, Compass, Library, Mic2, RefreshCw } from '@lucide/svelte';
+  import { ChevronRight, Compass, Library, Mic2, RefreshCw, Search } from '@lucide/svelte';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -16,9 +16,11 @@
     type CatalogRelease
   } from '#lib/api-client.ts';
   import { releaseCaption } from '#lib/artist-discography.ts';
+  import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { buildOwnedIndex } from '#lib/catalog-match.ts';
   import { loadCatalog } from '#lib/catalog-page.svelte.ts';
+  import { warmCatalog } from '#lib/catalog-warm.ts';
   import { catalogQueueEntry } from '#lib/catalog-queue.ts';
   import { formatCompactCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -38,6 +40,14 @@
   const artist = $derived(load.state.status === 'ready' ? load.state.data : null);
   const topTracks = $derived(artist?.topTracks ?? []);
 
+  const canAdd = $derived(canRequestMusic(page.data.user));
+  /** Where a dead end leads: Discover is for whoever may ask for music. */
+  const elsewhere = $derived(
+    canAdd
+      ? { label: 'Browse Discover', icon: Compass, href: '/discover' }
+      : { label: 'Search', icon: Search, href: '/search' }
+  );
+
   $effect(() => {
     songsStore.revalidate();
   });
@@ -50,6 +60,12 @@
   const desktopBack = $derived(
     compact ? undefined : tabMemory.backTarget(page.url, page.data.user)
   );
+
+  // What Play starts with.
+  $effect(() => {
+    const first = entries[0]?.catalogId;
+    if (first) warmCatalog(first);
+  });
 
   const owned = $derived(buildOwnedIndex(songsStore.builtSongs));
   const entries = $derived(topTracks.map((track) => catalogQueueEntry(track, owned)));
@@ -183,7 +199,7 @@
       icon={Mic2}
       title="Artist not found"
       hint="The catalog has no artist under this address."
-      action={{ label: 'Browse Discover', icon: Compass, href: '/discover' }}
+      action={elsewhere}
       secondaryActions={[{ label: 'Open library', icon: Library, href: '/library' }]}
     />
   {:else if load.state.status === 'error'}
@@ -192,7 +208,7 @@
       title="Could not load this artist"
       detail={load.state.message}
       onRetry={load.retry}
-      secondaryLink={{ label: 'Browse Discover', href: '/discover' }}
+      secondaryLink={{ label: elsewhere.label, href: elsewhere.href }}
     />
   {:else if artist}
     <div class="flex flex-col gap-7 pb-6 md:gap-8 md:px-7">
@@ -353,10 +369,7 @@
             disabled: load.refreshing,
             onclick: () => void load.refresh()
           }}
-          secondaryActions={[
-            { label: 'Browse Discover', icon: Compass, href: '/discover' },
-            { label: 'Open library', icon: Library, href: '/library' }
-          ]}
+          secondaryActions={[elsewhere, { label: 'Open library', icon: Library, href: '/library' }]}
         />
       {:else if sections.length === 0}
         <p class="text-muted-foreground text-subheadline px-4 md:px-0 md:text-sm">

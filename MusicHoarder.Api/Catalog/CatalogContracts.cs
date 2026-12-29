@@ -5,9 +5,7 @@ using MusicHoarder.Api.Deezer;
 namespace MusicHoarder.Api.Catalog;
 
 /// <summary>
-/// One catalog track. Carries only whether a clip exists: the clip URL holds an expiring token and is
-/// served through <c>/api/catalog/preview/{deezerId}</c> instead. <see cref="Disc"/> and
-/// <see cref="Position"/> are set on an album's tracklist only.
+/// One catalog track. <see cref="Disc"/> and <see cref="Position"/> are set on an album's tracklist only.
 /// </summary>
 public sealed record CatalogTrack(
     string DeezerId,
@@ -17,7 +15,6 @@ public sealed record CatalogTrack(
     int DurationMs,
     string? CoverUrl,
     bool Explicit,
-    bool HasPreview,
     string? WishlistStatus,
     string? AlbumId = null,
     string? ArtistId = null,
@@ -32,7 +29,6 @@ public sealed record CatalogTrack(
         track.DurationMs,
         track.CoverUrl,
         track.Explicit,
-        !string.IsNullOrEmpty(track.PreviewUrl),
         wishlistStatus,
         track.AlbumId,
         track.ArtistId);
@@ -46,7 +42,6 @@ public sealed record CatalogTrack(
         track.DurationMs,
         album.CoverUrl,
         track.Explicit,
-        track.HasPreview,
         wishlistStatus,
         album.Id,
         track.ArtistId ?? album.ArtistId,
@@ -108,13 +103,18 @@ public sealed record CatalogArtist(
 
 public sealed record FullTrackResolveResponse(string YouTubeVideoId, string VideoTitle, int? DurationMs);
 
+/// <summary>The YouTube video a catalog track plays from.</summary>
+public sealed record CatalogVideo(string Id, string Title, int? DurationMs);
+
 /// <summary>A YouTube audio stream found for a catalog track. The URL is a signed, expiring googlevideo link.</summary>
+/// <param name="AvailableAt">Until then YouTube may answer 403 for the URL, a few seconds after handing it out; null when it named no moment.</param>
 public sealed record ResolvedAudio(
     string StreamUrl,
     string ContentType,
     string YouTubeVideoId,
     string VideoTitle,
-    int? DurationMs);
+    int? DurationMs,
+    DateTimeOffset? AvailableAt = null);
 
 public enum CatalogResolveFailure
 {
@@ -124,6 +124,8 @@ public enum CatalogResolveFailure
     YtDlpFailed,
     /// <summary>Deezer could not be reached or refused the lookup.</summary>
     CatalogUnavailable,
+    /// <summary>The chosen video cannot be watched any more, or not from here. Another one may do.</summary>
+    VideoGone,
     /// <summary>The yt-dlp binary is not there.</summary>
     YtDlpMissing,
 }
@@ -144,8 +146,6 @@ internal static partial class CatalogIds
 
 internal static class CatalogHosts
 {
-    internal static bool IsDeezerCdn(string? url) => IsHttpsHostOrSubdomain(url, "dzcdn.net");
-
     internal static bool IsGoogleVideo(string? url) => IsHttpsHostOrSubdomain(url, "googlevideo.com");
 
     internal static bool IsHostOrSubdomain(string host, string domain) =>
@@ -164,7 +164,7 @@ internal static class CatalogHosts
 }
 
 /// <summary>
-/// The client for Deezer's clip CDN and googlevideo. It is built by hand rather than taken from
+/// The client for googlevideo and YouTube Music. It is built by hand rather than taken from
 /// <c>IHttpClientFactory</c>, because ServiceDefaults gives every factory client a standard resilience
 /// handler (a 30 s total timeout and retries) that would cut a song mid-stream and replay a request
 /// after its body started. This one has no total timeout and redirects are off (a redirect could leave
@@ -179,6 +179,24 @@ internal static class CatalogHttp
 {
     internal static readonly TimeSpan HeadersTimeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>The longest a stream under way may send nothing.</summary>
+    internal static readonly TimeSpan SilenceTimeout = TimeSpan.FromSeconds(30);
+
     internal static HttpStatusCode[] PassThroughStatuses { get; } =
         [HttpStatusCode.OK, HttpStatusCode.PartialContent, HttpStatusCode.RequestedRangeNotSatisfiable];
+
+    /// <summary>Reads <paramref name="source"/> to its end, or null once it passes <paramref name="cap"/> bytes.</summary>
+    internal static async Task<byte[]?> ReadCappedAsync(Stream source, int cap, CancellationToken ct)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await source.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > cap)
+                return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
 }

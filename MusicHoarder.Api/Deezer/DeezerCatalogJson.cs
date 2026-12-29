@@ -128,11 +128,10 @@ internal static class DeezerCatalogJson
             artists = ParseContributors(track);
         }
 
-        var preview = FirstString(track, "preview");
         var isExplicit = track.TryGetProperty("explicit_lyrics", out var expl) && expl.ValueKind == JsonValueKind.True;
 
         return new DeezerCatalogTrack(id, title, artist, albumName, releaseYear, trackNumber, durationSec * 1000, isrc,
-            Artists: artists, CoverUrl: coverUrl, PreviewUrl: preview, Explicit: isExplicit,
+            Artists: artists, CoverUrl: coverUrl, Explicit: isExplicit,
             AlbumId: albumId, ArtistId: artistId);
     }
 
@@ -289,7 +288,7 @@ internal static class DeezerCatalogJson
                 tArtistId = ReadIdAsString(taEl);
             }
             tracks.Add(new DeezerAlbumTrackItem(disc, pos, t.StringOrNull("title"), ReadInt(t, "duration") * 1000,
-                ReadIdAsString(t), tArtist, tArtistId, ReadTrue(t, "explicit_lyrics"), !string.IsNullOrEmpty(t.StringOrNull("preview"))));
+                ReadIdAsString(t), tArtist, tArtistId, ReadTrue(t, "explicit_lyrics")));
         }
 
         return tracks;

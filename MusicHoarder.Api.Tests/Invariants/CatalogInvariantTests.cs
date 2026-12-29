@@ -66,7 +66,7 @@ public sealed class CatalogInvariantTests
         for (var cap = 0; cap <= 40; cap++)
             for (var length = 0; length <= cap + 20; length++)
                 scenarios.Add((cap, length));
-        const int Real = CatalogPreviewService.MaxClipBytes;
+        const int Real = 2 * 1024 * 1024;
         foreach (var length in new[] { Real - 1, Real, Real + 1, Real + 16 * 1024 })
             scenarios.Add((Real, length));
 
@@ -75,7 +75,7 @@ public sealed class CatalogInvariantTests
             var data = Enumerable.Range(0, length).Select(i => (byte)(i * 7 + 3)).ToArray();
             foreach (var chunk in cap == Real ? new[] { 1_000, 16 * 1024, 64 * 1024 } : new[] { 1, 2, 3, 7, 16 * 1024 })
             {
-                var read = await CatalogPreviewService.ReadCappedAsync(new ChunkedStream(data, chunk), cap, CancellationToken.None);
+                var read = await CatalogHttp.ReadCappedAsync(new ChunkedStream(data, chunk), cap, CancellationToken.None);
                 if (length <= cap)
                     Assert.True(read is not null && read.AsSpan().SequenceEqual(data), $"cap {cap}, {length} bytes in {chunk}-byte reads: not returned whole");
                 else
@@ -107,7 +107,7 @@ public sealed class CatalogInvariantTests
                     var resolver = new FakeResolver(i => CatalogTestData.Audio($"rr{i}.googlevideo.com"));
                     var context = CatalogTestData.ContextWithBody(range);
 
-                    var result = await CatalogAudioProxy.StreamAsync("123", context, resolver, FakeHandler.Client(handler), NullLogger.Instance, CancellationToken.None);
+                    var result = await CatalogAudioProxy.StreamAsync("123", context, resolver, FakeHandler.Client(handler), NullLogger.Instance, showHostDetails: true, CancellationToken.None);
 
                     var what = $"upstream {(int)first} then {(int)second}, Range {range ?? "none"}";
                     var stale = first is HttpStatusCode.Forbidden or HttpStatusCode.Gone;

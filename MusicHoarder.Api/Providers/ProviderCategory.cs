@@ -83,8 +83,8 @@ public static class ProviderCategories
         new(
             ProviderCategory.Catalog,
             "catalog",
-            "Catalog search & previews",
-            "Powers command-palette song search, 30-second clips and full-song auditioning.",
+            "Catalog",
+            "Finds and plays music the library does not have.",
             SupportsOrdering: false),
         new(
             ProviderCategory.ArtistDiscography,

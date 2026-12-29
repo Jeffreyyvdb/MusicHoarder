@@ -52,7 +52,6 @@ const sampleArtist: CatalogArtistProfile = {
       coverUrl: null,
       durationMs: 238_000,
       explicit: false,
-      hasPreview: false,
       wishlistStatus: null,
       disc: 1,
       position: 2

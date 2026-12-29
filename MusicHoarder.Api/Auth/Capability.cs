@@ -23,7 +23,7 @@ public enum Capability
 
     /// <summary>
     /// May ask for music and manage their own wishlist: paste a link, subscribe to a Deezer, YouTube
-    /// or archived Spotify playlist, add from the catalog search, follow an artist, get an album.
+    /// or archived Spotify playlist, keep a song from the catalog, follow an artist, get an album.
     ///
     /// <para>
     /// A holder's requests are fetched into their own library (<see cref="Persistence.DownloadOwners"/>),
@@ -31,8 +31,8 @@ public enum Capability
     /// (<see cref="Wishlist.MemberRequests.CanBeStored"/>). The request routes carry
     /// <c>RequireMusicRequest()</c> or <c>RequireCapability(DownloadMusic)</c>, and each write has its
     /// rule in <see cref="Middleware.MemberWriteGuardMiddleware"/>. What stays the admin's on those
-    /// surfaces: the download trigger, album completion, the catalog's full-song audition, the
-    /// artist catalog link, and everything read through the library owner's Spotify account.
+    /// surfaces: the download trigger, album completion, the artist catalog link, and everything read
+    /// through the library owner's Spotify account.
     /// </para>
     /// </summary>
     DownloadMusic = 1 << 0,

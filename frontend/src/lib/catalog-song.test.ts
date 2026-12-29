@@ -13,7 +13,6 @@ const track = (overrides: Partial<CatalogTrack> = {}): CatalogTrack => ({
   durationMs: 224_000,
   coverUrl: 'https://cdn.example/cover.jpg',
   explicit: false,
-  hasPreview: true,
   wishlistStatus: null,
   ...overrides
 });
@@ -29,6 +28,12 @@ describe('a catalog track as a player entry', () => {
       album: 'Discovery',
       catalogId: '3135556'
     });
+  });
+
+  it('carries a cover large enough for Now Playing', () => {
+    const at = (size: string) => `https://cdn.example/images/cover/ab12/${size}-000000-80-0-0.jpg`;
+    expect(catalogPlayerSong(track({ coverUrl: at('250x250') })).coverUrl).toBe(at('1000x1000'));
+    expect(catalogPlayerSong(track({ coverUrl: null })).coverUrl).toBeNull();
   });
 
   it('is not a song a Next is recorded as a skip of', () => {

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using Microsoft.Extensions.Primitives;
 using MusicHoarder.Api.Endpoints;
@@ -11,12 +12,18 @@ namespace MusicHoarder.Api.Catalog;
 /// </summary>
 internal static class CatalogAudioProxy
 {
+    private static readonly TimeSpan NotYetValidRetry = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The longest wait for a fresh URL to start working, whatever moment YouTube named.</summary>
+    private static readonly TimeSpan NotYetValidLimit = TimeSpan.FromSeconds(15);
+
     internal static async Task<IResult> StreamAsync(
         string deezerId,
         HttpContext context,
         ICatalogAudioResolver resolver,
         CatalogHttpClient http,
         ILogger logger,
+        bool showHostDetails,
         CancellationToken ct)
     {
         var range = context.Request.Headers.Range;
@@ -32,10 +39,21 @@ internal static class CatalogAudioProxy
                 if (!CatalogHosts.IsGoogleVideo(audio.StreamUrl))
                     return Results.Json(new { error = "youtube_failed", message = "The resolved audio URL is not a YouTube one." }, statusCode: StatusCodes.Status422UnprocessableEntity);
 
-                using var headersBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                headersBudget.CancelAfter(CatalogHttp.HeadersTimeout);
-                upstream = await client.SendAsync(
-                    BuildUpstreamRequest(audio.StreamUrl, range), HttpCompletionOption.ResponseHeadersRead, headersBudget.Token);
+                var sentAt = DateTimeOffset.UtcNow;
+                var giveUp = sentAt + NotYetValidLimit;
+                upstream = await SendAsync(client, audio.StreamUrl, range, ct);
+
+                // A URL YouTube has just handed out answers 403 for its first seconds. Another one would be
+                // as fresh, so wait for this one: it usually works a little before the moment named. What counts
+                // is when it was asked: the answer to an early question can come after that moment.
+                while (upstream.StatusCode == HttpStatusCode.Forbidden && sentAt < audio.AvailableAt && sentAt < giveUp)
+                {
+                    upstream.Dispose();
+                    upstream = null;
+                    await Task.Delay(NotYetValidRetry, ct);
+                    sentAt = DateTimeOffset.UtcNow;
+                    upstream = await SendAsync(client, audio.StreamUrl, range, ct);
+                }
 
                 if (attempt == 0 && IsStaleUrlStatus(upstream.StatusCode))
                 {
@@ -56,12 +74,13 @@ internal static class CatalogAudioProxy
             }
 
             CopyHeaders(upstream, context.Response);
-            await upstream.Content.CopyToAsync(context.Response.Body, ct);
+            await using var audioStream = await upstream.Content.ReadAsStreamAsync(ct);
+            await CopyAsync(audioStream, context.Response.Body, CatalogHttp.SilenceTimeout, ct);
             return Results.Empty;
         }
         catch (CatalogResolveException ex)
         {
-            return CatalogEndpoints.ResolveFailure(ex);
+            return CatalogEndpoints.ResolveFailure(ex, showHostDetails);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -80,6 +99,38 @@ internal static class CatalogAudioProxy
         finally
         {
             upstream?.Dispose();
+        }
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, string url, StringValues range, CancellationToken ct)
+    {
+        using var headersBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headersBudget.CancelAfter(CatalogHttp.HeadersTimeout);
+        return await client.SendAsync(BuildUpstreamRequest(url, range), HttpCompletionOption.ResponseHeadersRead, headersBudget.Token);
+    }
+
+    /// <summary>
+    /// Copies until the end, and gives up on a source that sends nothing for <paramref name="silence"/>.
+    /// Only reading is timed: a paused player may leave its side unread for as long as it likes.
+    /// </summary>
+    internal static async Task CopyAsync(Stream source, Stream destination, TimeSpan silence, CancellationToken ct)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            while (true)
+            {
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                patience.CancelAfter(silence);
+                var read = await source.ReadAsync(buffer, patience.Token);
+                if (read == 0)
+                    return;
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

@@ -17,7 +17,6 @@ const trackWith = (wishlistStatus: string | null = null): CatalogTrack => ({
   durationMs: 200_000,
   coverUrl: null,
   explicit: false,
-  hasPreview: true,
   wishlistStatus
 });
 

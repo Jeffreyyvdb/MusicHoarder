@@ -4,10 +4,10 @@ import { messageOf } from '#lib/artist-discography.ts';
 import { wishlistLabel } from '#lib/catalog-status.ts';
 import { toast } from 'svelte-sonner';
 
-// Adding catalog tracks to the wishlist, shared by the palette's results and its preview bar, so
-// both show the same state for a track and an add from either is one request.
+// Adding catalog tracks to the wishlist, shared by every catalog row and Now Playing, so
+// all show the same state for a track and an add from any of them is one request.
 
-/** The last search's tracks, so the preview bar can add the track it is playing. */
+/** The tracks shown so far, so Now Playing can add the one it is playing. */
 let known = $state.raw<ReadonlyMap<string, CatalogTrack>>(new Map());
 let adding = $state.raw<ReadonlySet<string>>(new Set());
 /** The wishlist status each track was left in by an add made here. */
@@ -15,7 +15,7 @@ let added = $state.raw<ReadonlyMap<string, string>>(new Map());
 
 /**
  * A search's tracks. They are added to what is known rather than replacing it, so the track the
- * preview bar is playing stays addable after a search that no longer lists it. A track's fresh
+ * player is on stays addable after a search that no longer lists it. A track's fresh
  * wishlist status also replaces the one an earlier add left here (a queued download may since
  * have found nothing, and must be addable again), unless an add for it is still under way.
  */

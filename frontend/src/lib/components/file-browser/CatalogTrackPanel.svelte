@@ -1,5 +1,6 @@
 <script lang="ts">
   import { CircleCheck, ListMusic, Plus } from '@lucide/svelte';
+  import { page } from '$app/state';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -12,6 +13,7 @@
   import NowPlayingSourceLink from '#lib/components/file-browser/now-playing/NowPlayingSourceLink.svelte';
   import { buildQueuePreview } from '#lib/components/file-browser/now-playing/queue-preview.ts';
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
+  import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import type { DetailMode } from '#lib/stores/song-detail.svelte.ts';
@@ -54,7 +56,9 @@
     });
   });
 
-  const track = $derived(catalogAdds.track(song.catalogId));
+  const track = $derived(
+    canRequestMusic(page.data.user) ? catalogAdds.track(song.catalogId) : undefined
+  );
   const addLabel = $derived(track ? catalogAdds.labelOf(track) : null);
 </script>
 

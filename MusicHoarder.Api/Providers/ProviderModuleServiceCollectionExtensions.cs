@@ -372,7 +372,7 @@ public static class ProviderModuleServiceCollectionExtensions
             ProviderModuleIds.CatalogDeezer,
             ProviderCategory.Catalog,
             "Deezer",
-            "Command-palette track search and 30-second audio clips.",
+            "Search, album pages and artist pages for music the library does not have.",
             () => 100,
             () => true,
             supportsOrdering: false));
@@ -381,7 +381,7 @@ public static class ProviderModuleServiceCollectionExtensions
             ProviderModuleIds.CatalogYouTube,
             ProviderCategory.Catalog,
             "YouTube (yt-dlp)",
-            "Full-song audition streams proxied from YouTube inside the command palette.",
+            "Plays songs the library does not have, streamed from YouTube.",
             () => 200,
             () => true,
             supportsOrdering: false));
