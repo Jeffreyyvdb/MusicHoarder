@@ -55,6 +55,7 @@ public sealed class LibraryPathTemplate
         FoldersNameYear = parts.SkipLast(1).Any(p => Fields(p).Contains(LibraryPathField.Year));
         FoldersJoinArtistAndAlbum = !parts.SkipLast(1).Any(p => Fields(p, alsoOptional: false).Contains(LibraryPathField.AlbumArtist) && !Fields(p).Contains(LibraryPathField.Album));
         FileNamesTrack = Fields(parts[^1]).Contains(LibraryPathField.Track);
+        FileNamesArtist = Fields(parts[^1]).Contains(LibraryPathField.Artist);
     }
 
     /// <summary>What MusicHoarder has always written.</summary>
@@ -75,6 +76,8 @@ public sealed class LibraryPathTemplate
     public bool FoldersJoinArtistAndAlbum { get; }
 
     public bool FileNamesTrack { get; }
+
+    public bool FileNamesArtist { get; }
 
     /// <summary>An empty text is the default template.</summary>
     /// <exception cref="FormatException">The template is not valid. The message says why, for whoever typed it.</exception>
