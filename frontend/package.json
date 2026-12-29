@@ -25,7 +25,7 @@
     "release:dry": "semantic-release --dry-run --no-ci"
   },
   "dependencies": {
-    "@lucide/svelte": "^1.94.0",
+    "@lucide/svelte": "^1.96.0",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/auto-instrumentations-node": "^0.85.0",
     "@opentelemetry/exporter-trace-otlp-grpc": "^0.303.0",
@@ -42,7 +42,7 @@
     "mode-watcher": "^1.1.0",
     "svelte-sonner": "^1.2.3",
     "tailwind-merge": "^3.7.3",
-    "tailwind-variants": "^4.1.0"
+    "tailwind-variants": "^4.2.0"
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.4",
