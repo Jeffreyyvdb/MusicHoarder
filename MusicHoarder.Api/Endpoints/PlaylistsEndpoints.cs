@@ -949,12 +949,12 @@ public static class PlaylistsEndpoints
         ILibraryPlaylistExporter exporter,
         IPlaylistCoverStore coverStore,
         CancellationToken ct,
-        ICurrentUserAccessor? currentUser = null)
+        ICurrentUserAccessor currentUser)
     {
         var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
-        if (currentUser is not null && !IsPlaylistOwner(playlist, currentUser))
+        if (!IsPlaylistOwner(playlist, currentUser))
             return OwnerOnlyForbidden();
         var source = await ImportedSourceAsync(db, playlist, ct);
         if (playlist.WishlistSourceId is not null && source is null)
@@ -999,7 +999,7 @@ public static class PlaylistsEndpoints
         ILibraryScopeResolver scopeResolver,
         IPlaylistCoverStore coverStore,
         CancellationToken ct,
-        ICurrentUserAccessor? currentUser = null)
+        ICurrentUserAccessor currentUser)
     {
         var (form, formError) = await CoverUploadHelper.ReadMultipartFormAsync(httpRequest, ct);
         if (form is null)
@@ -1011,7 +1011,7 @@ public static class PlaylistsEndpoints
             .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
-        if (currentUser is not null && !IsPlaylistOwner(playlist, currentUser))
+        if (!IsPlaylistOwner(playlist, currentUser))
             return OwnerOnlyForbidden();
 
         var source = await ImportedSourceAsync(db, playlist, ct);
@@ -1047,7 +1047,7 @@ public static class PlaylistsEndpoints
         ILibraryScopeResolver scopeResolver,
         IPlaylistCoverStore coverStore,
         CancellationToken ct,
-        ICurrentUserAccessor? currentUser = null)
+        ICurrentUserAccessor currentUser)
     {
         var playlist = await db.Playlists
             .Include(p => p.Entries)
@@ -1055,7 +1055,7 @@ public static class PlaylistsEndpoints
             .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
-        if (currentUser is not null && !IsPlaylistOwner(playlist, currentUser))
+        if (!IsPlaylistOwner(playlist, currentUser))
             return OwnerOnlyForbidden();
 
         var source = await ImportedSourceAsync(db, playlist, ct);
@@ -1589,10 +1589,10 @@ public static class PlaylistsEndpoints
         return false;
     }
 
-    private static bool IsPlaylistOwner(Playlist playlist, ICurrentUserAccessor currentUser) =>
+    internal static bool IsPlaylistOwner(Playlist playlist, ICurrentUserAccessor currentUser) =>
         currentUser.UserId == Guid.Empty || playlist.OwnerUserId == currentUser.UserId;
 
-    private static bool CanEditTracks(Playlist playlist, ICurrentUserAccessor currentUser) =>
+    internal static bool CanEditTracks(Playlist playlist, ICurrentUserAccessor currentUser) =>
         IsPlaylistOwner(playlist, currentUser)
         || playlist.Collaborators.Any(c => c.UserId == currentUser.UserId && c.Role == PlaylistCollaboratorRole.Editor);
 

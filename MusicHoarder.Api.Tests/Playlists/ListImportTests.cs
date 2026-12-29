@@ -216,7 +216,7 @@ public sealed class ListImportTests
 
         Assert.Equal([id], again.PlaylistIds);
         await using var after = Context(Member);
-        await PlaylistsEndpoints.DeletePlaylist(id, after, new PlaylistsEndpointsTests.RecordingExporter(), new PlaylistsEndpointsTests.RecordingCoverStore(), default);
+        await PlaylistsEndpoints.DeletePlaylist(id, after, new PlaylistsEndpointsTests.RecordingExporter(), new PlaylistsEndpointsTests.RecordingCoverStore(), default, Accessor(Member));
         Assert.Empty(await after.Playlists.ToListAsync());
         Assert.Empty(await after.WishlistSources.ToListAsync());
         Assert.Equal(2, await after.WishlistItems.CountAsync());

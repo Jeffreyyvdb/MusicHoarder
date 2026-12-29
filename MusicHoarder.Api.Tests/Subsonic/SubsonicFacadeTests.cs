@@ -856,6 +856,62 @@ public sealed class SubsonicFacadeTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(PlaylistCollaboratorRole.Viewer)]
+    [InlineData(PlaylistCollaboratorRole.Editor)]
+    public async Task Playlists_CollaboratorsHaveTheSameRightsAsInTheWebApp(PlaylistCollaboratorRole role)
+    {
+        var mq = $"apiKey={Uri.EscapeDataString(await IssueTokenAsync(_member))}&f=json";
+        var sharedId = SubsonicIds.ForSong(_ownerSharedSong.Id);
+        var memberSongId = SubsonicIds.ForSong(_memberOwnSong.Id);
+        int id;
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var playlist = new Playlist { OwnerUserId = _owner.Id, Name = "Mine", Description = "Private", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+            playlist.Entries.Add(new PlaylistEntry { SongId = _ownerSharedSong.Id, Position = 0, AddedByUserId = _owner.Id, AddedAtUtc = DateTime.UtcNow });
+            playlist.Collaborators.Add(new PlaylistCollaborator { UserId = _member.Id, Role = role, InvitedByUserId = _owner.Id, AddedAtUtc = DateTime.UtcNow });
+            db.Playlists.Add(playlist);
+            await db.SaveChangesAsync();
+            id = playlist.Id;
+        }
+        var pl = SubsonicIds.ForPlaylist(id);
+
+        Assert.Equal("ok", await StatusAsync($"/rest/getPlaylist.view?id={pl}&{mq}"));
+        foreach (var refused in new[]
+        {
+            $"/rest/deletePlaylist.view?id={pl}",
+            $"/rest/updatePlaylist.view?playlistId={pl}&name=Taken",
+            $"/rest/updatePlaylist.view?playlistId={pl}&comment=Taken",
+            $"/rest/updatePlaylist.view?playlistId={pl}&name=Taken&songIndexToRemove=0",
+            $"/rest/createPlaylist.view?playlistId={pl}&name=Taken&songId={memberSongId}",
+        })
+            Assert.Equal("failed", await StatusAsync($"{refused}&{mq}"));
+
+        var editor = role == PlaylistCollaboratorRole.Editor;
+        var expected = editor ? "ok" : "failed";
+        Assert.Equal(expected, await StatusAsync($"/rest/updatePlaylist.view?playlistId={pl}&songIdToAdd={memberSongId}&{mq}"));
+        Assert.Equal(expected, await StatusAsync($"/rest/createPlaylist.view?playlistId={pl}&songId={memberSongId}&songId={sharedId}&{mq}"));
+        Assert.Equal(editor ? [(_memberOwnSong.Id, _member.Id), (_ownerSharedSong.Id, _owner.Id)] : [(_ownerSharedSong.Id, _owner.Id)], await EntriesAsync());
+        Assert.Equal(expected, await StatusAsync($"/rest/updatePlaylist.view?playlistId={pl}&songIndexToRemove=0&{mq}"));
+        Assert.Equal([(_ownerSharedSong.Id, _owner.Id)], await EntriesAsync());
+
+        async Task<string?> StatusAsync(string url)
+        {
+            using var doc = JsonDocument.Parse(await _client.GetStringAsync(url));
+            return doc.RootElement.GetProperty("subsonic-response").GetProperty("status").GetString();
+        }
+
+        async Task<List<(int, Guid)>> EntriesAsync()
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var playlist = await db.Playlists.IgnoreQueryFilters().AsNoTracking().Include(p => p.Entries).SingleAsync(p => p.Id == id);
+            Assert.Equal(("Mine", "Private"), (playlist.Name, playlist.Description));
+            return playlist.Entries.OrderBy(e => e.Position).Select(e => (e.SongId, e.AddedByUserId!.Value)).ToList();
+        }
+    }
+
     // -------------------------------------------------------------------------
     // 8. Guardrails: Demo read-only and Member capability checks (GET & POST)
     // -------------------------------------------------------------------------
