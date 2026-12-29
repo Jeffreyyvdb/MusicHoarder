@@ -49,7 +49,7 @@ dependencies {
     implementation "androidx.media3:media3-cast:$media3Version"
     implementation "androidx.media3:media3-datasource-okhttp:$media3Version"
     implementation 'com.google.android.gms:play-services-cast-framework:22.0.0'
-    implementation 'androidx.mediarouter:mediarouter:1.7.0'
+    implementation 'androidx.mediarouter:mediarouter:1.9.1'
     implementation "androidx.annotation:annotation-experimental:1.6.0"
     implementation "androidx.work:work-runtime:2.12.0"
     // The widget codec and store are plain Java; android.jar's org.json only stubs under JUnit.
