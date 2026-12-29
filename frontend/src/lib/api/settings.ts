@@ -83,7 +83,7 @@ export interface SettingsResponse {
   lyricsTranscription: SettingsLyricsTranscriptionView;
   lyricsTranslation?: SettingsLyricsTranslationView;
   downloads: SettingsDownloadsView;
-  /** Null with hosted storage, which has no library folder. Absent from a server that predates the setting. */
+  /** Null for non-admins, and with hosted storage, which has no library folder. Absent from a server that predates the setting. */
   libraryOutput?: SettingsLibraryOutputView | null;
   updatedAtUtc: string | null;
   setupWizardCompleted?: boolean;
