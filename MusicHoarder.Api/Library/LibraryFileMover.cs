@@ -193,6 +193,7 @@ public sealed class LibraryFileMover(
             .ToListAsync(ct);
         var identities = await LibraryAlbumIdentities.ElectAsync(db, albumIdentities, options.CurrentValue, WellKnownUsers.OwnerId, ct);
         var playedElsewhere = await PathsPlayedAsSourceAsync(ct);
+        var shared = await PathsOfMoreSongsAsync(ct);
 
         var names = new LibraryFileNames(resolver, template);
         foreach (var song in songs)
@@ -208,7 +209,7 @@ public sealed class LibraryFileMover(
             // Anything else is about to be built, which names it.
             if (song.LibraryBuildStatus != LibraryBuildStatus.Done || song.DestinationPath is not { } from
                 || song.PreviousDestinationPath is not null || song.LibraryPathTemplate == template.Stored
-                || playedElsewhere[from].Any())
+                || playedElsewhere[from].Any() || shared.Contains(from))
             {
                 continue;
             }
@@ -274,6 +275,21 @@ public sealed class LibraryFileMover(
         };
     }
 
+    // A file that two rows point at, such as a retired copy that kept its path. Neither may take it along.
+    private async Task<HashSet<string>> PathsOfMoreSongsAsync(CancellationToken ct)
+    {
+        var rows = await db.Songs.IgnoreQueryFilters()
+            .Where(s => s.DeletedAtUtc == null && (s.DestinationPath != null || s.PreviousDestinationPath != null))
+            .Select(s => new { s.Id, s.DestinationPath, s.PreviousDestinationPath })
+            .ToListAsync(ct);
+        return rows
+            .SelectMany(r => new[] { r.DestinationPath, r.PreviousDestinationPath }.OfType<string>().Distinct())
+            .GroupBy(path => path)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet();
+    }
+
     // A song in another library can play a library file as its source, and may spell the path in another
     // case on a share that ignores it. Moving the file would take it away from that song.
     private async Task<ILookup<string, int>> PathsPlayedAsSourceAsync(CancellationToken ct)
@@ -296,7 +312,7 @@ public sealed class LibraryFileMover(
         if (fileSystem.File.Exists(to))
         {
             // A file MusicHoarder does not know, or one whose own move failed. Both stay.
-            var other = names.Free(to, move.Song, isUnknownFile: path =>
+            var other = names.Free(move.Wanted, move.Song, isUnknownFile: path =>
                 !string.Equals(path, from, StringComparison.OrdinalIgnoreCase) && fileSystem.File.Exists(path));
             logger.LogWarning("{To} is already a file in the library folder; song {SongId} gets {Other}", to, songId, other);
             names.Release(to, songId);

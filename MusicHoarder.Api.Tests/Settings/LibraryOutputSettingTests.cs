@@ -91,6 +91,15 @@ public class LibraryOutputSettingTests
         Assert.Null(await TemplateAsync(http));
     }
 
+    [Fact]
+    public async Task ADemoVisitor_DoesNotSeeTheTemplate()
+    {
+        await using var app = await StartAsync("Folders", TestCurrentUserAccessor.DemoUser);
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        Assert.Null(await TemplateAsync(http));
+    }
+
     private static async Task<T> PostAsync<T>(HttpClient http, string what, string pathTemplate)
     {
         using var response = await http.PostAsJsonAsync($"/api/settings/library-path/{what}", new { pathTemplate });
@@ -104,7 +113,7 @@ public class LibraryOutputSettingTests
         return output.ValueKind == JsonValueKind.Null ? null : output.GetProperty("pathTemplate").GetString();
     }
 
-    private static async Task<WebApplication> StartAsync(string storageMode)
+    private static async Task<WebApplication> StartAsync(string storageMode, CurrentUser? user = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
@@ -120,7 +129,7 @@ public class LibraryOutputSettingTests
         builder.Services.RemoveAll<IHostedService>();
         var database = "library-output-" + Guid.NewGuid();
         builder.Services.AddDbContext<MusicHoarderDbContext>(options => options.UseInMemoryDatabase(database));
-        builder.Services.AddScoped<ICurrentUserAccessor>(_ => new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
+        builder.Services.AddScoped<ICurrentUserAccessor>(_ => new TestCurrentUserAccessor(user ?? TestCurrentUserAccessor.OwnerUser));
         var app = builder.Build();
         app.MapSettingsEndpoints();
         await app.StartAsync();
