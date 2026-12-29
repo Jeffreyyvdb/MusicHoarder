@@ -448,6 +448,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Artists.ArtistDiscographyService>();
         services.AddScoped<Library.SongReportService>();
         services.AddScoped<Library.ReplacedSongState>();
+        services.AddScoped<Library.ArrivalWishes>();
         services.AddScoped<Artists.IArtistReleaseNotifier, Artists.ArtistReleaseNotifier>();
         services.AddScoped<Artists.ArtistMonitorSweep>();
         services.AddHostedService<Artists.ArtistMonitorBackgroundService>();

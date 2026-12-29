@@ -1142,6 +1142,10 @@ let airPlayWireless = false;
 
 /** Standby deck preloading and active crossfade state (web only; native uses its own engine). */
 const PRELOAD_LEAD_SECONDS = 15;
+/** Before any preload or crossfade of the next song starts. */
+const ENDS_SOON_SECONDS = 30;
+/** From the element's own reports, because `currentTime` stands still while the page is hidden. */
+let endsSoon = $state(false);
 const CROSSFADE_TICK_MS = 50;
 
 interface StandbyDeckState {
@@ -1651,6 +1655,7 @@ function attachDeckListeners(el: PlayerAudio) {
       return;
     }
     lastPlayedPosition = el.currentTime;
+    endsSoon = el.duration - el.currentTime < ENDS_SOON_SECONDS;
     if (trackRetries > 0 && lastPlayedPosition > retriedFrom + RETRY_BUDGET_RESET_S) {
       trackRetries = 0;
     }
@@ -1966,8 +1971,10 @@ async function loadAndPlay(song: PlayerSong, step?: 'next' | 'previous') {
   warmNextCatalogSong();
 }
 
+type CatalogEntry = PlayerSong & { catalogId: string };
+
 async function catalogPreflight(
-  song: PlayerSong & { catalogId: string },
+  song: CatalogEntry,
   signal: AbortSignal
 ): Promise<{ title: string; description?: string } | null> {
   const { ApiError, resolveCatalogFullSong } = cachedPlayerApi ?? (await loadPlayerApi());
@@ -3698,6 +3705,44 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
   });
 }
 
+/**
+ * Songs of the queue that stream from the catalog become the library's own copy once there is one.
+ * The song on the element plays on as it is: a new source would interrupt it. It is not always the
+ * queue's place, which moves ahead while a pick is looked up and comes back when that is dropped.
+ */
+function adoptArrived(libraryCopyOf: (song: CatalogEntry) => ApiSong | undefined) {
+  untrack(() => {
+    const own = new Map<PlayerSong, PlayerSong>();
+    const swap = (item: PlayerSong): PlayerSong => {
+      if (!isCatalogSong(item)) return item;
+      const done = own.get(item);
+      if (done) return done;
+      const row = libraryCopyOf(item);
+      if (!row) return item;
+      const copy = toPlayerSong(row, artistOfSong(row));
+      if (addedByHand.has(item)) addedByHand.add(copy);
+      own.set(item, copy);
+      return copy;
+    };
+    const pick = queue[queueIndex];
+    const playing = currentSong;
+    const playingAt = playing ? songIndexNear(queue, playing.id, queueIndex) : -1;
+    const next = queue.map((item, at) =>
+      at === queueIndex || at === playingAt ? item : swap(item)
+    );
+    if (own.size === 0) return;
+    queue = next;
+    // Its places are not the queue's, so every entry of those two songs waits here.
+    if (unshuffledQueue)
+      unshuffledQueue = unshuffledQueue.map((item) =>
+        item.id === pick?.id || item.id === playing?.id ? item : swap(item)
+      );
+    resetStandbyDeck();
+    refreshActionHandlers();
+    sync?.changed();
+  });
+}
+
 /** This device's own playback, as a report to the session describes it. */
 export interface LocalPlaybackState {
   /**
@@ -3857,6 +3902,12 @@ export const localPlayback = {
   adopt: adoptQueue,
   /** The library's rows arrived (or changed): stand-ins from a pick-up become their rows. */
   hydrate: hydrateStandIns,
+  /** The library changed: catalog songs of the queue it has now play from it. */
+  adoptArrived,
+  hasCatalogUpNext: (): boolean =>
+    queue.some((song, index) => index !== queueIndex && isCatalogSong(song)),
+  /** Close enough to the end that what follows is about to be loaded. */
+  endsSoon: (): boolean => endsSoon,
   /** The session just moved to another device: show it, even if the bar was hidden. */
   revealMiniPlayer(): void {
     miniPlayerDismissed = false;

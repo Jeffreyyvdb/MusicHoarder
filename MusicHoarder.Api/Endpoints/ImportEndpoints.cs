@@ -9,8 +9,10 @@ using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Spotify;
@@ -138,6 +140,11 @@ public static class ImportEndpoints
             .WithSummary("Queue a resolved track for download (creates a wishlist item and triggers a download sweep).")
             .RequireMusicRequest();
 
+        group.MapDelete("/{wishlistItemId:int}/like", WithdrawLike)
+            .WithName("ImportWithdrawLike")
+            .WithSummary("Take back a like that waits for its song. Names the song when it has arrived, whose own like is then the one to remove.")
+            .RequireMusicRequest();
+
         group.MapPost("/upload", UploadAudio)
             .WithName("UploadAudio")
             .WithSummary("Upload a local audio file into managed staging and trigger an immediate scan.")
@@ -149,6 +156,24 @@ public static class ImportEndpoints
         return app;
     }
 
+    internal static async Task<IResult> WithdrawLike(int wishlistItemId, MusicHoarderDbContext db, CancellationToken ct)
+    {
+        // The save waits for an arrival being settled, so the song read after it is the one that got the like.
+        var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == wishlistItemId, ct);
+        if (item is null)
+            return Results.NotFound(new { error = "not_found", message = "That request is gone." });
+        item.LikeOnArrivalAtUtc = null;
+        db.Entry(item).Property(w => w.LikeOnArrivalAtUtc).IsModified = true;
+        await db.SaveChangesAsync(ct);
+        var linked = await db.WishlistItems.Where(w => w.Id == wishlistItemId)
+            .Select(w => new { w.OwnerUserId, w.DownloadedSongId }).FirstOrDefaultAsync(ct);
+        if (linked?.DownloadedSongId is not { } linkedId)
+            return Results.Ok(new { songId = (int?)null });
+        // The like went to the song that stands for a duplicate, so that is the one to name.
+        var shown = await PlaylistTracks.PlayableForOwnerAsync(db, linked.OwnerUserId, [linkedId], ct);
+        return Results.Ok(new { songId = (int?)shown.GetValueOrDefault(linkedId, linkedId) });
+    }
+
     internal static async Task<IResult> ImportTrack(
         ImportTrackRequest body,
         MusicHoarderDbContext db,
@@ -157,7 +182,8 @@ public static class ImportEndpoints
         IDeezerCatalogService deezer,
         IOptionsMonitor<MusicEnricherOptions> options,
         CancellationToken ct,
-        IYouTubeMetadataResolver? youTubeProbe = null)
+        IYouTubeMetadataResolver? youTubeProbe = null,
+        ArrivalWishes? wishes = null)
     {
         var opts = options.CurrentValue;
         var showsHostDetails = HostDetails.VisibleTo(currentUser.User);
@@ -177,6 +203,32 @@ public static class ImportEndpoints
                     ? "No download directory is configured (MusicEnricher:DownloadDirectory)."
                     : "Downloads are not configured on this server.",
             });
+
+        // The like lands on the song later, so it asks now for the right that liking a song takes.
+        if (body.Like && currentUser.User is { } liker && !liker.Can(Capability.TrackListening))
+            return Results.Json(
+                new { error = "capability_required", capability = nameof(Capability.TrackListening) },
+                statusCode: StatusCodes.Status403Forbidden);
+
+        if (body.PlaylistId is { } playlistId)
+        {
+            var playlist = await db.Playlists.AsNoTracking().Include(p => p.Collaborators).FirstOrDefaultAsync(p => p.Id == playlistId, ct);
+            if (playlist is null)
+                return Results.NotFound(new { error = "playlist_not_found", message = "That playlist is gone." });
+            if (!playlist.TracksEditableBy(currentUser.UserId))
+                return PlaylistsEndpoints.EditorOnlyForbidden();
+            if (playlist.IsSmart)
+                return Results.Conflict(new { error = "smart_playlist", message = "A smart playlist fills itself, so songs cannot be added to it." });
+        }
+        var hasWishes = body.Like || body.PlaylistId is not null;
+
+        async Task KeepWishesAsync(int itemId)
+        {
+            if (!hasWishes || wishes is null)
+                return;
+            await wishes.KeepAsync(itemId, body.Like, body.PlaylistId, ct);
+            await wishes.GrantArrivedAsync(ct, currentUser.UserId);
+        }
 
         // A Deezer track fills whatever the body left blank, so a client can send the id alone.
         var deezerTrackId = string.IsNullOrWhiteSpace(body.DeezerTrackId) ? null : body.DeezerTrackId.Trim();
@@ -281,18 +333,28 @@ public static class ImportEndpoints
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var match = keys.Match(await db.WishlistItems.Include(w => w.DownloadedSong).Where(keys.SharesAKey()).ToListAsync(ct));
         var existing = match.Item;
+        if (existing is { Status: WishlistItemStatus.Downloaded, DownloadedSongId: null, DownloadedFilePath: { } file })
+            match = match with
+            {
+                SongWasRemoved = await db.Songs.IgnoreQueryFilters()
+                    .AnyAsync(s => s.OwnerUserId == currentUser.UserId && s.SourcePath == file && s.DeletedAtUtc != null, ct),
+            };
 
-        if (existing is not null && match.LeavesTheRowAlone)
+        if (existing is not null && (hasWishes && match.HasItsSong(now) || match.LeavesTheRowAlone && !(hasWishes && match.SongIsGone(now))))
         {
             existing.DeezerTrackId ??= deezerTrackId;
             await db.SaveChangesAsync(ct);
+            await KeepWishesAsync(existing.Id);
             return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
         }
 
         // Another account's download keeps its row Downloading until it is done; requeueing it would
         // let the request be removed while it runs. Importing it again changes nothing then.
         if (!LibraryOwner.Owns(ownerId) && existing?.Status == WishlistItemStatus.Downloading)
+        {
+            await KeepWishesAsync(existing.Id);
             return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
+        }
 
         if (existing is null || MemberQuotas.RequeueAdds(existing))
         {
@@ -327,10 +389,13 @@ public static class ImportEndpoints
             var winner = await db.WishlistItems.AsNoTracking().FirstOrDefaultAsync(w => w.DeezerTrackId == deezerTrackId, ct);
             if (winner is null)
                 throw;
+            await KeepWishesAsync(winner.Id);
             return Results.Json(
                 new { wishlistItemId = winner.Id, jobStarted = false, jobId = (Guid?)null, status = winner.Status.ToString() },
                 statusCode: StatusCodes.Status202Accepted);
         }
+
+        await KeepWishesAsync(item.Id);
 
         // Kick a download sweep now. If another job is running, TryStartJob fails and the item
         // stays Pending — it's picked up when the current job finishes (auto-sweep) or on the
@@ -514,4 +579,7 @@ public sealed record ImportTrackRequest(
     // "Also download the music video" — null follows MusicEnricher:DownloadMusicVideos.
     bool? DownloadMusicVideo = null,
     // A catalog pick: the server fills what the rest of the body leaves blank from Deezer.
-    string? DeezerTrackId = null);
+    string? DeezerTrackId = null,
+    // What to do with the song once it is in the library, which may be at once.
+    bool Like = false,
+    int? PlaylistId = null);

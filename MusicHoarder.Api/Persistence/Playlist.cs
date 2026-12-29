@@ -85,6 +85,11 @@ public class Playlist
     public List<PlaylistEntry> Entries { get; set; } = [];
 
     public List<PlaylistCollaborator> Collaborators { get; set; } = [];
+
+    /// <summary>Whether an account may change the songs on it. Needs <see cref="Collaborators"/> loaded.</summary>
+    public bool TracksEditableBy(Guid userId) =>
+        OwnerUserId == userId
+        || Collaborators.Any(c => c.UserId == userId && c.Role == PlaylistCollaboratorRole.Editor);
 }
 
 /// <summary>Role granted to a collaborator on a shared <see cref="Playlist"/>.</summary>

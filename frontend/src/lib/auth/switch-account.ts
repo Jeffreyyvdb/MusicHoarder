@@ -9,12 +9,15 @@
 
 import { switchAccount } from '#lib/api-client.ts';
 import { APP_HOME } from '#lib/app-home.ts';
+import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
 
 export async function switchAccountAndReload(userId: string): Promise<void> {
   const switched = await switchAccount(userId);
   if (switched) {
+    // Before the reload: a change still on its way must not carry on as the new account.
+    catalogAdds.reset();
     await clearWidgets();
     await clearNativeSkips();
     location.assign(APP_HOME);

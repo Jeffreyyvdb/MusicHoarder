@@ -62,7 +62,38 @@ internal readonly record struct ImportMatch(WishlistItem? Item, bool ByIsrcOnly)
     public bool LeavesTheRowAlone =>
         ByIsrcOnly
         && Item is { Status: not (WishlistItemStatus.Failed or WishlistItemStatus.NotFound) }
-        && Item.DownloadedSong is not { IsDeleted: true };
+        && Item.DownloadedSong is not { IsDeleted: true }
+        && !SongWasRemoved;
+
+    /// <summary>
+    /// It was delivered and is not in the library any more: its song was removed, or its file never became
+    /// one. Removing a song leaves the row finished with no song linked once the worker has been by.
+    /// </summary>
+    public bool SongIsGone(DateTime now) => Item switch
+    {
+        { DownloadedSong: { } song } => song.IsDeleted,
+        { Status: WishlistItemStatus.Downloaded, DownloadedSongId: null } => SongWasRemoved || now - Item.UpdatedAtUtc >= BecomesASong,
+        _ => false,
+    };
+
+    /// <summary>How long a finished download may take to become a song before it counts as gone.</summary>
+    private static readonly TimeSpan BecomesASong = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The song is here or on its way in. Adding it again asks for a new download; liking it or putting
+    /// it on a playlist must not. One that is gone has to be fetched again, or the like would wait for ever.
+    /// </summary>
+    public bool HasItsSong(DateTime now) => Item switch
+    {
+        null => false,
+        { Status: WishlistItemStatus.Downloading } => true,
+        { Status: WishlistItemStatus.Downloaded or WishlistItemStatus.SkippedOwned, DownloadedSong: not null } => !SongIsGone(now),
+        { Status: WishlistItemStatus.Downloaded, DownloadedSongId: null } => !SongIsGone(now),
+        _ => false,
+    };
+
+    /// <summary>The file this row downloaded was a song that has been removed.</summary>
+    public bool SongWasRemoved { get; init; }
 }
 
 /// <summary>A track to import, with its metadata settled, and what it writes on the wishlist.</summary>

@@ -11,6 +11,7 @@
 
 import { goto } from '$app/navigation';
 import { resetFolderCovers, resetGrantors, resetTrackLyrics, signOut } from '#lib/api-client.ts';
+import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -44,6 +45,8 @@ export async function signOutAndReset(
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
+  // At once, on either exit: a change still on its way must not carry on as the next account.
+  catalogAdds.reset();
   // Before either exit below: a home screen must not keep the last track of an account that left.
   await clearWidgets();
   await clearNativeSkips();

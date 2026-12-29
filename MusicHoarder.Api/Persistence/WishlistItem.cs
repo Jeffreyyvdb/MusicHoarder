@@ -261,6 +261,12 @@ public class WishlistItem
     /// </summary>
     public int? ReplacesSongId { get; set; }
 
+    /// <summary>
+    /// When the person liked this song before the library had it, until <see cref="Library.ArrivalWishes"/> has
+    /// given that like to the song.
+    /// </summary>
+    public DateTime? LikeOnArrivalAtUtc { get; set; }
+
     public int AttemptCount { get; set; }
 
     [MaxLength(2048)]

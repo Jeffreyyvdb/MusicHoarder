@@ -19,6 +19,7 @@ public static class CatalogServiceCollectionExtensions
         services.AddSingleton<ICatalogVideoStore, CatalogVideoStore>();
         services.AddSingleton<ICatalogAudioLocator, YtDlpAudioLocator>();
         services.AddSingleton<ICatalogAudioResolver, CatalogAudioResolver>();
+        services.AddScoped<CatalogLyrics>();
         return services;
     }
 }

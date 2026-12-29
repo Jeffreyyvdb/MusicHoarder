@@ -190,6 +190,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<WishlistSourceTrack> WishlistSourceTracks { get; set; } = null!;
     public DbSet<Playlist> Playlists { get; set; } = null!;
     public DbSet<PlaylistEntry> PlaylistEntries { get; set; } = null!;
+    public DbSet<WishlistItemPlaylist> WishlistItemPlaylists { get; set; } = null!;
     public DbSet<PlaylistCollaborator> PlaylistCollaborators { get; set; } = null!;
     public DbSet<RuntimeSettings> RuntimeSettings { get; set; } = null!;
     public DbSet<InstanceSetting> InstanceSettings { get; set; } = null!;
@@ -767,6 +768,9 @@ public class MusicHoarderDbContext : DbContext
             // The download worker looks for arrived replacements on every pass; there are few or none.
             entity.HasIndex(e => new { e.OwnerUserId, e.ReplacesSongId })
                 .HasFilter("\"ReplacesSongId\" IS NOT NULL");
+            // And for arrived likes, just as often.
+            entity.HasIndex(e => new { e.OwnerUserId, e.LikeOnArrivalAtUtc })
+                .HasFilter("\"LikeOnArrivalAtUtc\" IS NOT NULL");
             // The same lookup over every library's requests, with the ISRC in SQL here too.
             entity.HasIndex(e => e.SpotifyTrackId).HasFilter("\"SpotifyTrackId\" IS NOT NULL");
             entity.HasIndex(e => e.DeezerTrackId).HasFilter("\"DeezerTrackId\" IS NOT NULL");
@@ -885,6 +889,22 @@ public class MusicHoarderDbContext : DbContext
                 !hasUser
                 || e.Playlist.OwnerUserId == FilterUserId
                 || e.Playlist.Collaborators.Any(c => c.UserId == FilterUserId));
+        });
+
+        modelBuilder.Entity<WishlistItemPlaylist>(entity =>
+        {
+            entity.HasKey(e => new { e.WishlistItemId, e.PlaylistId });
+
+            entity.HasOne(e => e.WishlistItem)
+                .WithMany()
+                .HasForeignKey(e => e.WishlistItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Playlist)
+                .WithMany()
+                .HasForeignKey(e => e.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(e => !hasUser || e.WishlistItem.OwnerUserId == FilterUserId);
         });
 
         modelBuilder.Entity<ProviderModuleSetting>(entity =>

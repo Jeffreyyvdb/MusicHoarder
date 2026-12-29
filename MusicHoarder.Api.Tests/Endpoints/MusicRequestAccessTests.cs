@@ -56,6 +56,7 @@ public class MusicRequestAccessTests
         ("POST /api/import/resolve", Access.RequestWrite),
         ("POST /api/import/upload", Access.AdminWrite),
         ("POST /api/import", Access.RequestWrite),
+        ("DELETE /api/import/{wishlistItemId:int}/like", Access.RequestWrite),
 
         ("GET /api/discover/playlists", Access.AnyAccount),
         ("GET /api/discover/playlists/{id}", Access.AnyAccount),
@@ -64,6 +65,8 @@ public class MusicRequestAccessTests
         ("GET /api/catalog/search", Access.RealAccount),
         ("GET /api/catalog/albums/{deezerId}", Access.RealAccount),
         ("GET /api/catalog/artists/{deezerId}", Access.RealAccount),
+        ("GET /api/catalog/tracks/{deezerId}", Access.RealAccount),
+        ("GET /api/catalog/tracks/{deezerId}/lyrics", Access.RealAccount),
         ("GET /api/catalog/full/{deezerId}/resolve", Access.RealAccount),
         ("GET /api/catalog/full/{deezerId}/warm", Access.RealAccount),
         ("GET /api/catalog/full/{deezerId}", Access.RealAccount),
@@ -199,6 +202,9 @@ public class MusicRequestAccessTests
     [InlineData("POST", "/api/wishlist/items/abc/retry")]
     [InlineData("PUT", "/api/wishlist/items/7")]
     [InlineData("POST", "/api/import/resolve/extra")]
+    [InlineData("DELETE", "/api/import/7")]
+    [InlineData("DELETE", "/api/import/abc/like")]
+    [InlineData("POST", "/api/import/7/like")]
     [InlineData("POST", "/api/artists")]
     [InlineData("POST", "/api/artists/following/7/check/again")]
     [InlineData("DELETE", "/api/artists/following")]

@@ -99,7 +99,7 @@ public class DownloadBackgroundService(
 
                     return 0;
                 });
-                await MoveReplacedStateAsync(stoppingToken);
+                await SettleArrivalsAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -194,7 +194,7 @@ public class DownloadBackgroundService(
                             published => ShowPublishedAsync(published, jobId, stoppingToken)));
                     if (round.DownloadedForLibraryOwner > 0) producedForLibraryOwner = true;
                     if (round.DownloadedForOthers > 0) producedForOthers = true;
-                    await MoveReplacedStateAsync(ct);
+                    await SettleArrivalsAsync(ct);
                     if (round.Processed == 0) break;
                 }
 
@@ -340,10 +340,10 @@ public class DownloadBackgroundService(
     }
 
     /// <summary>
-    /// Once a pass and after every round, which reaches a replacement however its request was linked: the
-    /// passes above and an import link requests too.
+    /// Gives songs that arrived what was waiting for them. Once a pass and after every round, which reaches a
+    /// song however its request was linked: the passes above and an import link requests too.
     /// </summary>
-    private async Task MoveReplacedStateAsync(CancellationToken ct)
+    private async Task SettleArrivalsAsync(CancellationToken ct)
     {
         try
         {
@@ -353,6 +353,16 @@ public class DownloadBackgroundService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Moving the state of replaced songs failed; the next pass tries again");
+        }
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<Library.ArrivalWishes>().GrantArrivedAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Liking and filing arrived songs failed; the next pass tries again");
         }
     }
 

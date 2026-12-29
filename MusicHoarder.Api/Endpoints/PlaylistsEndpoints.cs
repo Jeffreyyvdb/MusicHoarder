@@ -1593,8 +1593,7 @@ public static class PlaylistsEndpoints
         currentUser.UserId == Guid.Empty || playlist.OwnerUserId == currentUser.UserId;
 
     internal static bool CanEditTracks(Playlist playlist, ICurrentUserAccessor currentUser) =>
-        IsPlaylistOwner(playlist, currentUser)
-        || playlist.Collaborators.Any(c => c.UserId == currentUser.UserId && c.Role == PlaylistCollaboratorRole.Editor);
+        currentUser.UserId == Guid.Empty || playlist.TracksEditableBy(currentUser.UserId);
 
     private static bool ShouldRequestLibraryExport(
         Playlist playlist, ICurrentUserAccessor currentUser, IOwnerLookupService ownerLookup) =>
@@ -1606,7 +1605,7 @@ public static class PlaylistsEndpoints
             new { message = "Only the playlist owner can perform this action." },
             statusCode: StatusCodes.Status403Forbidden);
 
-    private static IResult EditorOnlyForbidden() =>
+    internal static IResult EditorOnlyForbidden() =>
         Results.Json(
             new { message = "You need editor access to modify tracks on this playlist." },
             statusCode: StatusCodes.Status403Forbidden);
