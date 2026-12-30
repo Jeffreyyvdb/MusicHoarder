@@ -1,6 +1,11 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
+using MusicHoarder.Api.BackgroundWork.Insights;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Tests.BackgroundWork;
 
@@ -113,6 +118,33 @@ public class CoverArtInsightTests
 
         Assert.Equal(3, panel.Segment("HasCover"));
         Assert.Equal(0, panel.Segment("UpgradeWaiting"));
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, true, false)]
+    public async Task With_a_registry_a_cover_archive_cover_waits_for_spotify_only_when_the_sweep_would_replace_it(
+        bool spotifyOn, bool archiveOn, bool spotifyFirst, bool waits)
+    {
+        using var h = Library();
+        // The option says the opposite, so only the registry can explain the outcome.
+        h.Enricher.EnableSpotifyCovers = !waits;
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, spotifyFirst ? 100 : 300, spotifyOn)
+            .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200, archiveOn);
+        using var scope = h.Scope();
+        var insight = new CoverArtInsight(
+            scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IOptions<MusicEnricherOptions>>(),
+            h.Status,
+            scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+            registry);
+
+        var panel = (await insight.DescribeAsync(CancellationToken.None)).Panel<BreakdownPanelDto>("Album folders by cover");
+
+        Assert.Equal(waits ? 1 : 0, panel.Segment("UpgradeWaiting"));
     }
 
     [Fact]
