@@ -17,24 +17,8 @@ public sealed record ProviderReadiness(
 /// <summary>
 /// Declarative metadata for a runtime-toggleable provider module. Registered in DI alongside the
 /// concrete provider implementation so <see cref="IProviderRegistry"/> discovers every module
-/// automatically with no central switch statements.
-/// </summary>
-public interface IProviderDescriptor
-{
-    string Id { get; }
-    ProviderCategory Category { get; }
-    string DisplayName { get; }
-    string Description { get; }
-    /// <summary>True when this module participates in its category's admin-reorderable priority/fallback chain.</summary>
-    bool SupportsOrdering { get; }
-    int GetDefaultPriority();
-    bool GetDefaultEnabled();
-    Task<ProviderReadiness> CheckReadinessAsync(CancellationToken ct = default);
-}
-
-/// <summary>
-/// Convenience concrete descriptor backed by delegates so DI registration stays concise while
-/// still reading live <see cref="Microsoft.Extensions.Options.IOptionsMonitor{T}"/> defaults.
+/// automatically with no central switch statements. Backed by delegates so registration stays concise
+/// while still reading live <see cref="Microsoft.Extensions.Options.IOptionsMonitor{T}"/> defaults.
 /// </summary>
 public sealed class ProviderModuleDescriptor(
     string id,
@@ -44,12 +28,13 @@ public sealed class ProviderModuleDescriptor(
     Func<int> defaultPriority,
     Func<bool> defaultEnabled,
     bool supportsOrdering = true,
-    Func<CancellationToken, Task<ProviderReadiness>>? checkReadiness = null) : IProviderDescriptor
+    Func<CancellationToken, Task<ProviderReadiness>>? checkReadiness = null)
 {
     public string Id { get; } = id;
     public ProviderCategory Category { get; } = category;
     public string DisplayName { get; } = displayName;
     public string Description { get; } = description;
+    /// <summary>True when this module participates in its category's admin-reorderable priority/fallback chain.</summary>
     public bool SupportsOrdering { get; } = supportsOrdering;
 
     public int GetDefaultPriority() => defaultPriority();

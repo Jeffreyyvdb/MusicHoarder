@@ -511,9 +511,12 @@ public static class ServiceCollectionExtensions
 
         // Two-way like/favorite sync with Navidrome (Subsonic star/unstar). Inert unless configured.
         // The Subsonic client uses an infinite HttpClient timeout; per-call CTS owns the deadline.
-        services.AddSingleton<INavidromeClient>(sp => new NavidromeSubsonicClient(
-            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
-            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>()));
+        // One client per sweep, over one shared HttpClient.
+        services.AddSingleton<Func<NavidromeConnection, INavidromeClient>>(_ =>
+        {
+            var http = SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan);
+            return connection => new NavidromeSubsonicClient(http, connection);
+        });
         services.AddSingleton<NavidromeLikeSyncChannel>();
         services.AddSingleton<INavidromeLikeEnqueuer, NavidromeLikeEnqueuer>();
         services.AddScoped<NavidromeLikeReconciler>();

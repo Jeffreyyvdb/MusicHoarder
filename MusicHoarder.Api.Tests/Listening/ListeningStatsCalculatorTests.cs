@@ -14,7 +14,7 @@ public class ListeningStatsCalculatorTests
     private static ListeningStats Compute(
         IReadOnlyList<ListeningEventRow> events, TimeSpan? offset = null,
         ListeningRange range = ListeningRange.FourWeeks) =>
-        ListeningStatsCalculator.Compute(
+        PlayRowStats.Compute(
             events, events, range, Now, offset ?? TimeSpan.Zero, events.Count == 0 ? null : events.Min(e => e.PlayedAtUtc));
 
     [Fact]

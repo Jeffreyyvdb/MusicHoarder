@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Navidrome;
@@ -79,17 +78,12 @@ public interface INavidromeClient
 
     /// <summary>Unstars multiple Navidrome song IDs in bounded Subsonic batch requests (repeated <c>id=</c> params).</summary>
     Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct);
-
-    /// <summary>
-    /// Returns a client bound to one immutable <see cref="NavidromeConnection"/> snapshot so every
-    /// call in a sweep talks to the same server and account even if settings change mid-flight.
-    /// </summary>
-    INavidromeClient ForConnection(NavidromeConnection connection) => this;
 }
 
+/// <summary>Talks to the one server and account in <paramref name="connection"/>, whatever the settings say later.</summary>
 public sealed class NavidromeSubsonicClient(
     HttpClient httpClient,
-    IOptionsMonitor<NavidromeOptions> options) : INavidromeClient
+    NavidromeConnection connection) : INavidromeClient
 {
     // Navidrome implements Subsonic 1.16.1; the version we claim only gates response shape, not features.
     private const string ApiVersion = "1.16.1";
@@ -100,59 +94,39 @@ public sealed class NavidromeSubsonicClient(
     /// <summary>Hard ceiling on GET URL length to stay safely under reverse-proxy 4 KB URI limits.</summary>
     internal const int MaxRequestUrlLength = 4000;
 
-    public INavidromeClient ForConnection(NavidromeConnection connection) =>
-        new BoundClient(this, connection);
-
-    public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct) =>
-        GetStarredSongsAsync(CurrentConnection(), ct);
-
-    public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct) =>
-        SearchSongsAsync(CurrentConnection(), query, limit, ct);
-
-    public Task StarAsync(string songId, CancellationToken ct) =>
-        StarUnstarBatchAsync(CurrentConnection(), "star", [songId], ct);
-
-    public Task UnstarAsync(string songId, CancellationToken ct) =>
-        StarUnstarBatchAsync(CurrentConnection(), "unstar", [songId], ct);
-
-    public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) =>
-        StarUnstarBatchAsync(CurrentConnection(), "star", songIds, ct);
-
-    public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) =>
-        StarUnstarBatchAsync(CurrentConnection(), "unstar", songIds, ct);
-
-    private NavidromeConnection CurrentConnection()
+    public async Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
     {
-        var opts = options.CurrentValue;
-        return new NavidromeConnection(opts.BaseUrl, opts.Username, opts.Password, opts.RequestTimeoutSeconds);
-    }
-
-    private async Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(NavidromeConnection connection, CancellationToken ct)
-    {
-        using var doc = await SendAsync(connection, "getStarred2", query: null, ct);
+        using var doc = await SendAsync("getStarred2", query: null, ct);
         var root = doc.RootElement.GetProperty("subsonic-response");
         if (!root.TryGetProperty("starred2", out var starred))
             return [];
         return ParseSongs(starred, "song");
     }
 
-    private async Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(
-        NavidromeConnection connection, string query, int limit, CancellationToken ct)
+    public async Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(query))
             return [];
 
         // Ask only for songs — artistCount/albumCount 0 keeps the payload small.
         var qs = $"query={Uri.EscapeDataString(query)}&songCount={limit}&artistCount=0&albumCount=0";
-        using var doc = await SendAsync(connection, "search3", qs, ct);
+        using var doc = await SendAsync("search3", qs, ct);
         var root = doc.RootElement.GetProperty("subsonic-response");
         if (!root.TryGetProperty("searchResult3", out var result))
             return [];
         return ParseSongs(result, "song");
     }
 
+    public Task StarAsync(string songId, CancellationToken ct) => StarUnstarBatchAsync("star", [songId], ct);
+
+    public Task UnstarAsync(string songId, CancellationToken ct) => StarUnstarBatchAsync("unstar", [songId], ct);
+
+    public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) => StarUnstarBatchAsync("star", songIds, ct);
+
+    public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) => StarUnstarBatchAsync("unstar", songIds, ct);
+
     private async Task StarUnstarBatchAsync(
-        NavidromeConnection connection, string method, IReadOnlyList<string> songIds, CancellationToken ct)
+        string method, IReadOnlyList<string> songIds, CancellationToken ct)
     {
         if (songIds.Count == 0)
             return;
@@ -182,7 +156,7 @@ public sealed class NavidromeSubsonicClient(
             var projectedLength = baseOverhead + 1 + query.Length + (chunkCount > 0 ? 1 : 0) + param.Length;
             if (chunkCount > 0 && (chunkCount >= MaxStarBatchSize || projectedLength > MaxRequestUrlLength))
             {
-                using var _ = await SendAsync(connection, method, query.ToString(), ct);
+                using var _ = await SendAsync(method, query.ToString(), ct);
                 query.Clear();
                 chunkCount = 0;
             }
@@ -195,13 +169,13 @@ public sealed class NavidromeSubsonicClient(
 
         if (chunkCount > 0)
         {
-            using var _ = await SendAsync(connection, method, query.ToString(), ct);
+            using var _ = await SendAsync(method, query.ToString(), ct);
         }
     }
 
-    private async Task<JsonDocument> SendAsync(NavidromeConnection connection, string method, string? query, CancellationToken ct)
+    private async Task<JsonDocument> SendAsync(string method, string? query, CancellationToken ct)
     {
-        var url = BuildUrl(connection, method, query);
+        var url = BuildUrl(method, query);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(connection.RequestTimeoutSeconds));
@@ -226,7 +200,7 @@ public sealed class NavidromeSubsonicClient(
         return doc;
     }
 
-    private static string BuildUrl(NavidromeConnection connection, string method, string? query)
+    private string BuildUrl(string method, string? query)
     {
         var salt = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
 #pragma warning disable CA5351 // Subsonic protocol mandates MD5(password + salt) for token auth.
@@ -266,15 +240,4 @@ public sealed class NavidromeSubsonicClient(
 
     private static int? GetInt(JsonElement el, string name)
         => el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
-
-    private sealed class BoundClient(NavidromeSubsonicClient inner, NavidromeConnection connection) : INavidromeClient
-    {
-        public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct) => inner.GetStarredSongsAsync(connection, ct);
-        public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct) => inner.SearchSongsAsync(connection, query, limit, ct);
-        public Task StarAsync(string songId, CancellationToken ct) => inner.StarUnstarBatchAsync(connection, "star", [songId], ct);
-        public Task UnstarAsync(string songId, CancellationToken ct) => inner.StarUnstarBatchAsync(connection, "unstar", [songId], ct);
-        public Task StarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) => inner.StarUnstarBatchAsync(connection, "star", songIds, ct);
-        public Task UnstarBatchAsync(IReadOnlyList<string> songIds, CancellationToken ct) => inner.StarUnstarBatchAsync(connection, "unstar", songIds, ct);
-        public INavidromeClient ForConnection(NavidromeConnection other) => inner.ForConnection(other);
-    }
 }

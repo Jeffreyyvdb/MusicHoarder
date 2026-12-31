@@ -37,12 +37,9 @@ public sealed record ArtistSplitCreditResult(int SongsUpdated, int SongsRequeued
 
 public interface IArtistDuplicateService
 {
-    /// <summary>Detects likely-duplicate artist spellings and combined-credit candidates for one
-    /// owner. Read-only; respects prior dismissals.</summary>
-    Task<ArtistDuplicateReport> DetectAsync(Guid ownerUserId, CancellationToken ct = default);
-
     /// <summary>
-    /// <see cref="DetectAsync"/> over songs the caller has already read for several detectors at once
+    /// Detects likely-duplicate artist spellings and combined-credit candidates for one owner. Read-only;
+    /// respects prior dismissals. Reads songs the caller has loaded for several detectors at once
     /// (see <see cref="InboxNameDetector"/>): <paramref name="library"/> is every song that is not
     /// deleted, synthetic or the demo account's, carrying at least
     /// <see cref="ArtistDuplicateService.SharedReadColumns"/>.
@@ -95,19 +92,6 @@ public sealed class ArtistDuplicateService(
     /// <see cref="SplitCreditAsync"/> to build credit evidence and identify matching song ids.
     /// </summary>
     internal static readonly SongColumnSet ScanColumns = DetectColumns.With(nameof(SongMetadata.Id));
-
-    public async Task<ArtistDuplicateReport> DetectAsync(Guid ownerUserId, CancellationToken ct = default)
-    {
-        var songs = await QueryEligible(ownerUserId).WithOnly(db, DetectColumns).ToListAsync(ct);
-        var dismissed = await LoadDismissedPairsAsync(ownerUserId, ct);
-
-        return Detect(
-            songs,
-            dismissed,
-            options.Value.ArtistMergeFuzzyThreshold,
-            options.Value.ArtistMergeIdentityFuzzyThreshold,
-            options.Value.DuplicateMaxBlockSize);
-    }
 
     /// <summary>
     /// What the shared read must carry for <see cref="DetectInLibraryAsync"/>:

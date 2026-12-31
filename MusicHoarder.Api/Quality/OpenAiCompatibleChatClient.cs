@@ -23,11 +23,6 @@ public class OpenAiCompatibleChatClient(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public bool IsConfigured => options.CurrentValue.IsConfigured;
-
-    public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
-        IsAvailableForAsync(options.CurrentValue, ct);
-
     public async Task<bool> IsAvailableForAsync(QualityGradingOptions opts, CancellationToken ct = default)
     {
         if (!opts.HasCredentials)

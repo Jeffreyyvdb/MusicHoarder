@@ -3,8 +3,8 @@ using System.Globalization;
 namespace MusicHoarder.Api.Listening;
 
 /// <summary>
-/// Every aggregate the listening page shows, as one pure function over a caller's own play rows, so
-/// none of it needs a database to be tested. The caps below are the page's: it never gets more than
+/// Every aggregate the listening page shows, as one pure function over a caller's own plays, grouped by
+/// the database or, in tests, by <c>PlayRowStats</c>. The caps below are the page's: it never gets more than
 /// that many of a list, whatever the library holds.
 /// </summary>
 public static class ListeningStatsCalculator
@@ -15,96 +15,6 @@ public static class ListeningStatsCalculator
     public const int TopGenresLimit = 12;
     public const int RecentLimit = 50;
     public const int NightEndsBeforeHour = 5;
-
-    public static ListeningStats Compute(
-        IReadOnlyList<ListeningEventRow> events,
-        IReadOnlyList<ListeningEventRow> recent,
-        ListeningRange range,
-        DateTime nowUtc,
-        TimeSpan utcOffset,
-        DateTime? firstPlayAtUtc)
-    {
-        var recentStreams = recent
-            .OrderByDescending(e => e.PlayedAtUtc)
-            .Take(RecentLimit)
-            .Select(e => new RecentStream(e.SongId, e.Title, e.Artist, e.Album, e.PlayedAtUtc))
-            .ToList();
-
-        if (events.Count == 0)
-        {
-            return Empty(range, nowUtc, firstPlayAtUtc, recentStreams);
-        }
-
-        var playRollups = events
-            .GroupBy(e => (e.SongId, e.Artist, e.AlbumArtist, e.Album, e.Genre))
-            .Select(g => new PlayMetadataRollup(
-                g.Key.SongId,
-                g.Key.Artist,
-                g.Key.AlbumArtist,
-                g.Key.Album,
-                g.Key.Genre,
-                g.Count(),
-                g.Sum(e => (long)(e.DurationSeconds ?? 0)),
-                g.Max(e => e.PlayedAtUtc)))
-            .ToList();
-
-        var localHourBuckets = events
-            .Select(e => (Row: e, Local: e.PlayedAtUtc + utcOffset))
-            .GroupBy(x => (x.Local.Date, x.Local.Hour))
-            .Select(g => new LocalHourBucket(
-                g.Key.Date,
-                g.Key.Hour,
-                g.Count(),
-                g.Sum(x => (long)(x.Row.DurationSeconds ?? 0))))
-            .ToList();
-
-        var repeated = events
-            .Select(e => (Row: e, LocalDate: (e.PlayedAtUtc + utcOffset).Date))
-            .GroupBy(x => (x.Row.SongId, x.LocalDate))
-            .Select(g => (
-                g.Key.SongId,
-                g.Key.LocalDate,
-                Streams: g.Count(),
-                Latest: g.MaxBy(x => x.Row.PlayedAtUtc).Row))
-            .Where(x => x.Streams >= 2)
-            .OrderByDescending(x => x.Streams)
-            .ThenByDescending(x => x.LocalDate)
-            .FirstOrDefault();
-
-        var repeatedRollup = repeated.Streams >= 2
-            ? new RepeatedDayRollup(repeated.SongId, repeated.LocalDate, repeated.Streams, repeated.Latest.PlayedAtUtc)
-            : null;
-        var repeatedMeta = repeated.Streams >= 2
-            ? new TrackMetadataSnapshot(repeated.SongId, repeated.Latest.Title, repeated.Latest.Artist, repeated.Latest.Album)
-            : null;
-
-        var topTrackIds = SelectTopTrackKeys(playRollups).Select(x => x.SongId).ToHashSet();
-        var topTrackMeta = events
-            .Where(e => topTrackIds.Contains(e.SongId))
-            .GroupBy(e => e.SongId)
-            .ToDictionary(
-                g => g.Key,
-                g =>
-                {
-                    var latest = g.MaxBy(e => e.PlayedAtUtc)!;
-                    return new TrackMetadataSnapshot(g.Key, latest.Title, latest.Artist, latest.Album);
-                });
-
-        var result = ComputeFromRollups(
-            playRollups,
-            localHourBuckets,
-            repeatedRollup,
-            topTrackMeta,
-            repeatedMeta,
-            recentStreams,
-            range,
-            nowUtc,
-            utcOffset,
-            firstPlayAtUtc,
-            new ArtistCreditCache());
-
-        return result.Stats;
-    }
 
     internal sealed record RollupComputationResult(
         ListeningStats Stats,

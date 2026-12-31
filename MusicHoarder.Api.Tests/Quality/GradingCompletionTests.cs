@@ -91,7 +91,7 @@ public class GradingCompletionTests
     {
         public List<ChatCompletionRequest> Requests { get; } = [];
         public Exception? Throw { get; init; }
-        public bool IsConfigured => true;
+        public Task<bool> IsAvailableForAsync(QualityGradingOptions options, CancellationToken ct = default) => Task.FromResult(true);
 
         public Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default)
         {

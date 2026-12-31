@@ -490,7 +490,7 @@ public class IndexService(
     private async Task<SongMetadata?> ReadSongAsync(
         string filePath, Guid ownerId, Func<string, bool> directoryHasCover, CancellationToken ct)
     {
-        var metadata = await fileScanner.ScanFileAsync(filePath, tagsOnly: true, ct);
+        var metadata = await fileScanner.ScanFileAsync(filePath, ct);
         if (metadata is null)
             return null;
 

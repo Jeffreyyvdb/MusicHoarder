@@ -15,9 +15,9 @@ public sealed class ProviderRegistry : IProviderRegistry
     private const int PriorityStep = 100;
 
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IReadOnlyList<IProviderDescriptor> _descriptors;
-    private readonly IReadOnlyDictionary<string, IProviderDescriptor> _byId;
-    private readonly IReadOnlyDictionary<ProviderCategory, IReadOnlyList<IProviderDescriptor>> _byCategory;
+    private readonly IReadOnlyList<ProviderModuleDescriptor> _descriptors;
+    private readonly IReadOnlyDictionary<string, ProviderModuleDescriptor> _byId;
+    private readonly IReadOnlyDictionary<ProviderCategory, IReadOnlyList<ProviderModuleDescriptor>> _byCategory;
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private volatile IReadOnlyDictionary<string, StoredOverride>? _overrides;
@@ -29,12 +29,12 @@ public sealed class ProviderRegistry : IProviderRegistry
 
     public ProviderRegistry(
         IServiceScopeFactory scopeFactory,
-        IEnumerable<IProviderDescriptor> descriptors)
+        IEnumerable<ProviderModuleDescriptor> descriptors)
     {
         _scopeFactory = scopeFactory;
         _descriptors = descriptors.ToList();
 
-        var byId = new Dictionary<string, IProviderDescriptor>(StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<string, ProviderModuleDescriptor>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in _descriptors)
         {
             if (!byId.TryAdd(d.Id, d))
@@ -44,7 +44,7 @@ public sealed class ProviderRegistry : IProviderRegistry
         _byId = byId;
         _byCategory = _descriptors
             .GroupBy(d => d.Category)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<IProviderDescriptor>)g.ToList());
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<ProviderModuleDescriptor>)g.ToList());
     }
 
     public async Task<bool> IsEnabledAsync(string moduleId, CancellationToken ct = default)
@@ -85,7 +85,7 @@ public sealed class ProviderRegistry : IProviderRegistry
     }
 
     private async Task<IReadOnlyList<ProviderModuleState>> BuildStatesAsync(
-        IEnumerable<IProviderDescriptor> descriptors, CancellationToken ct)
+        IEnumerable<ProviderModuleDescriptor> descriptors, CancellationToken ct)
     {
         var overrides = await LoadOverridesAsync(ct).ConfigureAwait(false);
         var ordered = descriptors
@@ -215,7 +215,7 @@ public sealed class ProviderRegistry : IProviderRegistry
         var orderable = categoryDescriptors.Where(d => d.SupportsOrdering).ToList();
         var orderableById = orderable.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
 
-        var requested = new List<IProviderDescriptor>(orderedModuleIds.Count);
+        var requested = new List<ProviderModuleDescriptor>(orderedModuleIds.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var rawId in orderedModuleIds)
         {
@@ -517,19 +517,19 @@ public sealed class ProviderRegistry : IProviderRegistry
         or ProviderModuleIds.AiGradingChat;
 
     private static bool ResolveEnabled(
-        IProviderDescriptor descriptor, IReadOnlyDictionary<string, StoredOverride> overrides) =>
+        ProviderModuleDescriptor descriptor, IReadOnlyDictionary<string, StoredOverride> overrides) =>
         overrides.TryGetValue(descriptor.Id, out var ov) && ov.Enabled.HasValue
             ? ov.Enabled.Value
             : descriptor.GetDefaultEnabled();
 
     private static int ResolvePriority(
-        IProviderDescriptor descriptor, IReadOnlyDictionary<string, StoredOverride> overrides) =>
+        ProviderModuleDescriptor descriptor, IReadOnlyDictionary<string, StoredOverride> overrides) =>
         descriptor.SupportsOrdering && overrides.TryGetValue(descriptor.Id, out var ov) && ov.Priority.HasValue
             ? ov.Priority.Value
             : descriptor.GetDefaultPriority();
 
     private static async Task<ProviderModuleState> BuildStateAsync(
-        IProviderDescriptor descriptor,
+        ProviderModuleDescriptor descriptor,
         IReadOnlyDictionary<string, StoredOverride> overrides,
         CancellationToken ct)
     {

@@ -6,11 +6,11 @@ namespace MusicHoarder.Api.Providers;
 /// </summary>
 public sealed class StaticProviderRegistry : IProviderRegistry
 {
-    private readonly Dictionary<string, IProviderDescriptor> _descriptors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ProviderModuleDescriptor> _descriptors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, bool?> _enabledOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int?> _priorityOverrides = new(StringComparer.OrdinalIgnoreCase);
 
-    public StaticProviderRegistry(IEnumerable<IProviderDescriptor>? descriptors = null)
+    public StaticProviderRegistry(IEnumerable<ProviderModuleDescriptor>? descriptors = null)
     {
         if (descriptors is null)
             return;
@@ -110,7 +110,7 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         var orderable = _descriptors.Values.Where(d => d.Category == category && d.SupportsOrdering).ToList();
         var byId = orderable.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var full = new List<IProviderDescriptor>();
+        var full = new List<ProviderModuleDescriptor>();
         foreach (var id in orderedModuleIds)
         {
             if (!byId.TryGetValue(id, out var d))
@@ -139,7 +139,7 @@ public sealed class StaticProviderRegistry : IProviderRegistry
         ProviderCategory category, TimeSpan delay, CancellationToken ct = default, Task? observedChange = null) =>
         throw new NotSupportedException();
 
-    private int ResolvePriority(IProviderDescriptor d) =>
+    private int ResolvePriority(ProviderModuleDescriptor d) =>
         d.SupportsOrdering && _priorityOverrides.TryGetValue(d.Id, out var p) && p.HasValue
             ? p.Value
             : d.GetDefaultPriority();

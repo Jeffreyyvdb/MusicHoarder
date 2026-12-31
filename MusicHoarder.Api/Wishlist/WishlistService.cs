@@ -18,7 +18,7 @@ namespace MusicHoarder.Api.Wishlist;
 /// Result of registering a source / running a sync: how many new wishlist items were added, and how
 /// many new tracks were left for a later sync because the owner's request quota was full.
 /// </summary>
-public record WishlistSyncResult(int SourceId, int Added, int AlreadyPresent, int LeftOut = 0);
+public record WishlistSyncResult(int Added, int LeftOut = 0);
 
 public interface IWishlistService
 {
@@ -150,7 +150,7 @@ public class WishlistService(
         var budget = new AddBudget(db, options.Value, holder, room);
         return source.SourceType switch
         {
-            WishlistSourceType.ImportedList => new WishlistSyncResult(source.Id, 0, 0),
+            WishlistSourceType.ImportedList => new WishlistSyncResult(0),
             WishlistSourceType.DeezerPlaylist => await SyncDeezerSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
             WishlistSourceType.YouTubePlaylist => await SyncYouTubeSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
             WishlistSourceType.SpotifyArchivePlaylist => await SyncSpotifyArchiveSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
@@ -246,7 +246,7 @@ public class WishlistService(
         Func<int, CancellationToken, Task>? onBatchPersisted)
     {
         if (!LibraryOwner.Owns(ownerId))
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
         // Dedupe against everything already on the owner's wishlist (any source). The set is also
         // seeded as we insert, so a track that recurs within the same fetch counts as already-present.
         var existingIds = await db.WishlistItems
@@ -257,7 +257,6 @@ public class WishlistService(
         var seen = new HashSet<string>(existingIds, StringComparer.Ordinal);
 
         var added = 0;
-        var alreadyPresent = 0;
         var offset = 0;
         var pagesFetched = 0;
         // The remote list in order, for the source's playlist. Only a read that reached the end is
@@ -289,7 +288,6 @@ public class WishlistService(
                     remoteOrder.Add(track.SpotifyId);
                     if (!seen.Add(track.SpotifyId))
                     {
-                        alreadyPresent++;
                         continue;
                     }
                     if (!budget.TryTake()) continue;
@@ -315,11 +313,10 @@ public class WishlistService(
                 }
 
                 // Another sync can save the same track first; only that one is skipped then.
-                var (saved, collided) = await SaveChunkWithUniqueFallbackAsync(
+                var saved = await SaveChunkWithUniqueFallbackAsync(
                     source, batch, budget, item => $"Spotify track {item.SpotifyTrackId}", ct);
                 pageAdded = saved;
                 added += saved;
-                alreadyPresent += collided;
             }
 
             if (pageAdded > 0 && onBatchPersisted is not null)
@@ -371,7 +368,7 @@ public class WishlistService(
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new items", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
+        return new WishlistSyncResult(added, budget.LeftOut);
     }
 
     /// <summary>
@@ -384,20 +381,20 @@ public class WishlistService(
         Func<int, CancellationToken, Task>? onBatchPersisted)
     {
         if (string.IsNullOrWhiteSpace(source.SpotifyPlaylistId))
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
 
         if (providerRegistry is not null
             && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationDiscoverArchive, ct))
         {
             logger.LogDebug("Skipping archived Spotify playlist sync for source {SourceId}: archive provider disabled", source.Id);
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
         }
 
         var archived = await spotifyArchive.GetTracksAsync(source.SpotifyPlaylistId, ct);
         if (archived is null)
         {
             logger.LogWarning("Wishlist source {SourceId}: the Spotify playlist archive has no tracklist for it; left unchanged", source.Id);
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
         }
 
         var snapshotId = archived.Playlist.SnapshotId;
@@ -408,11 +405,10 @@ public class WishlistService(
         {
             source.LastSyncedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
         }
 
         var added = 0;
-        var alreadyPresent = 0;
         var now = DateTime.UtcNow;
         var remoteOrder = new List<string>(archived.Tracks.Count);
         using (await budget.AdmitAsync(ct))
@@ -430,7 +426,6 @@ public class WishlistService(
                 remoteOrder.Add(track.SpotifyTrackId);
                 if (!seen.Add(track.SpotifyTrackId))
                 {
-                    alreadyPresent++;
                     continue;
                 }
                 if (!budget.TryTake()) continue;
@@ -452,10 +447,9 @@ public class WishlistService(
                 batch.Add(item);
                 db.WishlistItems.Add(item);
             }
-            var (saved, collided) = await SaveChunkWithUniqueFallbackAsync(
+            var saved = await SaveChunkWithUniqueFallbackAsync(
                 source, batch, budget, item => $"Spotify track {item.SpotifyTrackId}", ct);
             added += saved;
-            alreadyPresent += collided;
             budget.Record(source, readWholeList: false);
             await db.SaveChangesAsync(ct);
         }
@@ -485,7 +479,7 @@ public class WishlistService(
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new archived Spotify items", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
+        return new WishlistSyncResult(added, budget.LeftOut);
     }
 
     private sealed record DeezerChunkEntry(DeezerPlaylistTrack Track, int OrderSlot);
@@ -497,7 +491,7 @@ public class WishlistService(
         Func<int, CancellationToken, Task>? onBatchPersisted)
     {
         if (string.IsNullOrWhiteSpace(source.DeezerPlaylistId))
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
 
         var playlist = await deezer.GetPlaylistAsync(source.DeezerPlaylistId, ct);
         if (playlist is not null)
@@ -514,7 +508,7 @@ public class WishlistService(
         {
             source.LastSyncedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
         }
 
         // Dedupe against the owner's existing wishlist by both provider keys: a track already present via
@@ -533,7 +527,6 @@ public class WishlistService(
         var tracks = tracksResult.Tracks;
 
         var added = 0;
-        var alreadyPresent = 0;
         // Each remote track's key, in original playlist order: its Deezer id, plus the Spotify id when
         // that is what an existing item was deduplicated on. Indexed by track position so chunked parallel
         // hydration preserves exact remote ordering.
@@ -565,7 +558,6 @@ public class WishlistService(
                 if (!seenDeezer.Add(track.Id))
                 {
                     remoteOrderSlots[trackIndex] = (track.Id, null);
-                    alreadyPresent++;
                     continue;
                 }
 
@@ -617,7 +609,6 @@ public class WishlistService(
                 if (h.SpotifyId is not null && !seenSpotify.Add(h.SpotifyId))
                 {
                     recordedThroughSpotify?.Remove(h.SpotifyId);
-                    alreadyPresent++;
                     continue;
                 }
                 candidates.Add(h);
@@ -664,7 +655,6 @@ public class WishlistService(
                         || (c.SpotifyId is not null && existingSpotifyInDb is not null && existingSpotifyInDb.Contains(c.SpotifyId)))
                     {
                         // Another of the owner's requests saved it since the dedupe set was read.
-                        alreadyPresent++;
                         continue;
                     }
                     if (!budget.TryTake())
@@ -691,7 +681,7 @@ public class WishlistService(
                     db.WishlistItems.Add(item);
                 }
 
-                var (saved, collided) = await SaveChunkWithUniqueFallbackAsync(
+                var saved = await SaveChunkWithUniqueFallbackAsync(
                     source,
                     batch,
                     budget,
@@ -699,7 +689,6 @@ public class WishlistService(
                     ct);
                 chunkAdded = saved;
                 added += saved;
-                alreadyPresent += collided;
             }
 
             if (chunkAdded > 0 && onBatchPersisted is not null)
@@ -739,7 +728,7 @@ public class WishlistService(
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new Deezer items", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
+        return new WishlistSyncResult(added, budget.LeftOut);
     }
 
     private sealed record ProbedYouTubeVideo(YouTubePlaylistEntry Entry, string WatchUrl, YouTubeVideoIdentity Video);
@@ -756,7 +745,7 @@ public class WishlistService(
         Func<int, CancellationToken, Task>? onBatchPersisted)
     {
         if (string.IsNullOrWhiteSpace(source.YouTubePlaylistId))
-            return new WishlistSyncResult(source.Id, 0, 0);
+            return new WishlistSyncResult(0);
         if (!LibraryOwner.Owns(ownerId) && !MemberRequests.MayReadYouTubeList(source.YouTubePlaylistId))
             throw new InvalidOperationException("That YouTube list is tied to an account and is not read for this library.");
 
@@ -784,7 +773,6 @@ public class WishlistService(
 
         var entries = playlist.Entries;
         var added = 0;
-        var alreadyPresent = 0;
         var index = 0;
 
         while (index < entries.Count)
@@ -802,7 +790,6 @@ public class WishlistService(
                 var entry = entries[index++];
                 if (!seen.Add(entry.VideoId))
                 {
-                    alreadyPresent++;
                     continue;
                 }
 
@@ -836,7 +823,6 @@ public class WishlistService(
             {
                 if (existingPreProbeSet.Contains(entry.VideoId))
                 {
-                    alreadyPresent++;
                     continue;
                 }
                 toProbe.Add(entry);
@@ -884,7 +870,6 @@ public class WishlistService(
                     if (existingInDbSet is not null && existingInDbSet.Contains(p.Entry.VideoId))
                     {
                         // Another of the owner's requests saved it while this video was being probed.
-                        alreadyPresent++;
                         continue;
                     }
                     if (!budget.TryTake())
@@ -914,7 +899,7 @@ public class WishlistService(
                     db.WishlistItems.Add(item);
                 }
 
-                var (saved, collided) = await SaveChunkWithUniqueFallbackAsync(
+                var saved = await SaveChunkWithUniqueFallbackAsync(
                     source,
                     batch,
                     budget,
@@ -922,7 +907,6 @@ public class WishlistService(
                     ct);
                 chunkAdded = saved;
                 added += saved;
-                alreadyPresent += collided;
             }
 
             if (chunkAdded > 0 && onBatchPersisted is not null)
@@ -943,7 +927,7 @@ public class WishlistService(
         if (added > 0)
             logger.LogInformation("Wishlist source {SourceId} ({Name}): added {Added} new YouTube videos", source.Id, LogSanitizer.ForLog(source.Name), added);
 
-        return new WishlistSyncResult(source.Id, added, alreadyPresent, budget.LeftOut);
+        return new WishlistSyncResult(added, budget.LeftOut);
     }
 
     /// <summary>
@@ -951,7 +935,7 @@ public class WishlistService(
     /// On a PostgreSQL unique violation (23505), detaches the batch and falls back to per-item saves
     /// within the same admission so concurrent inserts skip only the colliding row and refund its slot.
     /// </summary>
-    private async Task<(int Saved, int Collided)> SaveChunkWithUniqueFallbackAsync(
+    private async Task<int> SaveChunkWithUniqueFallbackAsync(
         WishlistSource source,
         List<WishlistItem> batch,
         AddBudget budget,
@@ -969,7 +953,7 @@ public class WishlistService(
                 await db.SaveChangesAsync(ct);
                 budget.MarkOmissionPersisted();
             }
-            return (0, 0);
+            return 0;
         }
 
         try
@@ -977,7 +961,7 @@ public class WishlistService(
             await db.SaveChangesAsync(ct);
             if (needsOmissionPersist)
                 budget.MarkOmissionPersisted();
-            return (batch.Count, 0);
+            return batch.Count;
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
@@ -985,7 +969,6 @@ public class WishlistService(
                 db.Entry(item).State = EntityState.Detached;
 
             var saved = 0;
-            var collided = 0;
             foreach (var item in batch)
             {
                 item.Id = 0;
@@ -1004,7 +987,6 @@ public class WishlistService(
                 {
                     db.Entry(item).State = EntityState.Detached;
                     budget.Refund();
-                    collided++;
                     logger.LogInformation("{Item} was already on the wishlist; skipped", describeItem(item));
                 }
             }
@@ -1015,7 +997,7 @@ public class WishlistService(
                 budget.MarkOmissionPersisted();
             }
 
-            return (saved, collided);
+            return saved;
         }
     }
 

@@ -44,7 +44,7 @@ public static class SharedSongProjection
             bySlice.Add((slice, rows));
         }
 
-        var songIds = bySlice.SelectMany(x => x.Rows).Select(s => s.Id).ToList();
+        var songIds = bySlice.SelectMany(x => x.Rows).Select(s => s.Row.Id).ToList();
         if (songIds.Count == 0)
         {
             return ([], scope.GrantedSlices
@@ -73,8 +73,8 @@ public static class SharedSongProjection
                 songs.Add(ToDto(
                     row,
                     slice.GrantorUserId,
-                    videoSongIds.Contains(row.Id),
-                    stateBySongId.GetValueOrDefault(row.Id)));
+                    videoSongIds.Contains(row.Row.Id),
+                    stateBySongId.GetValueOrDefault(row.Row.Id)));
             }
 
             grantors.Add(new GrantorDto(slice.GrantorUserId, slice.GrantorDisplayName, rows.Count));
@@ -279,7 +279,7 @@ public static class SharedSongProjection
     }
 
     internal static IQueryable<ProjectedSharedSong> Project(IQueryable<SongMetadata> query) =>
-        SharedLyricsProjection.ProjectWithLyrics(query, (s, lyrics) => new ProjectedSharedSong
+        SharedLyricsProjection.ProjectWithLyrics(query, (s, lyrics) => new ProjectedSharedSong(new SharedSongRowDto
         {
             Id = s.Id,
             FileName = s.FileName,
@@ -312,8 +312,8 @@ public static class SharedSongProjection
             AcquiredAtUtc = s.AcquiredAtUtc ?? s.IndexedAtUtc,
             IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done
                 && (!string.IsNullOrWhiteSpace(s.DestinationPath) || s.AudioAssetId != null),
-            Lyrics = lyrics,
-        });
+            SharedByUserId = Guid.Empty,
+        }, lyrics));
 
     internal static void SortInPlace(List<ProjectedSharedSong> rows)
     {
@@ -322,7 +322,8 @@ public static class SharedSongProjection
         // all metadata keys still get a deterministic order so LibraryChangeStamp stays stable.
         SongListOrdering.SortInPlace(
             rows,
-            s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id, s.DiscNumber));
+            s => new SongSortKey(
+                s.Row.Artist, s.Row.Album, s.Row.TrackNumber, s.Row.Title, s.Row.FileName, s.Row.Id, s.Row.DiscNumber));
     }
 
     private static SharedSongRowDto ToDto(
@@ -333,42 +334,12 @@ public static class SharedSongProjection
     {
         var lyrics = row.Lyrics.ResolveDisplayFlags();
 
-        return new SharedSongRowDto
+        return row.Row with
         {
-            Id = row.Id,
-            FileName = row.FileName,
-            Extension = row.Extension,
-            FileSizeBytes = row.FileSizeBytes,
-            Artist = row.Artist,
-            Artists = row.Artists,
-            AlbumArtist = row.AlbumArtist,
-            Album = row.Album,
-            Title = row.Title,
-            Year = row.Year,
-            TrackNumber = row.TrackNumber,
-            DiscNumber = row.DiscNumber,
-            DurationSeconds = row.DurationSeconds,
-            DurationMs = row.DurationMs,
-            Bitrate = row.Bitrate,
-            ReplayGainTrackGain = row.ReplayGainTrackGain,
-            ReplayGainTrackPeak = row.ReplayGainTrackPeak,
-            ReplayGainAlbumGain = row.ReplayGainAlbumGain,
-            ReplayGainAlbumPeak = row.ReplayGainAlbumPeak,
-            Genre = row.Genre,
-            ReleaseDate = row.ReleaseDate,
-            OriginalReleaseDate = row.OriginalReleaseDate,
-            Label = row.Label,
-            MusicBrainzId = row.MusicBrainzId,
-            MusicBrainzReleaseId = row.MusicBrainzReleaseId,
-            Isrc = row.Isrc,
-            SpotifyId = row.SpotifyId,
-            HasCoverArt = row.HasCoverArt,
             HasSyncedLyrics = lyrics.HasSyncedLyrics,
             HasPlainLyrics = lyrics.HasPlainLyrics,
             IsInstrumental = lyrics.IsInstrumental,
             HasMusicVideo = hasMusicVideo,
-            AcquiredAtUtc = row.AcquiredAtUtc,
-            IsBuilt = row.IsBuilt,
             SharedByUserId = sharedByUserId,
             LikedAtUtc = state?.LikedAtUtc,
             Rating = state?.Rating,
@@ -377,40 +348,8 @@ public static class SharedSongProjection
         };
     }
 
-    internal sealed record ProjectedSharedSong
-    {
-        public required int Id { get; init; }
-        public required string FileName { get; init; }
-        public required string Extension { get; init; }
-        public required long FileSizeBytes { get; init; }
-        public string? Artist { get; init; }
-        public string? Artists { get; init; }
-        public string? AlbumArtist { get; init; }
-        public string? Album { get; init; }
-        public string? Title { get; init; }
-        public int? Year { get; init; }
-        public int? TrackNumber { get; init; }
-        public int? DiscNumber { get; init; }
-        public int? DurationSeconds { get; init; }
-        public int? DurationMs { get; init; }
-        public int? Bitrate { get; init; }
-        public double? ReplayGainTrackGain { get; init; }
-        public double? ReplayGainTrackPeak { get; init; }
-        public double? ReplayGainAlbumGain { get; init; }
-        public double? ReplayGainAlbumPeak { get; init; }
-        public string? Genre { get; init; }
-        public string? ReleaseDate { get; init; }
-        public string? OriginalReleaseDate { get; init; }
-        public string? Label { get; init; }
-        public string? MusicBrainzId { get; init; }
-        public string? MusicBrainzReleaseId { get; init; }
-        public string? Isrc { get; init; }
-        public string? SpotifyId { get; init; }
-        public bool HasCoverArt { get; init; }
-        public DateTime AcquiredAtUtc { get; init; }
-        public bool IsBuilt { get; init; }
-        public required ProjectedLyricsPresence Lyrics { get; init; }
-    }
+    /// <summary>A granted row with everything the song itself says. <see cref="ToDto"/> adds who shared it, the caller's state and the lyrics flags.</summary>
+    internal sealed record ProjectedSharedSong(SharedSongRowDto Row, ProjectedLyricsPresence Lyrics);
 
     internal sealed record ProjectedRadioSong
     {
