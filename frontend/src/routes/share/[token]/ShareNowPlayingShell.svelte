@@ -1,11 +1,8 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import {
-    arrive,
-    glide,
-    type Stage
-  } from '#lib/components/file-browser/now-playing/mode-motion.ts';
+  import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
+  import { useModeMotion } from '#lib/components/file-browser/now-playing/use-mode-motion.svelte.ts';
   import { skinLook, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import type { ArtworkSwipe } from '#lib/actions/artwork-swipe.ts';
   import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
@@ -132,7 +129,6 @@
     };
   }
 
-  // Mode transitions (mirrors NowPlayingLayout).
   let asideEl = $state<HTMLElement>();
   let playerBlockEl = $state<HTMLElement>();
   let columnEl = $state<HTMLElement>();
@@ -140,40 +136,10 @@
   let artEl = $state<HTMLElement>();
   let readoutEl = $state<HTMLElement>();
   let thumbEl = $state<HTMLElement>();
-  let moveFrom: DOMRect | undefined;
-  let shownStage: Stage | undefined;
-  let shownWide: boolean | undefined;
-
-  $effect.pre(() => {
-    const next = stage;
-    const isWide = wide;
-    untrack(() => {
-      moveFrom = undefined;
-      if (shownWide !== isWide || next === shownStage) return;
-      const from = shownStage === null ? (isWide ? playerBlockEl : artEl) : undefined;
-      const to = next === null ? (isWide ? playerBlockEl : thumbEl) : undefined;
-      moveFrom = (from ?? to)?.getBoundingClientRect();
-    });
-  });
-
-  $effect(() => {
-    const isWide = wide;
-    const next = stage;
-    untrack(() => {
-      const changed = shownWide === isWide && next !== shownStage;
-      if (isWide) {
-        if (moveFrom && asideEl && playerBlockEl) glide(asideEl, playerBlockEl, moveFrom);
-        if (changed && next && columnEl) arrive(columnEl, shownStage === null);
-      } else if (changed) {
-        const cover = next === null ? artEl : thumbEl;
-        if (moveFrom && cover) glide(cover, cover, moveFrom);
-        if (next === null && moveFrom && readoutEl) arrive(readoutEl, false);
-        else if (middleEl) arrive(middleEl, false);
-      }
-      moveFrom = undefined;
-      shownStage = next;
-      shownWide = isWide;
-    });
+  useModeMotion({
+    stage: () => stage,
+    wide: () => wide,
+    elements: () => ({ asideEl, playerBlockEl, columnEl, middleEl, artEl, readoutEl, thumbEl })
   });
 </script>
 

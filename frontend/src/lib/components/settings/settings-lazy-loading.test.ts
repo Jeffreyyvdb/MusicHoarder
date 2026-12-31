@@ -102,8 +102,7 @@ const {
   fetchAndCacheStagedPreview,
   fetchAndCacheStagedStatus,
   fetchAndCacheSyncStatus,
-  hasUnsettledSourcesEndpoints,
-  syncSourcesLoadedFlag
+  hasUnsettledSourcesEndpoints
 } = await import('./section-cache-loaders.ts');
 const { default: SettingsV2 } = await import('#lib/components/v2/SettingsV2.svelte');
 
@@ -283,7 +282,13 @@ describe('unsaved text survives leaving a section', () => {
   it('keeps the typed Spotify credentials', async () => {
     const { default: SourcesSection } = await import('./SourcesSection.svelte');
     const settingsState = new SettingsState();
-    settingsState.sources.loaded = true;
+    Object.assign(settingsState.sources, {
+      spotifyCredentialsLoaded: true,
+      spotifyStatusLoaded: true,
+      stagedStatusLoaded: true,
+      soulseekLoaded: true,
+      syncLoaded: true
+    });
     settingsState.drafts.clientId = 'typed-client-id';
     settingsState.drafts.clientSecret = 'typed-secret';
 
@@ -384,7 +389,6 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     expect(state.sources.spotifyCredentialsFailed).toBe(true);
     expect(state.sources.spotifyStatusLoaded).toBe(false);
     expect(state.sources.spotifyStatusFailed).toBe(true);
-    expect(syncSourcesLoadedFlag(state.sources)).toBe(false);
 
     // Retry succeeds and populates real data.
     expect(
@@ -432,11 +436,9 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
       fetchAndCacheSoulseekStatus(state.sources, apiMocks.soulseekGetStatus),
       fetchAndCacheSyncStatus(state.sources, apiMocks.syncGetStatus)
     ]);
-    syncSourcesLoadedFlag(state.sources);
 
     // Partial failure: healthy endpoints stay cached, failed endpoint is marked failed,
     // and revisiting does not treat settled endpoints as unsettled.
-    expect(state.sources.loaded).toBe(false);
     expect(hasUnsettledSourcesEndpoints(state.sources)).toBe(false);
     expect(state.sources.soulseekFailed).toBe(true);
     expect(state.sources.soulseekLoaded).toBe(false);
@@ -445,9 +447,9 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     expect(state.sources.syncFailed).toBe(false);
     expect(state.sources.syncStatus?.mode).toBe('Push');
 
-    // Retrying only Soulseek recovers and completes sources.loaded without touching syncStatus.
+    // Retrying only Soulseek recovers without touching syncStatus.
     expect(await fetchAndCacheSoulseekStatus(state.sources, apiMocks.soulseekGetStatus)).toBe(true);
-    expect(syncSourcesLoadedFlag(state.sources)).toBe(true);
+    expect(state.sources.soulseekLoaded).toBe(true);
     expect(state.sources.soulseekStatus).toEqual({
       configured: true,
       connected: true,

@@ -321,14 +321,10 @@
 }
 
 /* Base vs elevated (iOS): a sheet, dialog or popover advances by moving its cells up a step, so a
-   GroupedList inside a BottomSheet needs no prop. Set `data-elevated` on the content root. In dark
-   the tertiary text tier stays aligned at #9A9A9F (4.98:1 on #2C2C2E). */
+   GroupedList inside a BottomSheet needs no prop. Set `data-elevated` on the content root. The dark
+   tertiary text tier, #9A9A9F, reads there too (4.98:1 on #2C2C2E). */
 [data-elevated] {
   --card: var(--card-elevated);
-}
-.dark [data-elevated],
-.dark[data-elevated] {
-  --muted-foreground-dim: #9a9a9f;
 }
 
 /* Increase Contrast (iOS/macOS Accessibility → Display → Increase Contrast, Windows high contrast
@@ -412,10 +408,6 @@
     --switch-off: rgb(120 120 128 / 0.58);
     /* 4.77:1 vs #636366 thumb, 6.80:1 minimum vs dark high-contrast track. */
     --segmented-thumb-border: #e5e5ea;
-  }
-  .dark [data-elevated],
-  .dark[data-elevated] {
-    --muted-foreground-dim: #aeaeb2;
   }
 }
 
@@ -803,9 +795,9 @@
 
 /* Red text on the dark glass (the Inbox decision bar's Reject): #FF6961 measured 4.21:1 with a
    white cover behind the chrome (the tab bar's worst case), so it takes the Increase Contrast red,
-   5.21:1 there and 7.70 over black. Re-pointed on the chrome, like [data-elevated] lifts the dim
-   tier, so the button keeps using text-destructive-text. Light chrome is fine as is: #B71824 is
-   4.69:1 over a black backdrop. */
+   5.21:1 there and 7.70 over black. Re-pointed on the chrome, so the
+   button keeps using text-destructive-text. Light chrome is fine as is: #B71824 is 4.69:1 over a
+   black backdrop. */
 .dark .mh-chrome {
   --destructive-text: #ff8a82;
 }
@@ -1069,12 +1061,6 @@ html:not(.dark) [data-glass-slider][data-glass-ready] > canvas {
 /* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:
    deepen the shared cover dim and video scrim floors rather than blurring more. */
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
-  .dark.mh-np {
-    --np-video-scrim-edge: 0.9;
-    --np-video-scrim-mid: 0.8;
-    --np-video-lyrics-scrim-floor: 0.88;
-    --np-video-lyrics-scrim-bottom: 0.94;
-  }
   .np-dim {
     background: rgb(0 0 0 / max(var(--np-dim, 0.6), 0.8));
   }

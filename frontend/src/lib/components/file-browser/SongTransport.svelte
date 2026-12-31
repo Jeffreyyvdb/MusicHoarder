@@ -1,18 +1,9 @@
 <script lang="ts">
-  import {
-    FastForward,
-    Pause,
-    Play,
-    Repeat,
-    Repeat1,
-    Rewind,
-    RotateCw,
-    Shuffle
-  } from '@lucide/svelte';
+  import PlaybackGlyph from '#lib/components/PlaybackGlyph.svelte';
+  import { FastForward, Repeat, Repeat1, Rewind, Shuffle } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { formatElapsed } from '#lib/formatters.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import Scrubber from './Scrubber.svelte';
   import SongTransportSleepTimerPill from './SongTransportSleepTimerPill.svelte';
   import SongTransportSpeedMenu from './SongTransportSpeedMenu.svelte';
@@ -21,7 +12,6 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { repeatModeAnnouncement } from '#lib/announcements.ts';
   import {
-    isPlaybackBusy,
     playbackStatusLabel,
     transportPlayAriaLabel,
     type PlaybackStatus
@@ -86,7 +76,6 @@
   const effectiveStatus = $derived<PlaybackStatus>(
     isActive ? playerStore.playbackStatus : isPlaying ? 'playing' : 'paused'
   );
-  const isBusy = $derived(isPlaybackBusy(effectiveStatus));
   const statusLabel = $derived(playbackStatusLabel(effectiveStatus));
 </script>
 
@@ -197,15 +186,11 @@
       }}
       aria-label={transportPlayAriaLabel(effectiveStatus)}
     >
-      {#if isBusy}
-        <PlaybackSpinner class="size-11 @max-[300px]:size-[36px]" />
-      {:else if effectiveStatus === 'failed'}
-        <RotateCw class="size-11 @max-[300px]:size-[36px]" strokeWidth={2} />
-      {:else if effectiveStatus === 'playing'}
-        <Pause class="size-11 @max-[300px]:size-[36px]" fill="currentColor" />
-      {:else}
-        <Play class="size-11 translate-x-0.5 @max-[300px]:size-[36px]" fill="currentColor" />
-      {/if}
+      <PlaybackGlyph
+        status={effectiveStatus}
+        class="size-11 @max-[300px]:size-[36px]"
+        nudge="translate-x-0.5"
+      />
     </Button>
     <Button
       variant="ghost"

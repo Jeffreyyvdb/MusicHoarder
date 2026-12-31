@@ -38,7 +38,7 @@
     enrichingPaths?: Set<string>;
     refreshToken?: number;
     onEnriched?: (path: string, count: number) => void;
-    onToggleExpected?: (path: string, next: boolean) => void;
+    onToggleExpected: (path: string, next: boolean) => void;
   } = $props();
 
   let expanded = $state(false);
@@ -151,7 +151,6 @@
           : 'Add to library'
   );
   const offerEnrich = $derived(showEnrich || isEnriching || enrichState === 'error');
-  const hasMenu = $derived(!!onToggleExpected || offerEnrich);
 
   // Below md the indent stops growing after three levels and steps 14px, not 18px: a
   // folder four deep on a phone otherwise starts its name 80px in.
@@ -266,88 +265,80 @@
     <!-- Row actions. A phone gets one ••• menu (a finger cannot hover, and two 32px icons per
          row crowded the name); the state of a running enrich shows beside it. A desktop keeps
          the inline buttons, quieter until the row is hovered. -->
-    {#if hasMenu}
-      <div class="flex shrink-0 items-center md:hidden">
-        {#if isEnriching}
-          <Spinner class="text-primary" aria-label={enrichLabel} />
-        {:else if enrichState === 'error'}
-          <AlertCircle class="text-destructive-text size-4" aria-hidden="true" /><span
-            class="sr-only"
+    <div class="flex shrink-0 items-center md:hidden">
+      {#if isEnriching}
+        <Spinner class="text-primary" aria-label={enrichLabel} />
+      {:else if enrichState === 'error'}
+        <AlertCircle class="text-destructive-text size-4" aria-hidden="true" /><span
+          class="sr-only"
+        >
+          {enrichLabel}
+        </span>
+      {/if}
+      <LazyDropdownMenu>
+        {#snippet trigger({ props })}
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon"
+            class="text-muted-foreground size-11 rounded-full"
+            aria-label="Actions for {name}"
           >
-            {enrichLabel}
-          </span>
-        {/if}
-        <LazyDropdownMenu>
-          {#snippet trigger({ props })}
-            <Button
-              {...props}
-              variant="ghost"
-              size="icon"
-              class="text-muted-foreground size-11 rounded-full"
-              aria-label="Actions for {name}"
-            >
-              <Ellipsis aria-hidden="true" />
-            </Button>
-          {/snippet}
-          {#snippet content(DropdownMenu)}
-            <DropdownMenu.Content align="end" class="max-w-[min(20rem,calc(100vw-2rem))] min-w-60">
-              <!-- The folder's full source path: a phone shows only its name in the row (the
-                   desktop's hover title is out of reach of a finger), and two "Disc 1"s under
-                   different albums are told apart only here. -->
-              <DropdownMenu.Label class="font-mono font-normal break-all">
-                {node.path || node.name}
-              </DropdownMenu.Label>
-              <DropdownMenu.Separator />
-              {#if offerEnrich}
-                <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
-                  {enrichLabel}
-                  <FolderPlus />
-                </DropdownMenu.Item>
-              {/if}
-              {#if onToggleExpected}
-                <DropdownMenu.Item
-                  onSelect={() => onToggleExpected?.(node.path, !node.expectedLow)}
-                >
-                  {node.expectedLow ? 'Clear expected-low tag' : 'Mark as expected low'}
-                  {#if node.expectedLow}<Check />{:else}<Tag />{/if}
-                </DropdownMenu.Item>
-              {/if}
-            </DropdownMenu.Content>
-          {/snippet}
-        </LazyDropdownMenu>
-      </div>
-    {/if}
+            <Ellipsis aria-hidden="true" />
+          </Button>
+        {/snippet}
+        {#snippet content(DropdownMenu)}
+          <DropdownMenu.Content align="end" class="max-w-[min(20rem,calc(100vw-2rem))] min-w-60">
+            <!-- The folder's full source path: a phone shows only its name in the row (the
+                 desktop's hover title is out of reach of a finger), and two "Disc 1"s under
+                 different albums are told apart only here. -->
+            <DropdownMenu.Label class="font-mono font-normal break-all">
+              {node.path || node.name}
+            </DropdownMenu.Label>
+            <DropdownMenu.Separator />
+            {#if offerEnrich}
+              <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
+                {enrichLabel}
+                <FolderPlus />
+              </DropdownMenu.Item>
+            {/if}
+            <DropdownMenu.Item onSelect={() => onToggleExpected(node.path, !node.expectedLow)}>
+              {node.expectedLow ? 'Clear expected-low tag' : 'Mark as expected low'}
+              {#if node.expectedLow}<Check />{:else}<Tag />{/if}
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        {/snippet}
+      </LazyDropdownMenu>
+    </div>
 
     <!-- Desktop: mark expected-low + enrich (hover-revealed; persistent when active). Fixed width
          matches the header's actions column so the Match% column aligns across rows. At rest
          they step down a text token rather than fading (an opacity fade took "Enrich" under
          3:1); a touch screen at this width, which cannot hover, keeps them at full tone. -->
     <div class="hidden w-[104px] shrink-0 items-center justify-end gap-0.5 md:flex">
-      {#if onToggleExpected}
-        <Button
-          variant="ghost"
-          size="icon"
-          onclick={() => onToggleExpected?.(node.path, !node.expectedLow)}
-          title={node.expectedLow
-            ? 'Clear expected-low tag'
-            : 'Mark as expected low match (leaks, unreleased, field recordings)'}
-          aria-label={node.expectedLow
-            ? `Clear expected-low tag on ${name}`
-            : `Mark ${name} as expected low`}
-          class={cn(
-            '-my-1 shrink-0 transition-colors',
-            node.expectedLow
-              ? 'text-primary'
-              : 'text-muted-foreground pointer-fine:text-muted-foreground-dim pointer-fine:group-hover:text-foreground pointer-fine:focus-visible:text-foreground'
-          )}
-        >
-          {#if node.expectedLow}
-            <Check class="size-3.5" aria-hidden="true" />
-          {:else}
-            <Tag class="size-3.5" aria-hidden="true" />
-          {/if}
-        </Button>
-      {/if}
+      <Button
+        variant="ghost"
+        size="icon"
+        onclick={() => onToggleExpected(node.path, !node.expectedLow)}
+        title={node.expectedLow
+          ? 'Clear expected-low tag'
+          : 'Mark as expected low match (leaks, unreleased, field recordings)'}
+        aria-label={node.expectedLow
+          ? `Clear expected-low tag on ${name}`
+          : `Mark ${name} as expected low`}
+        class={cn(
+          '-my-1 shrink-0 transition-colors',
+          node.expectedLow
+            ? 'text-primary'
+            : 'text-muted-foreground pointer-fine:text-muted-foreground-dim pointer-fine:group-hover:text-foreground pointer-fine:focus-visible:text-foreground'
+        )}
+      >
+        {#if node.expectedLow}
+          <Check class="size-3.5" aria-hidden="true" />
+        {:else}
+          <Tag class="size-3.5" aria-hidden="true" />
+        {/if}
+      </Button>
 
       {#if offerEnrich}
         <Button

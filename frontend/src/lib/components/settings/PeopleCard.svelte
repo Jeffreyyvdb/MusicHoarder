@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import { createRevokeDialogFocus } from '#lib/components/settings/revoke-dialog-focus.ts';
   import { toast } from 'svelte-sonner';
   import { Check, Copy, Ellipsis, Loader2, Mail, RefreshCw, Trash2, X } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -244,8 +245,9 @@
   let pendingInviteRevoke = $state<FriendInviteView | null>(null);
   let inviteRevokeOpen = $state(false);
   let revokingInviteId = $state<string | null>(null);
-  let inviteRestoreFocusId: string | null = null;
-  let suppressInviteDialogAutoFocus = false;
+  const inviteDialogFocus = createRevokeDialogFocus<string>((id) =>
+    pendingInvitesSectionEl?.querySelector<HTMLElement>(`[data-invite-menu="${id}"]`)
+  );
 
   const inviteRevokeCopy = $derived(
     pendingInviteRevoke ? describeInviteRevokeConfirmation(pendingInviteRevoke) : null
@@ -260,34 +262,13 @@
   function requestRevokeInvite(invite: FriendInviteView) {
     if (revokingInviteId === invite.id) return;
     suppressInviteAutoFocusId = invite.id;
-    inviteRestoreFocusId = invite.id;
-    suppressInviteDialogAutoFocus = false;
+    inviteDialogFocus.opened(invite.id);
     pendingInviteRevoke = invite;
     inviteRevokeOpen = true;
   }
 
-  function handleInviteDialogCloseAutoFocus(e: Event) {
-    if (suppressInviteDialogAutoFocus) {
-      e.preventDefault();
-      suppressInviteDialogAutoFocus = false;
-      inviteRestoreFocusId = null;
-      return;
-    }
-    const targetId = inviteRestoreFocusId;
-    inviteRestoreFocusId = null;
-    if (!targetId) return;
-    const trigger = pendingInvitesSectionEl?.querySelector<HTMLElement>(
-      `[data-invite-menu="${targetId}"]`
-    );
-    if (trigger?.isConnected) {
-      e.preventDefault();
-      trigger.focus({ preventScroll: true });
-    }
-  }
-
   async function handleRevokeInvite(invite: FriendInviteView) {
-    suppressInviteDialogAutoFocus = true;
-    inviteRestoreFocusId = null;
+    inviteDialogFocus.confirmed();
     await executeInviteRevocation(invite, {
       getRevokingId: () => revokingInviteId,
       setRevokingId: (id) => (revokingInviteId = id),
@@ -405,8 +386,9 @@
   let pendingGrantRevoke = $state<PendingGrantRevocation | null>(null);
   let grantRevokeOpen = $state(false);
   let revokingGrantId = $state<number | null>(null);
-  let grantRestoreFocusId: number | null = null;
-  let suppressGrantDialogAutoFocus = false;
+  const grantDialogFocus = createRevokeDialogFocus<number>((id) =>
+    grantsSectionEl?.querySelector<HTMLElement>(`[data-grant-revoke="${id}"]`)
+  );
 
   const grantRevokeCopy = $derived(
     pendingGrantRevoke
@@ -416,34 +398,13 @@
 
   function requestRevokeGrant(friend: FriendView, grant: FriendGrantView) {
     if (revokingGrantId === grant.id) return;
-    grantRestoreFocusId = grant.id;
-    suppressGrantDialogAutoFocus = false;
+    grantDialogFocus.opened(grant.id);
     pendingGrantRevoke = { friend, grant };
     grantRevokeOpen = true;
   }
 
-  function handleGrantDialogCloseAutoFocus(e: Event) {
-    if (suppressGrantDialogAutoFocus) {
-      e.preventDefault();
-      suppressGrantDialogAutoFocus = false;
-      grantRestoreFocusId = null;
-      return;
-    }
-    const targetId = grantRestoreFocusId;
-    grantRestoreFocusId = null;
-    if (!targetId) return;
-    const trigger = grantsSectionEl?.querySelector<HTMLElement>(
-      `[data-grant-revoke="${targetId}"]`
-    );
-    if (trigger?.isConnected) {
-      e.preventDefault();
-      trigger.focus({ preventScroll: true });
-    }
-  }
-
   async function handleRevokeGrant(pending: PendingGrantRevocation) {
-    suppressGrantDialogAutoFocus = true;
-    grantRestoreFocusId = null;
+    grantDialogFocus.confirmed();
     await executeGrantRevocation(pending, {
       getRevokingId: () => revokingGrantId,
       setRevokingId: (id) => (revokingGrantId = id),
@@ -845,7 +806,7 @@
       </GroupedList.Section>
 
       <AlertDialog.Root bind:open={grantRevokeOpen}>
-        <AlertDialog.Content class="rr-block" onCloseAutoFocus={handleGrantDialogCloseAutoFocus}>
+        <AlertDialog.Content class="rr-block" onCloseAutoFocus={grantDialogFocus.onCloseAutoFocus}>
           {#if pendingGrantRevoke && grantRevokeCopy}
             {@const pending = pendingGrantRevoke}
             <AlertDialog.Header>
@@ -1085,7 +1046,7 @@
   {/if}
 
   <AlertDialog.Root bind:open={inviteRevokeOpen}>
-    <AlertDialog.Content class="rr-block" onCloseAutoFocus={handleInviteDialogCloseAutoFocus}>
+    <AlertDialog.Content class="rr-block" onCloseAutoFocus={inviteDialogFocus.onCloseAutoFocus}>
       {#if pendingInviteRevoke && inviteRevokeCopy}
         {@const pending = pendingInviteRevoke}
         <AlertDialog.Header>

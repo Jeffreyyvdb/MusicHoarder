@@ -344,26 +344,6 @@
   </InboxVirtualList>
 {/snippet}
 
-{#snippet refreshItem()}
-  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.load()}>
-    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
-  </DropdownMenu.Item>
-{/snippet}
-
-{#snippet refreshAction()}
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Refresh AI grades"
-    title="Refresh"
-    data-queue-fallback=""
-    busy={loader.refreshing}
-    onclick={() => void loader.load()}
-  >
-    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
-  </Button>
-{/snippet}
-
 <!-- The secondary actions, as Tag review has them: the bottom bar keeps the one that resolves
      the item. -->
 {#snippet detailMore()}
@@ -437,12 +417,11 @@
   showDesktopStates={!loader.loading && (loader.error != null || offenders.length === 0)}
   refreshError={loader.refreshError}
   refreshing={loader.refreshing}
+  refreshLabel="Refresh AI grades"
   onRetryRefresh={() => void loader.load()}
   onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}
-  compactListMore={refreshItem}
-  desktopActions={refreshAction}
   {detailMore}
 >
   {#snippet compactDetail()}

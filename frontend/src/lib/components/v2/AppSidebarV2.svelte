@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
     AudioLines,
@@ -32,7 +31,7 @@
   import BrandMark from '#lib/components/BrandMark.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import NewPlaylistSheet from '#lib/components/v2/NewPlaylistSheet.svelte';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { isLibraryRoot, navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { SHARED_WITH_ME_PATH } from '#lib/shared-with-me.ts';
@@ -130,11 +129,6 @@
       ? []
       : visibleRows.flatMap((item) => (item.kind === 'artist' ? [item.artist.label] : []))
   );
-
-  async function createPlaylist(name: string) {
-    const playlist = await playlistsStore.create(name);
-    void goto(`/playlists/${playlist.id}`);
-  }
 
   // ── Top nav & route matching ───────────────────────────────────────────────
   const match = $derived(resolveNav(page.url));
@@ -693,10 +687,5 @@
     {/if}
   </Sidebar.Root>
 
-  <PlaylistNameSheet
-    bind:open={newPlaylistOpen}
-    title="New Playlist"
-    actionLabel="Create"
-    onsubmit={createPlaylist}
-  />
+  <NewPlaylistSheet bind:open={newPlaylistOpen} />
 {/if}

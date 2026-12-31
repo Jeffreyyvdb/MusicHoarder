@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlaybackGlyph from '#lib/components/PlaybackGlyph.svelte';
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { setRatingWithToast } from '#lib/library/set-rating.ts';
   import {
@@ -13,10 +14,8 @@
     MonitorSpeaker,
     Moon,
     Pause,
-    Play,
     Quote,
     Rewind,
-    RotateCw,
     FastForward,
     Volume2,
     VolumeX,
@@ -496,15 +495,7 @@
           }}
           aria-label={transportPlayAriaLabel(playbackStatus)}
         >
-          {#if isBusy}
-            <PlaybackSpinner class="size-4" />
-          {:else if playbackStatus === 'failed'}
-            <RotateCw class="size-4" strokeWidth={2} />
-          {:else if playbackStatus === 'playing'}
-            <Pause class="size-4" fill="currentColor" />
-          {:else}
-            <Play class="size-4 translate-x-px" fill="currentColor" />
-          {/if}
+          <PlaybackGlyph status={playbackStatus} class="size-4" />
         </button>
       </div>
     {/if}
@@ -667,15 +658,7 @@
         }}
         aria-label={transportPlayAriaLabel(playbackStatus)}
       >
-        {#if isBusy}
-          <PlaybackSpinner class="size-6" />
-        {:else if playbackStatus === 'failed'}
-          <RotateCw class="size-6" strokeWidth={2} />
-        {:else if playbackStatus === 'playing'}
-          <Pause class="size-6" fill="currentColor" strokeWidth={1.5} />
-        {:else}
-          <Play class="size-6 translate-x-px" fill="currentColor" strokeWidth={1.5} />
-        {/if}
+        <PlaybackGlyph status={playbackStatus} class="size-6" strokeWidth={1.5} />
       </Button>
       <Button
         variant="ghost"
@@ -815,15 +798,7 @@
             }}
             aria-label={transportPlayAriaLabel(playbackStatus)}
           >
-            {#if isBusy}
-              <PlaybackSpinner class="size-5.5" />
-            {:else if playbackStatus === 'failed'}
-              <RotateCw class="size-5.5" strokeWidth={2} />
-            {:else if playbackStatus === 'playing'}
-              <Pause class="size-5.5" fill="currentColor" />
-            {:else}
-              <Play class="size-5.5 translate-x-px" fill="currentColor" />
-            {/if}
+            <PlaybackGlyph status={playbackStatus} class="size-5.5" />
           </Button>
 
           <Button

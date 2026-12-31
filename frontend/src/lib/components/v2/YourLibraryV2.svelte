@@ -59,7 +59,7 @@
   import LibraryFoldersViewV2 from '#lib/components/v2/LibraryFoldersViewV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import NewPlaylistSheet from '#lib/components/v2/NewPlaylistSheet.svelte';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
@@ -555,11 +555,6 @@
     } else {
       searchOpen = true;
     }
-  }
-
-  async function createPlaylist(name: string) {
-    const playlist = await playlistsStore.create(name);
-    void goto(`/playlists/${playlist.id}`);
   }
 
   // ── quick-play & shared context menu ───────────────────────────────────────
@@ -1291,12 +1286,7 @@
   {/snippet}
 </LazyDropdownMenu>
 
-<PlaylistNameSheet
-  bind:open={newPlaylistOpen}
-  title="New Playlist"
-  actionLabel="Create"
-  onsubmit={createPlaylist}
-/>
+<NewPlaylistSheet bind:open={newPlaylistOpen} />
 
 <style>
   /* Below-the-fold rows and tiles skip off-screen layout/paint; older browsers keep containment. */

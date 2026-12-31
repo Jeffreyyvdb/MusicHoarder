@@ -483,11 +483,15 @@
         />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
-          {#if customRangeError}
-            {@render message(
-              customRangeReversed ? 'Start date is after end date' : 'Invalid date range',
-              customRangeError
-            )}
+          {@render message(
+            !customRangeError
+              ? 'Pick a start and end date'
+              : customRangeReversed
+                ? 'Start date is after end date'
+                : 'Invalid date range',
+            customRangeError ?? undefined
+          )}
+          {#if customRangeReversed || compact}
             <div class="-mt-8 flex flex-wrap justify-center gap-2 px-6">
               {#if customRangeReversed}
                 <Button variant="gray" size="pill" class="text-primary" onclick={swapCustomDates}>
@@ -505,18 +509,6 @@
                 </Button>
               {/if}
             </div>
-          {:else}
-            {@render message('Pick a start and end date')}
-            {#if compact}
-              <Button
-                variant="gray"
-                size="pill"
-                class="text-primary -mt-8"
-                onclick={() => (filtersOpen = true)}
-              >
-                Choose dates
-              </Button>
-            {/if}
           {/if}
         </div>
       {:else if loading}

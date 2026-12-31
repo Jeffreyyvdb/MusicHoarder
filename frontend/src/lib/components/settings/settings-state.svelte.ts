@@ -33,7 +33,6 @@ export type AccountSectionCache = {
 };
 
 export type SourcesSectionCache = {
-  loaded: boolean;
   savedCredentials: SpotifyCredentialsResponse | null;
   spotifyCredentialsLoaded: boolean;
   spotifyCredentialsFailed: boolean;
@@ -109,8 +108,7 @@ export class SettingsState {
     scrobblingFailed: false
   };
 
-  sources: SourcesSectionCache = {
-    loaded: false,
+  sources = $state<SourcesSectionCache>({
     savedCredentials: null,
     spotifyCredentialsLoaded: false,
     spotifyCredentialsFailed: false,
@@ -130,7 +128,7 @@ export class SettingsState {
     syncStatus: null,
     syncLoaded: false,
     syncFailed: false
-  };
+  });
 
   output: OutputSectionCache = {
     loaded: false,

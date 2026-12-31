@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
+  import PlaybackGlyph from '#lib/components/PlaybackGlyph.svelte';
+  import { FastForward, Rewind, Shuffle } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
   import { formatElapsed } from '#lib/formatters.ts';
-  import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatSpeedTriggerAriaLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import {
-    isPlaybackBusy,
     playbackStatusLabel,
     transportPlayAriaLabel,
     type PlaybackStatus
@@ -21,7 +20,6 @@
     fallbackDuration: number;
     onPlayToggle: () => void;
     format?: string | null;
-    media?: boolean;
     shuffle?: boolean;
     onSeek?: (seconds: number) => void;
     onPrevious?: () => void;
@@ -38,7 +36,6 @@
     fallbackDuration,
     onPlayToggle,
     format = null,
-    media = false,
     shuffle = false,
     onSeek,
     onPrevious,
@@ -64,7 +61,6 @@
   const effectiveStatus = $derived<PlaybackStatus>(
     isActive ? controller.playbackStatus : isPlaying ? 'playing' : 'paused'
   );
-  const isBusy = $derived(isPlaybackBusy(effectiveStatus));
   const statusLabel = $derived(playbackStatusLabel(effectiveStatus));
 
   let SpeedMenuComponent = $state.raw<Component<{
@@ -103,14 +99,14 @@
 
 {#snippet speedMenu()}
   {#if SpeedMenuComponent}
-    <SpeedMenuComponent {media} bind:open={speedMenuOpen} playback={controller} />
+    <SpeedMenuComponent media bind:open={speedMenuOpen} playback={controller} />
   {:else}
     <button
       type="button"
       class={[
         "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
         controller.playbackRate === 1
-          ? ['bg-secondary', media ? 'text-foreground' : 'text-muted-foreground']
+          ? 'bg-secondary text-foreground'
           : 'bg-primary/15 text-primary'
       ]}
       aria-haspopup="menu"
@@ -150,17 +146,14 @@
             'inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold',
             effectiveStatus === 'failed'
               ? 'bg-destructive/15 text-destructive-text'
-              : ['bg-secondary', media ? 'text-foreground' : 'text-muted-foreground']
+              : 'bg-secondary text-foreground'
           ]}
         >
           {statusLabel}
         </span>
       {:else if format}
         <span
-          class={[
-            'bg-secondary inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold tracking-wide',
-            media ? 'text-foreground' : 'text-muted-foreground'
-          ]}
+          class="bg-secondary text-foreground inline-flex min-h-5 max-w-full items-center rounded-full px-2 py-0.5 font-semibold tracking-wide"
         >
           {format}
         </span>
@@ -228,15 +221,11 @@
       }}
       aria-label={transportPlayAriaLabel(effectiveStatus)}
     >
-      {#if isBusy}
-        <PlaybackSpinner class="size-11 @max-[300px]:size-[36px]" />
-      {:else if effectiveStatus === 'failed'}
-        <RotateCw class="size-11 @max-[300px]:size-[36px]" strokeWidth={2} />
-      {:else if effectiveStatus === 'playing'}
-        <Pause class="size-11 @max-[300px]:size-[36px]" fill="currentColor" />
-      {:else}
-        <Play class="size-11 translate-x-0.5 @max-[300px]:size-[36px]" fill="currentColor" />
-      {/if}
+      <PlaybackGlyph
+        status={effectiveStatus}
+        class="size-11 @max-[300px]:size-[36px]"
+        nudge="translate-x-0.5"
+      />
     </button>
     <button
       type="button"

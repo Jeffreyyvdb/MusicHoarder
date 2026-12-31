@@ -381,7 +381,7 @@ describe('DirectoryTreeRow accessible names and status text', () => {
 
   it('hides the decorative 5-segment status bar from screen readers and exposes in-library, matched, and queued counts as sr-only text', () => {
     const { body } = render(DirectoryTreeRow, {
-      props: { node: sampleNode }
+      props: { node: sampleNode, onToggleExpected: () => {} }
     });
 
     // Decorative bar has aria-hidden="true" alongside its hover tooltip.
@@ -418,12 +418,14 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     };
 
     const { body: leafBody } = render(DirectoryTreeRow, {
-      props: { node: leafNode }
+      props: { node: leafNode, onToggleExpected: () => {} }
     });
 
-    expect(leafBody).toContain('EmptyFolder');
-    expect(leafBody).not.toContain('aria-expanded=');
-    expect(leafBody).not.toMatch(/<button\b[^>]*>[\s\S]*?EmptyFolder[\s\S]*?<\/button>/);
+    // The row itself, before its actions.
+    const leafRow = leafBody.slice(0, leafBody.indexOf('md:hidden'));
+    expect(leafRow).toContain('EmptyFolder');
+    expect(leafRow).not.toContain('aria-expanded=');
+    expect(leafRow).not.toMatch(/<button\b[^>]*>[\s\S]*?EmptyFolder[\s\S]*?<\/button>/);
     expect(leafBody).toMatch(
       /<div\b[^>]*class="[^"]*cursor-default[^"]*"[^>]*style="--depth:\s*0;?"[^>]*>[\s\S]*?EmptyFolder/
     );
@@ -431,7 +433,7 @@ describe('DirectoryTreeRow accessible names and status text', () => {
 
     // Expandable via directFileCount > 0 renders a native button with aria-expanded="false".
     const { body: expandableFilesBody } = render(DirectoryTreeRow, {
-      props: { node: sampleNode }
+      props: { node: sampleNode, onToggleExpected: () => {} }
     });
     expect(expandableFilesBody).toMatch(
       /<button\b[^>]*type="button"[^>]*aria-expanded="false"[^>]*>[\s\S]*?Albums[\s\S]*?<\/button>/
@@ -445,7 +447,7 @@ describe('DirectoryTreeRow accessible names and status text', () => {
       children: [leafNode]
     };
     const { body: expandableChildrenBody } = render(DirectoryTreeRow, {
-      props: { node: parentNode }
+      props: { node: parentNode, onToggleExpected: () => {} }
     });
     expect(expandableChildrenBody).toMatch(
       /<button\b[^>]*type="button"[^>]*aria-expanded="false"[^>]*>[\s\S]*?ParentFolder[\s\S]*?<\/button>/

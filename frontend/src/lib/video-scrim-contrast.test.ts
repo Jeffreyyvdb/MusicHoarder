@@ -64,7 +64,7 @@ function collectScrimRules(root: Container) {
       ) {
         atRule.each((child) => {
           if (child.type !== 'rule') return;
-          if (child.selector === '.dark.mh-np') {
+          if (child.selector === '.mh-video-scrim') {
             recordDecls(child, npReducedTransparencyOrContrast);
           }
         });
@@ -93,7 +93,10 @@ describe('shared video scrim contrast floor tokens (WCAG 2.2 SC 1.4.3 / 1.4.6)',
     expect(contrastOfWhiteAlphaOverScrim(0.55, midFloor)).toBeGreaterThanOrEqual(4.18);
 
     // Under prefers-contrast: more, inactive theater lyrics rise to 0.70 over >= 0.80 scrim (> 6:1).
-    const highContrastFloor = Number(css.npReducedTransparencyOrContrast['--np-video-scrim-mid']);
+    const floorOf = /max\(var\(--np-video-scrim-mid, [\d.]+\), ([\d.]+)\)/.exec(
+      css.npReducedTransparencyOrContrast.background
+    );
+    const highContrastFloor = Number(floorOf?.[1]);
     expect(contrastOfWhiteAlphaOverScrim(0.7, highContrastFloor)).toBeGreaterThanOrEqual(6.0);
     // Primary white clears WCAG AAA (7:1) under high contrast / reduced transparency.
     expect(contrastOfWhiteAlphaOverScrim(1, highContrastFloor)).toBeGreaterThanOrEqual(12.0);

@@ -74,7 +74,8 @@
   } from './share-audio-controller.svelte.ts';
   import ShareButton from './ShareButton.svelte';
   import ShareCover from './ShareCover.svelte';
-  import type { QueuePreviewEntry } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import { buildQueuePreview } from '#lib/components/file-browser/now-playing/queue-preview.ts';
+  import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
   import ShareNowPlayingShell from './ShareNowPlayingShell.svelte';
   import ShareTransport from './ShareTransport.svelte';
   import type { PageProps } from './$types';
@@ -634,32 +635,31 @@
     else toast('No music video for this song');
   }
 
-  const queuePreview = $derived.by<QueuePreviewEntry[]>(() => {
+  const queuePreview = $derived.by(() => {
     if (!activeTrack) return [];
+    const durationOf = (id: number) => {
+      const ms = tracksById.get(id)?.durationMs;
+      return ms ? ms / 1000 : null;
+    };
     // Once this share is loaded in the player, always mirror the live queue (including an empty
     // slice at the end of a shuffled queue) rather than inventing phantom tracks from album order.
-    if (isCurrentlyLoaded) {
-      return controller.upNext.slice(0, wide.current ? 5 : 3).map((entry, index) => {
-        const match = tracksById.get(entry.id);
-        return {
-          id: entry.id,
-          title: entry.title,
-          artist: entry.artist,
-          durationSeconds: match?.durationMs ? match.durationMs / 1000 : null,
-          onSelect: () => controller.skipToInQueue(index)
-        };
+    if (isCurrentlyLoaded)
+      return buildQueuePreview({
+        enabled: true,
+        wide: wide.current,
+        upNext: controller.upNext,
+        onSelect: (index) => controller.skipToInQueue(index),
+        durationOf
       });
-    }
-    if (!isAlbumShare) return [];
     const idx = tracks.findIndex((t) => t.id === activeTrack.id);
     const rest = idx >= 0 ? tracks.slice(idx + 1) : [];
-    return rest.slice(0, wide.current ? 5 : 3).map((t) => ({
-      id: t.id,
-      title: t.title,
-      artist: t.artist ?? albumArtist,
-      durationSeconds: t.durationMs ? t.durationMs / 1000 : null,
-      onSelect: () => playTrack(t)
-    }));
+    return buildQueuePreview({
+      enabled: isAlbumShare,
+      wide: wide.current,
+      upNext: rest.map((t) => ({ id: t.id, title: t.title, artist: t.artist ?? albumArtist })),
+      onSelect: (index) => playTrack(rest[index]),
+      durationOf
+    });
   });
 
   const hasLyricsMenu = $derived(hasShareTranslation || lyricsDoc.canToggleSynced);
@@ -833,6 +833,36 @@
   </div>
 {/snippet}
 
+{#snippet loadingNote(text: string)}
+  <div
+    role="status"
+    aria-live="off"
+    class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
+  >
+    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+    {text}
+  </div>
+{/snippet}
+
+{#snippet loadFailed(text: string, retry: () => void, info?: LazyOverlayErrorInfo)}
+  <div
+    role="alert"
+    aria-live="off"
+    class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
+  >
+    <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
+    <p class="text-subheadline text-muted-foreground">
+      {info?.updateReady ? 'MusicHoarder was updated.' : text}
+    </p>
+    <ShareButton
+      class="h-9 px-4 pointer-coarse:h-11"
+      onclick={info?.updateReady ? info.reload : retry}
+    >
+      {info?.updateReady ? 'Refresh' : 'Retry'}
+    </ShareButton>
+  </div>
+{/snippet}
+
 {#snippet transport(layout?: Snippet<[Snippet, Snippet, Snippet]>)}
   <ShareTransport
     {controller}
@@ -849,7 +879,6 @@
     onShuffleToggle={isAlbumShare ? handlePrePlayShuffleToggle : undefined}
     format={wide.current ? null : formatCapsule}
     {layout}
-    media
     shuffle={isAlbumShare}
   />
 {/snippet}
@@ -932,53 +961,16 @@
                 {/key}
               {/snippet}
               {#snippet fallback()}
-                <div
-                  role="status"
-                  aria-live="off"
-                  class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
-                >
-                  <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
-                </div>
+                {@render loadingNote('Loading lyrics…')}
               {/snippet}
               {#snippet error(retry, info)}
-                <div
-                  role="alert"
-                  aria-live="off"
-                  class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
-                >
-                  <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-                  <p class="text-subheadline text-muted-foreground">
-                    {info.updateReady ? 'MusicHoarder was updated.' : 'Couldn’t load lyrics.'}
-                  </p>
-                  <ShareButton
-                    class="h-9 px-4 pointer-coarse:h-11"
-                    onclick={info.updateReady ? info.reload : retry}
-                  >
-                    {info.updateReady ? 'Refresh' : 'Retry'}
-                  </ShareButton>
-                </div>
+                {@render loadFailed('Couldn’t load lyrics.', retry, info)}
               {/snippet}
             </LazyOverlay>
           {:else if lyricsLoading}
-            <div
-              role="status"
-              aria-live="off"
-              class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
-            >
-              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
-            </div>
+            {@render loadingNote('Loading lyrics…')}
           {:else if lyricsError}
-            <div
-              role="alert"
-              aria-live="off"
-              class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
-            >
-              <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-              <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
-              <ShareButton class="h-9 px-4 pointer-coarse:h-11" onclick={retryLyrics}>
-                Retry
-              </ShareButton>
-            </div>
+            {@render loadFailed('Couldn’t load lyrics.', retryLyrics)}
           {/if}
         </div>
       </div>
@@ -1012,31 +1004,10 @@
             />
           {/snippet}
           {#snippet fallback()}
-            <div
-              role="status"
-              aria-live="off"
-              class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
-            >
-              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading video…
-            </div>
+            {@render loadingNote('Loading video…')}
           {/snippet}
           {#snippet error(retry, info)}
-            <div
-              role="alert"
-              aria-live="off"
-              class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
-            >
-              <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-              <p class="text-subheadline text-muted-foreground">
-                {info.updateReady ? 'MusicHoarder was updated.' : 'Couldn’t load video player.'}
-              </p>
-              <ShareButton
-                class="h-9 px-4 pointer-coarse:h-11"
-                onclick={info.updateReady ? info.reload : retry}
-              >
-                {info.updateReady ? 'Refresh' : 'Retry'}
-              </ShareButton>
-            </div>
+            {@render loadFailed('Couldn’t load video player.', retry, info)}
           {/snippet}
         </LazyOverlay>
       </div>

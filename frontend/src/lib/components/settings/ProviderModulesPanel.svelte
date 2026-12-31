@@ -481,6 +481,34 @@
   }
 </script>
 
+{#snippet moduleLabel(provider: ProviderModuleDto, switchId: string, descId: string)}
+  <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
+    <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
+    <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
+      {provider.description}
+      {#if !provider.ready && provider.readinessReason}
+        <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
+      {/if}
+    </span>
+  </label>
+{/snippet}
+
+{#snippet moduleSwitch(
+  category: ProviderCategoryDto,
+  provider: ProviderModuleDto,
+  switchId: string,
+  descId: string,
+  moduleBusy: boolean
+)}
+  <Switch
+    id={switchId}
+    bind:checked={() => provider.enabled, (v) => void toggleModule(category.id, provider.id, v)}
+    aria-label={`${provider.displayName} (${category.label})`}
+    aria-describedby={descId}
+    aria-busy={moduleBusy || undefined}
+  />
+{/snippet}
+
 {#snippet setupLink(setup: { href: string; label: string })}
   <a
     href={setup.href}
@@ -620,15 +648,7 @@
 
               <!-- Switch label + description + readiness note; setup link stays outside <label>. -->
               <div class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
-                <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
-                  <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
-                  <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
-                    {provider.description}
-                    {#if !provider.ready && provider.readinessReason}
-                      <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
-                    {/if}
-                  </span>
-                </label>
+                {@render moduleLabel(provider, switchId, descId)}
                 {#if setup}
                   {@render setupLink(setup)}
                 {/if}
@@ -686,15 +706,7 @@
               {/if}
 
               <span class="ml-1 flex shrink-0 items-center">
-                <Switch
-                  id={switchId}
-                  bind:checked={
-                    () => provider.enabled, (v) => void toggleModule(category.id, provider.id, v)
-                  }
-                  aria-label={`${provider.displayName} (${category.label})`}
-                  aria-describedby={descId}
-                  aria-busy={moduleBusy || undefined}
-                />
+                {@render moduleSwitch(category, provider, switchId, descId, moduleBusy)}
               </span>
             </li>
           {/each}
@@ -712,15 +724,7 @@
             class="after:bg-separator relative grid min-h-14 w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden"
           >
             <div class="col-start-2 row-start-1 flex min-w-0 flex-col justify-center py-0.5">
-              <label for={switchId} class="flex min-w-0 cursor-pointer flex-col select-none">
-                <span class="text-body text-foreground md:text-sm">{provider.displayName}</span>
-                <span id={descId} class="text-subheadline text-muted-foreground md:text-xs">
-                  {provider.description}
-                  {#if !provider.ready && provider.readinessReason}
-                    <span class="text-warning-text mt-0.5 block">{provider.readinessReason}</span>
-                  {/if}
-                </span>
-              </label>
+              {@render moduleLabel(provider, switchId, descId)}
               {@render setupLink(setup)}
             </div>
             {#if moduleBusy}
@@ -730,15 +734,7 @@
               </span>
             {/if}
             <span class="col-start-4 row-start-1 ml-3 flex items-center">
-              <Switch
-                id={switchId}
-                bind:checked={
-                  () => provider.enabled, (v) => void toggleModule(category.id, provider.id, v)
-                }
-                aria-label={`${provider.displayName} (${category.label})`}
-                aria-describedby={descId}
-                aria-busy={moduleBusy || undefined}
-              />
+              {@render moduleSwitch(category, provider, switchId, descId, moduleBusy)}
             </span>
           </div>
         {:else}
