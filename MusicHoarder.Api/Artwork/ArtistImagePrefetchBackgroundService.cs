@@ -25,7 +25,7 @@ public sealed class ArtistImagePrefetchBackgroundService(
     IKnownArtistIndex knownArtists,
     IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<ArtistImagePrefetchBackgroundService> logger,
-    IProviderRegistry? providerRegistry = null) : BackgroundService
+    IProviderRegistry providerRegistry) : BackgroundService
 {
     /// <summary>Pause between two provider lookups — both providers rate-limit; this keeps the worker inside their budget.</summary>
     private static readonly TimeSpan FetchInterval = TimeSpan.FromMilliseconds(250);
@@ -38,23 +38,16 @@ public sealed class ArtistImagePrefetchBackgroundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (providerRegistry is null && !options.CurrentValue.EnableArtistImages)
-        {
-            logger.LogInformation("Artist image prefetch disabled (EnableArtistImages=false)");
-            return;
-        }
-
         // Let startup (migrations, the first scan) settle before reading catalogs.
         if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(30), stoppingToken)) return;
 
         var lastSweep = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.ArtistImage);
+            var observedChange = providerRegistry.ObserveChanges(ProviderCategory.ArtistImage);
             try
             {
-                if (providerRegistry is not null
-                    && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.ArtistImage, stoppingToken))
+                if (!await providerRegistry.HasAnyEnabledAsync(ProviderCategory.ArtistImage, stoppingToken))
                 {
                     if (!await providerRegistry.WaitForChangeOrDelayAsync(
                             ProviderCategory.ArtistImage, SweepInterval, stoppingToken, observedChange))

@@ -17,7 +17,7 @@ public sealed class NavidromeLikeSyncBackgroundService(
     NavidromeLikeSyncChannel channel,
     IOptionsMonitor<NavidromeOptions> options,
     ILogger<NavidromeLikeSyncBackgroundService> logger,
-    IProviderRegistry? providerRegistry = null) : BackgroundService
+    IProviderRegistry providerRegistry) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -27,8 +27,6 @@ public sealed class NavidromeLikeSyncBackgroundService(
     private async Task<bool> IsActiveAsync(CancellationToken ct)
     {
         var opts = options.CurrentValue;
-        if (providerRegistry is null)
-            return opts.IsConfigured;
         return opts.HasConnection
             && await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct);
     }
@@ -37,7 +35,7 @@ public sealed class NavidromeLikeSyncBackgroundService(
     {
         while (!ct.IsCancellationRequested)
         {
-            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.Integrations);
+            var observedChange = providerRegistry.ObserveChanges(ProviderCategory.Integrations);
             try
             {
                 if (await IsActiveAsync(ct))
@@ -57,16 +55,8 @@ public sealed class NavidromeLikeSyncBackgroundService(
             }
 
             var delay = TimeSpan.FromSeconds(options.CurrentValue.ReconcileIntervalSeconds);
-            if (providerRegistry is not null)
-            {
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.Integrations, delay, ct, observedChange))
-                    return;
-            }
-            else
-            {
-                if (!await BackgroundDelay.DelayAsync(delay, ct))
-                    return;
-            }
+            if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.Integrations, delay, ct, observedChange))
+                return;
         }
     }
 

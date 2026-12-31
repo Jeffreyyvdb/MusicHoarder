@@ -16,7 +16,7 @@ public sealed class MusicVideosInsight(
     IOptionsMonitor<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
     TimeProvider time,
-    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
+    IProviderRegistry providerRegistry) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const int ForwardDays = 30;
@@ -65,8 +65,7 @@ public sealed class MusicVideosInsight(
 
     private async Task<string?> OffReasonAsync(MusicHoarderDbContext context, MusicEnricherOptions opts, CancellationToken ct)
     {
-        if (providerRegistry is not null
-            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
+        if (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
             return "Off: YouTube music video provider is switched off in Settings.";
 
         if (opts.MusicVideoCandidatePrefetchIntervalMinutes <= 0)

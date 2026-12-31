@@ -297,7 +297,8 @@ public class QualityUpgradeServiceTests : IDisposable
             DownloadProviders = chain,
         });
         return new QualityUpgradeService(
-            db, providers, [], new JobManager(), new OwnerLookupService(), options, verifier, NullLogger<QualityUpgradeService>.Instance);
+            db, providers, new JobManager(), new OwnerLookupService(), options, verifier, NullLogger<QualityUpgradeService>.Instance,
+            TestProviderChains.Upgrades(options.CurrentValue, providers));
     }
 
     private string WriteStagingFile(string name)

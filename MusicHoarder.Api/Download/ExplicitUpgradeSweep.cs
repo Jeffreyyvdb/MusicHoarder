@@ -19,7 +19,6 @@ namespace MusicHoarder.Api.Download;
 internal sealed class ExplicitUpgradeSweep(
     MusicHoarderDbContext db,
     IEnumerable<IUpgradeProvider> upgradeProviders,
-    IEnumerable<IDownloadProvider> downloadProviders,
     QualityUpgradeChannel channel,
     CleanEditSweep checks,
     IOwnerLookupService ownerLookup,
@@ -27,7 +26,7 @@ internal sealed class ExplicitUpgradeSweep(
     IOptionsMonitor<SlskdOptions> slskdOptions,
     TimeProvider clock,
     ILogger<ExplicitUpgradeSweep> logger,
-    IProviderRegistry? providerRegistry = null,
+    IProviderRegistry providerRegistry,
     IRuntimeSettingsService? runtimeSettings = null)
 {
     /// <summary>
@@ -47,7 +46,7 @@ internal sealed class ExplicitUpgradeSweep(
             return 0;
 
         var eligibility = await ExplicitUpgradeEligibility.ResolveAsync(
-            upgradeProviders, downloadProviders, opts, slskdOptions.CurrentValue, providerRegistry, logger, ct);
+            upgradeProviders, opts, slskdOptions.CurrentValue, providerRegistry, ct);
         if (!eligibility.HasAnyProvider)
             return 0;
 

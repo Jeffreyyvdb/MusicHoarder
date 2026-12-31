@@ -14,7 +14,7 @@ public sealed class AlbumFillFollowsInsight(
     IRuntimeSettingsService runtimeSettings,
     BackgroundWorkStatus status,
     TimeProvider time,
-    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
+    IProviderRegistry providerRegistry) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const int RateWindowDays = 7;
@@ -67,8 +67,8 @@ public sealed class AlbumFillFollowsInsight(
 
         var opts = options.CurrentValue;
         var fillOn = opts.EnableWishlistDownloads && (await runtimeSettings.GetAsync(ct)).AlbumCompletionEnabled;
-        var monitorOn = opts.EnableArtistMonitor && (providerRegistry is null
-            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct));
+        var monitorOn = opts.EnableArtistMonitor
+            && await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, ct);
         var off = !fillOn && !monitorOn
             ? "Off: album completion and the artist monitor are both switched off."
             : null;
