@@ -82,9 +82,11 @@
   class={sendTo.item?.nested ? mediaAppearance() : undefined}
   onCloseAutoFocus={sendTo.item?.onCloseAutoFocus}
   title="Send to"
-  description={isAlbum
-    ? 'Anyone you send it to can play the whole album.'
-    : 'Anyone you send it to can play it.'}
+  description={
+    isAlbum
+      ? 'Anyone you send it to can play the whole album.'
+      : 'Anyone you send it to can play it.'
+  }
 >
   {#snippet leading()}
     <BottomSheet.Action onclick={() => (sendTo.open = false)}>Cancel</BottomSheet.Action>

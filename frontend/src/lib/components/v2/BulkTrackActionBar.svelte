@@ -177,9 +177,11 @@
           size="sm"
           onclick={handleSelectAll}
           class="text-primary h-8 shrink-0 px-2 text-xs font-medium"
-          title={totalCount > selection.maxSelection
-            ? `Select first ${selection.maxSelection.toLocaleString()} tracks`
-            : 'Select all visible tracks'}
+          title={
+            totalCount > selection.maxSelection
+              ? `Select first ${selection.maxSelection.toLocaleString()} tracks`
+              : 'Select all visible tracks'
+          }
         >
           <CheckCheck class="size-3.5" aria-hidden="true" />
           <span>Select all</span>
@@ -226,11 +228,13 @@
         variant="default"
         size="sm"
         disabled={!canAddToPlaylist}
-        title={!online
-          ? 'Requires connection'
-          : selectedCount === 0
-            ? 'Select tracks to add to a playlist'
-            : 'Add selected tracks to a playlist'}
+        title={
+          !online
+            ? 'Requires connection'
+            : selectedCount === 0
+              ? 'Select tracks to add to a playlist'
+              : 'Add selected tracks to a playlist'
+        }
         onclick={() => (playlistOpen = true)}
         class="h-8 gap-1.5 rounded-full px-3 text-xs font-medium"
       >

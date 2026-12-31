@@ -546,11 +546,13 @@
 
           <div bind:this={foundPanelRef} {...tabpanelProps('clean-edits-found', filterTab)}>
             <GroupedList.Section
-              footer={list.foundTotal > 0
-                ? filterTab === 'kept'
-                  ? 'Clean edits you chose to keep, A to Z by artist. Automatic replacement skips these until restored.'
-                  : 'Songs whose file is not the explicit original, A to Z by artist.'
-                : undefined}
+              footer={
+                list.foundTotal > 0
+                  ? filterTab === 'kept'
+                    ? 'Clean edits you chose to keep, A to Z by artist. Automatic replacement skips these until restored.'
+                    : 'Songs whose file is not the explicit original, A to Z by artist.'
+                  : undefined
+              }
             >
               {#if list.items.length === 0}
                 {#if filterTab === 'kept'}
@@ -563,14 +565,16 @@
                   <EmptyState
                     icon={VolumeX}
                     title={checkedAny ? 'No clean edits found' : 'Nothing checked yet'}
-                    hint={checkedAny
-                      ? keptTotal > 0
-                        ? 'Every active clean edit has been kept or replaced.'
-                        : 'Every song checked so far follows its explicit original, or could not be told apart.'
-                      : 'Check library compares each built song with its explicit and clean previews.'}
-                    action={checkedAny || running
-                      ? undefined
-                      : { label: 'Check library', onclick: start }}
+                    hint={
+                      checkedAny
+                        ? keptTotal > 0
+                          ? 'Every active clean edit has been kept or replaced.'
+                          : 'Every song checked so far follows its explicit original, or could not be told apart.'
+                        : 'Check library compares each built song with its explicit and clean previews.'
+                    }
+                    action={
+                      checkedAny || running ? undefined : { label: 'Check library', onclick: start }
+                    }
                   />
                 {/if}
               {:else}
@@ -640,9 +644,11 @@
                         size="sm"
                         busy={keepingIds.has(item.songId)}
                         data-clean-edit-keep=""
-                        aria-label={item.kept
-                          ? `Restore ${item.title ?? 'song'} to active clean edits`
-                          : `Keep ${item.title ?? 'song'} as clean edit`}
+                        aria-label={
+                          item.kept
+                            ? `Restore ${item.title ?? 'song'} to active clean edits`
+                            : `Keep ${item.title ?? 'song'} as clean edit`
+                        }
                         onclick={() => void toggleKeep(item)}
                       >
                         {item.kept ? 'Restore' : 'Keep'}
@@ -660,17 +666,18 @@
                 {/each}
                 {#if list.items.length < list.foundTotal}
                   <GroupedList.Row
-                    label={loadingMore
-                      ? 'Loading…'
-                      : `Show more (${(list.foundTotal - list.items.length).toLocaleString()} left)`}
+                    label={
+                      loadingMore
+                        ? 'Loading…'
+                        : `Show more (${(list.foundTotal - list.items.length).toLocaleString()} left)`
+                    }
                     onclick={showMore}
                     busy={loadingMore}
                   >
                     {#snippet trailing()}
-                      {#if loadingMore}<Loader2
-                          class="size-4 animate-spin"
-                          aria-hidden="true"
-                        />{/if}
+                      {#if loadingMore}
+                        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                      {/if}
                     {/snippet}
                   </GroupedList.Row>
                 {/if}

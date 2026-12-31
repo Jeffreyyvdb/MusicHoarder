@@ -22,9 +22,7 @@
   <div
     class="border-separator text-muted-foreground text-nav mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-3 border-t pt-5 leading-[1.38] md:flex-row md:items-center"
   >
-    <p>
-      © 2026 MusicHoarder · MIT licensed · self-hosted{version ? ` · v${version}` : ''}
-    </p>
+    <p>© 2026 MusicHoarder · MIT licensed · self-hosted{version ? ` · v${version}` : ''}</p>
     <nav
       aria-label="Footer"
       class="flex flex-wrap gap-x-5 gap-y-1 pointer-coarse:-mx-2 pointer-coarse:gap-x-0 pointer-coarse:gap-y-0"

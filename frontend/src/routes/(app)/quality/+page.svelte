@@ -282,9 +282,11 @@
     title={gradeDisabledTitle}
     class="rounded-full"
   >
-    {#if gradingRun.running}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-        aria-hidden="true"
-      />{/if}
+    {#if gradingRun.running}
+      <Loader2 class="animate-spin" aria-hidden="true" />
+    {:else}
+      <Sparkles aria-hidden="true" />
+    {/if}
     <span class="max-md:sr-only">Re-grade library</span>
   </Button>
 {/snippet}
@@ -510,9 +512,9 @@
             {#if lib.graded === 0}
               <div class="bg-card text-muted-foreground text-nav rounded-xl px-4 py-10 text-center">
                 {#if admin}
-                  Nothing graded yet. Use <span class="text-foreground font-medium">
-                    Re-grade library
-                  </span> to start grading, or grade a single song from the Provenance &amp; review page.
+                  Nothing graded yet. Use
+                  <span class="text-foreground font-medium">Re-grade library</span> to start
+                  grading, or grade a single song from the Provenance &amp; review page.
                 {:else}
                   Nothing graded yet.
                 {/if}
@@ -530,8 +532,9 @@
                     onclick={() => selectCategory(t.id)}
                     count={tabCounts[t.id]}
                   >
-                    {#if t.dot}<span class={cn('size-2 rounded-full', t.dot)} aria-hidden="true"
-                      ></span>{/if}
+                    {#if t.dot}
+                      <span class={cn('size-2 rounded-full', t.dot)} aria-hidden="true"></span>
+                    {/if}
                     {t.label}
                   </FilterChip>
                 {/each}

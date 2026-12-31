@@ -102,9 +102,8 @@
     {#if audit}
       <p class="text-foreground tabular-nums">
         {audit.measured} checked · {audit.staticCount}
-        {audit.staticCount === 1 ? 'still image' : 'still images'} · {mb(audit.staticBytes)} of {mb(
-          audit.totalBytes
-        )}{#if reclaimed > 0}&nbsp;· {mb(reclaimed)} reclaimed{/if}
+        {audit.staticCount === 1 ? 'still image' : 'still images'} · {mb(audit.staticBytes)} of
+        {mb(audit.totalBytes)}{#if reclaimed > 0}&nbsp;· {mb(reclaimed)} reclaimed{/if}
       </p>
     {/if}
     {#if audit?.more}

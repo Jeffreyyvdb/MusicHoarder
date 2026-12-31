@@ -364,7 +364,9 @@
 
     <div class="border-border/60 border-b"></div>
 
-    {#if query.trim() && visibleSubfolders.length === 0 && visibleTracks.length === 0 && !tracksLoading}
+    {#if
+      query.trim() && visibleSubfolders.length === 0 && visibleTracks.length === 0 && !tracksLoading
+    }
       <EmptyState
         role={null}
         icon={Search}

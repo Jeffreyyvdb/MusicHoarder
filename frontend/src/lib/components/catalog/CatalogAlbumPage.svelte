@@ -312,25 +312,29 @@
           icon={Disc3}
           title="No tracks listed"
           hint="The catalog lists this album without a tracklist."
-          action={album.artistId
-            ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
-            : {
-                label: load.refreshing ? 'Retrying…' : 'Retry',
-                icon: RefreshCw,
-                disabled: load.refreshing,
-                onclick: () => void load.refresh()
-              }}
-          secondaryActions={album.artistId
-            ? [
-                {
+          action={
+            album.artistId
+              ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
+              : {
                   label: load.refreshing ? 'Retrying…' : 'Retry',
                   icon: RefreshCw,
                   disabled: load.refreshing,
                   onclick: () => void load.refresh()
-                },
-                elsewhere
-              ]
-            : [elsewhere]}
+                }
+          }
+          secondaryActions={
+            album.artistId
+              ? [
+                  {
+                    label: load.refreshing ? 'Retrying…' : 'Retry',
+                    icon: RefreshCw,
+                    disabled: load.refreshing,
+                    onclick: () => void load.refresh()
+                  },
+                  elsewhere
+                ]
+              : [elsewhere]
+          }
         />
       {:else}
         <!-- Bounded by the album: a tracklist is as long as its release. -->

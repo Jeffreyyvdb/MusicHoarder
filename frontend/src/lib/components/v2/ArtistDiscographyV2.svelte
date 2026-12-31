@@ -266,9 +266,9 @@
         <Button
           size="icon"
           class="bg-primary text-primary-foreground focus-visible:ring-ring absolute right-2 bottom-2 grid size-11 place-items-center rounded-full shadow-[0_4px_14px_rgb(0_0_0/0.3)] transition-transform duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-95 aria-disabled:opacity-80 md:size-10 md:hover:scale-105"
-          aria-label={state === 'partial'
-            ? `Get the rest of ${release.title}`
-            : `Get ${release.title}`}
+          aria-label={
+            state === 'partial' ? `Get the rest of ${release.title}` : `Get ${release.title}`
+          }
           title={state === 'partial' ? 'Get the missing tracks' : 'Get this release'}
           {busy}
           onclick={() => void page.acquire([release])}
@@ -336,16 +336,14 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>
-        Get {toGet.length}
-        {filter === 'all' ? 'releases' : activeFilter.label.toLowerCase()} by {data?.catalog.name ??
-          page.artist}?
+        Get {toGet.length} {filter === 'all' ? 'releases' : activeFilter.label.toLowerCase()} by
+        {data?.catalog.name ?? page.artist}?
       </AlertDialog.Title>
       <AlertDialog.Description>
-        The missing tracks of every {activeFilter.each}
-        shown are added to the wishlist and downloaded{missingTracksHint > 0
-          ? ` — at least ${missingTracksHint} tracks`
-          : ''}. Tracks you already have, or that are already on their way, are skipped. One request
-        has a track limit; run it again for the rest.
+        The missing tracks of every {activeFilter.each} shown are added to the wishlist and
+        downloaded{missingTracksHint > 0 ? ` — at least ${missingTracksHint} tracks` : ''}. Tracks
+        you already have, or that are already on their way, are skipped. One request has a track
+        limit; run it again for the rest.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

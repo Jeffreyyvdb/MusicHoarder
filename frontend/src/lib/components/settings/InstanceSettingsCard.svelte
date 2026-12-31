@@ -378,10 +378,11 @@
       {/if}
     </p>
     {#snippet hint()}
-      Set by the server’s environment{#if pin}:
+      Set by the server’s environment{#if pin}
+        :
         <code class="bg-muted rounded px-1">{pin.variable}</code>
-        (or <code class="bg-muted rounded px-1">{pin.configVariable}</code>){/if}. Remove it there
-      to edit this here.
+        (or <code class="bg-muted rounded px-1">{pin.configVariable}</code>)
+      {/if}. Remove it there to edit this here.
       {#if s.hasSavedValue}
         A value saved here is kept and takes over once the variable is gone.
       {/if}
@@ -399,9 +400,9 @@
       disabled={isSaving}
       variant="gray"
       class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
-      aria-label={draft.clear
-        ? `Undo removing ${labelOf(s.key)}`
-        : `Remove saved ${labelOf(s.key)}`}
+      aria-label={
+        draft.clear ? `Undo removing ${labelOf(s.key)}` : `Remove saved ${labelOf(s.key)}`
+      }
       onclick={() => {
         draft.clear = !draft.clear;
         draft.text = '';
@@ -466,11 +467,13 @@
         label={labelOf(s.key)}
         for={id}
         error={errors}
-        hint={draft.clear
-          ? 'Removed when you save.'
-          : s.source === 'saved' && s.defaultValue
-            ? 'Saved here. Empty it to go back to the default.'
-            : undefined}
+        hint={
+          draft.clear
+            ? 'Removed when you save.'
+            : s.source === 'saved' && s.defaultValue
+              ? 'Saved here. Empty it to go back to the default.'
+              : undefined
+        }
       >
         {#snippet control({ describedBy, invalid })}
           <div class="flex items-center gap-2">
@@ -553,9 +556,11 @@
       header={group.title}
       {footer}
       class="scroll-mt-20"
-      contentClass={highlightedGroup === group.id
-        ? 'ring-2 ring-primary/60 transition-shadow duration-500'
-        : 'transition-shadow duration-500'}
+      contentClass={
+        highlightedGroup === group.id
+          ? 'ring-2 ring-primary/60 transition-shadow duration-500'
+          : 'transition-shadow duration-500'
+      }
     >
       {#each group.settings as s (s.key)}
         {#if isEditable(s)}

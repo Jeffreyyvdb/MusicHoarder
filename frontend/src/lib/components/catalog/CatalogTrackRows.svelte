@@ -97,7 +97,7 @@
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="flex min-w-0 items-center gap-1.5">
             <span class={cn('text-body truncate md:text-sm', isLoaded && 'text-primary')}>
-              {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{track.title}
+              {#if isLoaded}<span class="sr-only">Now playing,</span>{/if}{track.title}
             </span>
             {#if track.explicit}
               <span

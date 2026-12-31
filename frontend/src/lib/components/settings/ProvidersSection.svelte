@@ -81,7 +81,11 @@
 />
 
 <!-- An API too old to report the choice would ignore the switch, so it is not offered there. -->
-{#if admin && settingsState.settings?.lyricsTranscription.enabled && settingsState.settings.lyricsTranscription.autoSyncChosen !== undefined}
+{#if
+  admin &&
+  settingsState.settings?.lyricsTranscription.enabled &&
+  settingsState.settings.lyricsTranscription.autoSyncChosen !== undefined
+}
   {#snippet autoSyncFooter()}
     <div class="flex flex-col gap-2">
       {#if autoSyncError}

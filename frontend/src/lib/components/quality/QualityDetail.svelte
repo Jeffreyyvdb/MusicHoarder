@@ -280,11 +280,11 @@
         {cleanDisplayName(title)}
       </svelte:element>
       <div class="text-subheadline text-muted-foreground truncate md:text-xs">
-        {artist || 'Unknown artist'}{#if album}<span aria-hidden="true" class="mx-1">·</span><span
-            class="sr-only"
-          >
-            ,
-          </span><em>{album}</em>{/if}
+        {artist || 'Unknown artist'}{#if album}
+          <span aria-hidden="true" class="mx-1">·</span><span class="sr-only">,</span><em>
+            {album}
+          </em>
+        {/if}
       </div>
     </div>
   </div>
@@ -346,15 +346,19 @@
             {/if}
             {verdict}
           </span>
-          {#if score != null}<span
+          {#if score != null}
+            <span
               class="text-muted-foreground text-subheadline font-normal tabular-nums md:text-xs"
             >
               {score}/100
-            </span>{/if}
+            </span>
+          {/if}
         </div>
-        {#if summary}<div class="text-subheadline text-muted-foreground mt-1 md:text-xs">
+        {#if summary}
+          <div class="text-subheadline text-muted-foreground mt-1 md:text-xs">
             {summary}
-          </div>{/if}
+          </div>
+        {/if}
       </div>
     </div>
   {/if}
@@ -367,13 +371,17 @@
         <span class="text-subheadline font-semibold md:text-xs">Why the AI graded it this way</span>
         <span class="text-footnote text-muted-foreground md:text-nav-xs ml-auto">
           {#if grade?.model}<span class="font-mono">{grade.model}</span>{/if}{#if grade?.durationMs}
-            · <span class="tabular-nums">{grade.durationMs} ms</span>{/if}{#if grade?.promptVersion}
-            · prompt v{grade.promptVersion}{/if}
+            · <span class="tabular-nums">{grade.durationMs} ms</span>
+          {/if}{#if grade?.promptVersion}
+            · prompt v{grade.promptVersion}
+          {/if}
         </span>
       </div>
-      {#if summary}<p class="text-callout text-muted-foreground md:text-nav-sm mt-2">
+      {#if summary}
+        <p class="text-callout text-muted-foreground md:text-nav-sm mt-2">
           {summary}
-        </p>{/if}
+        </p>
+      {/if}
       {#if issues.length > 0}
         <ul class="mt-2.5 flex flex-col gap-1.5">
           {#each issues as issue, i (i)}
@@ -382,9 +390,11 @@
                 class="bg-muted text-foreground md:text-nav-xs rounded-full px-2 py-0.5 text-xs"
                 title={issue.code}
               >
-                {issueLabel(issue.code)}{#if issue.severity}<span class="text-muted-foreground">
+                {issueLabel(issue.code)}{#if issue.severity}
+                  <span class="text-muted-foreground">
                     {` · ${issue.severity}`}
-                  </span>{/if}
+                  </span>
+                {/if}
               </span>
               {#if issue.detail}<span class="text-muted-foreground ml-1">{issue.detail}</span>{/if}
             </li>
@@ -462,9 +472,11 @@
 
 {#snippet regradeAction()}
   <Button onclick={onRegrade} busy={regradeBusy} class="rounded-full">
-    {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-        aria-hidden="true"
-      />{/if}
+    {#if regradeBusy}
+      <Loader2 class="animate-spin" aria-hidden="true" />
+    {:else}
+      <Sparkles aria-hidden="true" />
+    {/if}
     <span class="max-md:sr-only">Re-grade</span>
   </Button>
 {/snippet}
@@ -565,9 +577,11 @@
             busy={regradeBusy}
             onclick={onRegrade}
           >
-            {#if regradeBusy}<Loader2 class="animate-spin" aria-hidden="true" />{:else}<Sparkles
-                aria-hidden="true"
-              />{/if}
+            {#if regradeBusy}
+              <Loader2 class="animate-spin" aria-hidden="true" />
+            {:else}
+              <Sparkles aria-hidden="true" />
+            {/if}
             Re-grade
           </Button>
         {/if}

@@ -156,7 +156,9 @@
 
 <GroupedList.Section header="Folder and file names" {footer}>
   <div role="radiogroup" aria-label="Folder and file names">
-    {#each [...presets, { id: CUSTOM, label: 'Custom', example: 'Write your own' }] as option (option.id)}
+    {#each
+      [...presets, { id: CUSTOM, label: 'Custom', example: 'Write your own' }] as option (option.id)
+    }
       <GroupedList.Row
         role="radio"
         aria-checked={picked === option.id}
@@ -272,7 +274,8 @@
               {changes.separated === 1
                 ? '1 file shares'
                 : `${changes.separated.toLocaleString()} files share`}
-              a name with another track and {changes.separated === 1 ? 'gets' : 'get'} a number or counter.
+              a name with another track and {changes.separated === 1 ? 'gets' : 'get'} a number or
+              counter.
             {/if}
           {/if}
         </AlertDialog.Description>

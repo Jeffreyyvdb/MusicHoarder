@@ -312,9 +312,11 @@
   {:else if browse && allAlbums.length > 0}
     <EmptyState
       icon={Disc3}
-      title={browse.yearUnknown || browse.decadeUnknown
-        ? 'No albums without a year'
-        : `No albums matching ${browseFilterLabel(browse)}`}
+      title={
+        browse.yearUnknown || browse.decadeUnknown
+          ? 'No albums without a year'
+          : `No albums matching ${browseFilterLabel(browse)}`
+      }
       hint="No albums in your library match these filters."
       action={{ label: 'Clear filters', onclick: clearBrowseFilter }}
     />
@@ -369,9 +371,11 @@
         <LoadErrorState
           variant="empty"
           title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load album"}
-          detail={info.updateReady
-            ? 'Refresh to open this album.'
-            : 'Check your connection and try again.'}
+          detail={
+            info.updateReady
+              ? 'Refresh to open this album.'
+              : 'Check your connection and try again.'
+          }
           retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
           onRetry={info.updateReady ? info.reload : retry}
         />
@@ -425,9 +429,11 @@
         <LoadErrorState
           variant="empty"
           title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load artist"}
-          detail={info.updateReady
-            ? 'Refresh to open this artist.'
-            : 'Check your connection and try again.'}
+          detail={
+            info.updateReady
+              ? 'Refresh to open this artist.'
+              : 'Check your connection and try again.'
+          }
           retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
           onRetry={info.updateReady ? info.reload : retry}
         />

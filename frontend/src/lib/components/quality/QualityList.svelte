@@ -89,11 +89,9 @@
 {#snippet rowBody(s: QualitySongRow)}
   <span class="text-body md:text-nav-sm truncate md:font-medium">{rowTitle(s)}</span>
   <span class="text-subheadline text-muted-foreground md:text-nav-xs truncate">
-    {s.artist ?? 'Unknown artist'}{#if s.album}<span aria-hidden="true" class="mx-1">·</span><span
-        class="sr-only"
-      >
-        ,
-      </span><em>{s.album}</em>{/if}
+    {s.artist ?? 'Unknown artist'}{#if s.album}
+      <span aria-hidden="true" class="mx-1">·</span><span class="sr-only">,</span><em>{s.album}</em>
+    {/if}
   </span>
   <span class="mt-1 flex flex-wrap items-center gap-1.5">
     {#if s.bucket === 'flagged'}

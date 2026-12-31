@@ -154,9 +154,11 @@
 
     <GroupedList.Section
       header="What should happen?"
-      footer={outcome === 'remove'
-        ? 'Your wishlist keeps the track as failed, so it is not downloaded again unless you retry it.'
-        : undefined}
+      footer={
+        outcome === 'remove'
+          ? 'Your wishlist keeps the track as failed, so it is not downloaded again unless you retry it.'
+          : undefined
+      }
     >
       <div role="radiogroup" aria-label="What should happen?" use:radioGroup>
         {#each outcomes as option, index (option.id)}

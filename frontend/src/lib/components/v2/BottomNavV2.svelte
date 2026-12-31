@@ -96,9 +96,11 @@
           onclick={(e) => onTabClick(e, tab)}
           data-active={isActive || undefined}
           aria-current={isActive ? 'page' : undefined}
-          aria-label={badge != null
-            ? `${tab.label}, ${badge > 99 ? 'more than 99' : badge} unread messages`
-            : undefined}
+          aria-label={
+            badge != null
+              ? `${tab.label}, ${badge > 99 ? 'more than 99' : badge} unread messages`
+              : undefined
+          }
           class={cn(
             'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1 focus-visible:outline-hidden',
             'text-foreground data-[active=true]:bg-foreground/[0.08] data-[active=true]:text-tab-active',

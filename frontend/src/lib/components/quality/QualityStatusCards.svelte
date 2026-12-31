@@ -68,9 +68,9 @@
         icon={card.icon}
         iconClass={card.tone}
         label={card.label}
-        sublabel={card.id === 'verified'
-          ? `${verifiedPct}% of graded · ${card.explain}`
-          : card.explain}
+        sublabel={
+          card.id === 'verified' ? `${verifiedPct}% of graded · ${card.explain}` : card.explain
+        }
       >
         {#snippet trailing()}
           <span class="flex items-center gap-2">

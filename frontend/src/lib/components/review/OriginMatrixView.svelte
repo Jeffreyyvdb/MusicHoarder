@@ -28,7 +28,10 @@
         {#each matrix.columns as col (col.key)}
           <Table.Head class="border-border min-w-[140px] border-b px-3 py-2.5">
             <div class="flex items-center gap-1.5">
-              <span class="size-2 rounded-full" style="background: {col.color}" aria-hidden="true"
+              <span
+                class="size-2 rounded-full"
+                style="background: {col.color}"
+                aria-hidden="true"
               ></span>
               <span class="text-xs font-semibold">{col.label}</span>
             </div>

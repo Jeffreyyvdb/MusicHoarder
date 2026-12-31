@@ -363,9 +363,11 @@
       variant="ghost"
       size="icon"
       class="text-muted-foreground -my-1 -mr-1.5 shrink-0 rounded-full pointer-coarse:size-11"
-      aria-label={activeSelection.scope === 'album'
-        ? `Clear selected album ${activeSelection.album}`
-        : `Clear selected artist ${activeSelection.artist}`}
+      aria-label={
+        activeSelection.scope === 'album'
+          ? `Clear selected album ${activeSelection.album}`
+          : `Clear selected artist ${activeSelection.artist}`
+      }
       title="Clear selection"
       aria-busy={busy || undefined}
       onclick={() => void clearSelection()}
@@ -386,9 +388,9 @@
           {id}
           bind:ref={inputEl}
           bind:value={query}
-          placeholder={scope === 'album'
-            ? 'Search your library…'
-            : 'Search artists in your library…'}
+          placeholder={
+            scope === 'album' ? 'Search your library…' : 'Search artists in your library…'
+          }
           aria-invalid={invalid}
           aria-describedby={describedBy}
           aria-expanded={open}

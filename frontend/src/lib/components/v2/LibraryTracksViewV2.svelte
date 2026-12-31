@@ -456,9 +456,8 @@
               <span class="flex min-w-0 flex-1 flex-col">
                 <span>Sort by</span>
                 <span class="text-muted-foreground text-footnote truncate">
-                  {SORT_MENU_LABELS[listView.sortKey]} · {listView.sortDir === 'asc'
-                    ? 'Ascending'
-                    : 'Descending'}
+                  {SORT_MENU_LABELS[listView.sortKey]} ·
+                  {listView.sortDir === 'asc' ? 'Ascending' : 'Descending'}
                 </span>
               </span>
             </DropdownMenu.SubTrigger>
@@ -659,7 +658,12 @@
       hint="This person shares no music with you at the moment."
       action={{ label: 'Open Shared with me', href: SHARED_WITH_ME_PATH }}
     />
-  {:else if !sharedFrom && !downloadedView && songsStore.trackListSongs.length === 0 && songsStore.grantors.length > 0}
+  {:else if
+    !sharedFrom &&
+    !downloadedView &&
+    songsStore.trackListSongs.length === 0 &&
+    songsStore.grantors.length > 0
+  }
     <EmptyState
       icon={Heart}
       title={favouritesView ? 'No favourites yet' : 'No tracks yet'}
@@ -690,9 +694,11 @@
   {:else if browse && trackListBase.length > 0}
     <EmptyState
       icon={ListMusic}
-      title={browse.yearUnknown || browse.decadeUnknown
-        ? 'No tracks without a year'
-        : `No tracks matching ${browseFilterLabel(browse)}`}
+      title={
+        browse.yearUnknown || browse.decadeUnknown
+          ? 'No tracks without a year'
+          : `No tracks matching ${browseFilterLabel(browse)}`
+      }
       hint="No tracks in your library match these filters."
       action={{
         label: 'Clear filters',
