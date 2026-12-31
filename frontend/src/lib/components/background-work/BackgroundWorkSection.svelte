@@ -35,9 +35,11 @@
 <GroupedList.Section
   headingLevel={2}
   {header}
-  footer={summary
-    ? `Updated ${formatMoment(summary.generatedAtUtc, { now })}. Work per day is counted in UTC days.`
-    : undefined}
+  footer={
+    summary
+      ? `Updated ${formatMoment(summary.generatedAtUtc, { now })}. Work per day is counted in UTC days.`
+      : undefined
+  }
   contentClass={isMobile.current ? undefined : 'overflow-visible rounded-none bg-transparent'}
   data-slot="background-work"
   data-mh-cards={isMobile.current ? undefined : ''}

@@ -294,10 +294,11 @@
     <span class="truncate">{label}</span>
     {#if view.sortKey === k}
       <span class="sr-only">, sorted {view.sortDir === 'asc' ? 'ascending' : 'descending'}</span>
-      {#if view.sortDir === 'asc'}<ArrowUp
-          class="size-3 shrink-0"
-          aria-hidden="true"
-        />{:else}<ArrowDown class="size-3 shrink-0" aria-hidden="true" />{/if}
+      {#if view.sortDir === 'asc'}
+        <ArrowUp class="size-3 shrink-0" aria-hidden="true" />
+      {:else}
+        <ArrowDown class="size-3 shrink-0" aria-hidden="true" />
+      {/if}
     {/if}
   </button>
 {/snippet}
@@ -349,15 +350,18 @@
             "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
             view.sortKey === 'dur' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
           )}
-          aria-label={view.sortKey === 'dur'
-            ? `Sort by duration, sorted ${view.sortDir === 'asc' ? 'ascending' : 'descending'}`
-            : 'Sort by duration'}
+          aria-label={
+            view.sortKey === 'dur'
+              ? `Sort by duration, sorted ${view.sortDir === 'asc' ? 'ascending' : 'descending'}`
+              : 'Sort by duration'
+          }
         >
           {#if view.sortKey === 'dur'}
-            {#if view.sortDir === 'asc'}<ArrowUp
-                class="size-3"
-                aria-hidden="true"
-              />{:else}<ArrowDown class="size-3" aria-hidden="true" />{/if}
+            {#if view.sortDir === 'asc'}
+              <ArrowUp class="size-3" aria-hidden="true" />
+            {:else}
+              <ArrowDown class="size-3" aria-hidden="true" />
+            {/if}
           {/if}
           <Clock class="size-3" aria-hidden="true" />
         </button>
@@ -382,9 +386,11 @@
           <EmptyState
             icon={ListMusic}
             title="No tracks match"
-            action={view.hasFilters
-              ? { label: 'Clear filters', onclick: () => view.clearFilters() }
-              : undefined}
+            action={
+              view.hasFilters
+                ? { label: 'Clear filters', onclick: () => view.clearFilters() }
+                : undefined
+            }
           />
         {/if}
       </div>
@@ -577,7 +583,7 @@
                     )}
                   >
                     <span class="truncate">
-                      {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
+                      {#if isLoaded}<span class="sr-only">Now playing,</span>{/if}{titleOf(song)}
                     </span>
                   </button>
                   <DownloadStateBadge songId={song.id} />
@@ -640,9 +646,11 @@
                   disabled={!offlineStore.canMutate}
                   label="Rate {titleOf(song)}"
                   onchange={(next) => void setRatingWithToast(song.id, next)}
-                  class={rating == null
-                    ? 'opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
-                    : undefined}
+                  class={
+                    rating == null
+                      ? 'opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
+                      : undefined
+                  }
                 />
               </div>
               <!-- like -->

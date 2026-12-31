@@ -273,9 +273,11 @@
       {#if hasFailures}
         <span
           aria-hidden="true"
-          class={topSeverity === 'warning'
-            ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
-            : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
+          class={
+            topSeverity === 'warning'
+              ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
+              : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'
+          }
         >
           <TriangleAlert class="size-2.5" />
         </span>
@@ -320,8 +322,8 @@
             <div class="min-w-0 flex-1">
               <h3 class="text-headline text-foreground">Downloading</h3>
               <p class="text-footnote text-muted-foreground mt-1 leading-relaxed tabular-nums">
-                {status.ready} of {formatSongCount(status.total)} downloaded. Downloads continue in the
-                background.
+                {status.ready} of {formatSongCount(status.total)} downloaded. Downloads continue in
+                the background.
               </p>
               <LinearProgress
                 value={status.ready}
@@ -336,9 +338,11 @@
             {#each failureSummary.groups as group (group.reason)}
               <div class="flex items-start gap-3">
                 <div
-                  class={group.severity === 'warning'
-                    ? 'bg-warning/15 text-warning-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
-                    : 'bg-destructive/12 text-destructive-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'}
+                  class={
+                    group.severity === 'warning'
+                      ? 'bg-warning/15 text-warning-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
+                      : 'bg-destructive/12 text-destructive-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
+                  }
                 >
                   {#if group.severity === 'warning'}
                     <TriangleAlert class="size-[18px]" />
@@ -365,7 +369,8 @@
                 <div class="min-w-0">
                   <h3 class="text-headline text-foreground">New songs available</h3>
                   <p class="text-footnote text-muted-foreground mt-1 leading-relaxed">
-                    {formatSongCount(failureSummary.unfetchedCount)} added since you downloaded this.
+                    {formatSongCount(failureSummary.unfetchedCount)} added since you downloaded
+                    this.
                   </p>
                 </div>
               </div>
@@ -407,22 +412,25 @@
             </Button>
           {:else if failureSummary.retryableCount > 0}
             <Button variant="default" size="pill" class="w-full" onclick={retryCollection}>
-              Retry {failureSummary.retryableCount} failed {failureSummary.retryableCount === 1
-                ? 'song'
-                : 'songs'}
+              Retry {failureSummary.retryableCount} failed
+              {failureSummary.retryableCount === 1 ? 'song' : 'songs'}
             </Button>
           {:else if failureSummary.unfetchedCount > 0}
             <Button variant="default" size="pill" class="w-full" onclick={retryCollection}>
-              Download {failureSummary.unfetchedCount} missing {failureSummary.unfetchedCount === 1
-                ? 'song'
-                : 'songs'}
+              Download {failureSummary.unfetchedCount} missing
+              {failureSummary.unfetchedCount === 1 ? 'song' : 'songs'}
             </Button>
           {:else if failureSummary.goneCount > 0}
             <Button variant="default" size="pill" class="w-full" onclick={clearUnavailable}>
               Clear unavailable songs
             </Button>
           {/if}
-          {#if failureSummary.goneCount > 0 && (failureSummary.hasAuthFailure || failureSummary.retryableCount > 0 || failureSummary.unfetchedCount > 0)}
+          {#if
+            failureSummary.goneCount > 0 &&
+            (failureSummary.hasAuthFailure ||
+              failureSummary.retryableCount > 0 ||
+              failureSummary.unfetchedCount > 0)
+          }
             <Button variant="gray" size="pill" class="w-full" onclick={clearUnavailable}>
               {formatClearUnavailableLabel(failureSummary.goneCount)}
             </Button>

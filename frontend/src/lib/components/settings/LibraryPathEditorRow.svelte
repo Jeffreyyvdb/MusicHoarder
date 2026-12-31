@@ -162,9 +162,8 @@
       </span>
       <Badge variant="secondary" class="gap-1 font-mono text-xs">
         <Lock class="size-3" aria-hidden="true" />
-        Pinned by {setting?.pinnedBy?.variable ??
-          setting?.pinnedBy?.configVariable ??
-          'environment'}
+        Pinned by
+        {setting?.pinnedBy?.variable ?? setting?.pinnedBy?.configVariable ?? 'environment'}
       </Badge>
     </div>
   {:else}
@@ -234,7 +233,8 @@
               <span class="text-muted-foreground">
                 · {roleHealth.sampleAudioCount.toLocaleString()}{roleHealth.sampleAudioCountCapped
                   ? '+'
-                  : ''} audio files
+                  : ''}
+                audio files
               </span>
             {/if}
             {#if roleHealth.freeSpaceBytes !== null}
@@ -254,8 +254,8 @@
         <div class="flex items-center gap-1.5 text-xs text-amber-400">
           <AlertTriangle class="size-3.5 shrink-0" aria-hidden="true" />
           <span>
-            A {preflight.activeJobs.scanRunning ? 'scan' : 'library build'} is running. Wait for it to
-            finish before changing folders.
+            A {preflight.activeJobs.scanRunning ? 'scan' : 'library build'} is running. Wait for it
+            to finish before changing folders.
           </span>
         </div>
       {/if}

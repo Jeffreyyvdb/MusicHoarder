@@ -38,7 +38,8 @@
       <div class="flex flex-col gap-1.5">
         <div class="text-xs font-semibold">Most common issues</div>
         <div class="text-muted-foreground text-nav leading-snug">
-          The {top.length} issues the AI grader flagged most often — open one to see every track it affects.
+          The {top.length} issues the AI grader flagged most often — open one to see every track it
+          affects.
         </div>
       </div>
       <div class="flex flex-col gap-1.5">

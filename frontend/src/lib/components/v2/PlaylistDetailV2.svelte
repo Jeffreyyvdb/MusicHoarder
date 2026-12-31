@@ -714,11 +714,13 @@
         class={cn('size-11 shrink-0 rounded-full', zipError && 'ring-destructive/80 ring-2')}
         aria-label="Download {playlist.name} as ZIP"
         busy={zipBusy}
-        title={zipBusy
-          ? 'Checking ZIP…'
-          : zipError
-            ? 'Download ZIP (limit or server error)'
-            : 'Download ZIP'}
+        title={
+          zipBusy
+            ? 'Checking ZIP…'
+            : zipError
+              ? 'Download ZIP (limit or server error)'
+              : 'Download ZIP'
+        }
         onclick={() => void downloadPlaylistZip()}
       >
         {#if zipBusy}
@@ -734,9 +736,7 @@
 {#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   {#if playlist && online}
     {#if canSharePlaylist}
-      <DropdownMenu.Item onSelect={openShare}>
-        <Share /> Share…
-      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={openShare}><Share /> Share…</DropdownMenu.Item>
     {/if}
     {#if supportsCollaboration}
       <DropdownMenu.Item onSelect={() => (collaboratorsOpen = true)}>
@@ -919,9 +919,11 @@
         {song}
         onplay={() => playQueue(displayedSongs, index)}
         onselect={() => selection.enterMode(song.id, index)}
-        onremove={online && playlist && canEdit && (added.has(song.id) || !isSynced(playlist))
-          ? () => void removeSong(song)
-          : undefined}
+        onremove={
+          online && playlist && canEdit && (added.has(song.id) || !isSynced(playlist))
+            ? () => void removeSong(song)
+            : undefined
+        }
         triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
         onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
       />
@@ -1140,55 +1142,65 @@
             <EmptyState
               icon={ListVideo}
               title="Nothing here yet"
-              hint={playlist.missingCount > 0
-                ? offersMusicSources()
-                  ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
-                  : 'None of its tracks are in your library yet. You can add tracks from your library now.'
-                : 'Add tracks from your library to play them here.'}
-              action={canEdit
-                ? {
-                    label: 'Add tracks',
-                    icon: Plus,
-                    disabled: !online,
-                    title: online ? undefined : 'Requires connection',
-                    ariaLabel: online ? undefined : 'Add tracks — Requires connection',
-                    onclick: () => (addTracksOpen = true)
-                  }
-                : undefined}
+              hint={
+                playlist.missingCount > 0
+                  ? offersMusicSources()
+                    ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+                    : 'None of its tracks are in your library yet. You can add tracks from your library now.'
+                  : 'Add tracks from your library to play them here.'
+              }
+              action={
+                canEdit
+                  ? {
+                      label: 'Add tracks',
+                      icon: Plus,
+                      disabled: !online,
+                      title: online ? undefined : 'Requires connection',
+                      ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+                      onclick: () => (addTracksOpen = true)
+                    }
+                  : undefined
+              }
             />
           {:else if smartPlaylist}
             <EmptyState
               icon={ListVideo}
               title="No matching tracks"
               hint="None of the tracks in your library match these rules yet. Edit the rules or add more music."
-              action={owner
-                ? {
-                    label: 'Edit rules',
-                    icon: SlidersHorizontal,
-                    disabled: !online,
-                    title: online ? undefined : 'Requires connection',
-                    ariaLabel: online ? undefined : 'Edit rules — Requires connection',
-                    onclick: () => (editRulesOpen = true)
-                  }
-                : undefined}
+              action={
+                owner
+                  ? {
+                      label: 'Edit rules',
+                      icon: SlidersHorizontal,
+                      disabled: !online,
+                      title: online ? undefined : 'Requires connection',
+                      ariaLabel: online ? undefined : 'Edit rules — Requires connection',
+                      onclick: () => (editRulesOpen = true)
+                    }
+                  : undefined
+              }
             />
           {:else}
             <EmptyState
               icon={ListVideo}
               title="This playlist is empty"
-              hint={canEdit
-                ? 'Add tracks from your library to start building this playlist.'
-                : 'This playlist has no tracks yet.'}
-              action={canEdit
-                ? {
-                    label: 'Add tracks',
-                    icon: Plus,
-                    disabled: !online,
-                    title: online ? undefined : 'Requires connection',
-                    ariaLabel: online ? undefined : 'Add tracks — Requires connection',
-                    onclick: () => (addTracksOpen = true)
-                  }
-                : undefined}
+              hint={
+                canEdit
+                  ? 'Add tracks from your library to start building this playlist.'
+                  : 'This playlist has no tracks yet.'
+              }
+              action={
+                canEdit
+                  ? {
+                      label: 'Add tracks',
+                      icon: Plus,
+                      disabled: !online,
+                      title: online ? undefined : 'Requires connection',
+                      ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+                      onclick: () => (addTracksOpen = true)
+                    }
+                  : undefined
+              }
             />
           {/if}
         {:else}
@@ -1227,7 +1239,8 @@
                     <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       {PLAYLIST_SORT_LABELS[sortKey]}{#if sortKey !== 'custom'}
-                        {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>{/if}
+                        {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>
+                      {/if}
                     </span>
                   </Button>
                 {/snippet}

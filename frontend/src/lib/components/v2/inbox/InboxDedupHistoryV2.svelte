@@ -154,7 +154,8 @@
     {#snippet footer()}
       <!-- The second sentence is an expression so it keeps its leading space: Svelte trims the
            whitespace a block starts with, which glued the two sentences together. -->
-      Reverting restores the previous tags and re-tags built files in place — nothing is ever deleted.{hasAutoHeal
+      Reverting restores the previous tags and re-tags built files in place — nothing is ever
+      deleted.{hasAutoHeal
         ? ' Album heals can’t be reverted: they converge on their own, so the next pass would re-apply one.'
         : ''}
     {/snippet}

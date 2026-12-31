@@ -147,7 +147,8 @@
                   (canonicalPick = {
                     ...canonicalPick,
                     [cluster.suggestedCanonical]: variant.name
-                  })}
+                  })
+                }
                 role="radio"
                 aria-checked={chosen}
                 tabindex={radioTabIndex(vi, chosenIndex)}
@@ -187,10 +188,11 @@
             onclick={() => merge(cluster)}
           >
             <span class="text-body text-primary flex min-w-0 items-center gap-2 md:text-sm">
-              {#if busy}<Loader2 class="size-4 shrink-0 animate-spin" />{:else}<Merge
-                  class="size-4 shrink-0"
-                  aria-hidden="true"
-                />{/if}
+              {#if busy}
+                <Loader2 class="size-4 shrink-0 animate-spin" />
+              {:else}
+                <Merge class="size-4 shrink-0" aria-hidden="true" />
+              {/if}
               <span class="min-w-0 break-words">Merge into “{canonical}”</span>
             </span>
           </GroupedList.Row>
@@ -238,9 +240,11 @@
                   data-queue-focus="split"
                   onclick={() => split(credit.credit)}
                 >
-                  {#if controller.actingKey === key}<Loader2
-                      class="size-4 animate-spin md:size-3.5"
-                    />{:else}<Split class="size-4 md:size-3.5" aria-hidden="true" />{/if}
+                  {#if controller.actingKey === key}
+                    <Loader2 class="size-4 animate-spin md:size-3.5" />
+                  {:else}
+                    <Split class="size-4 md:size-3.5" aria-hidden="true" />
+                  {/if}
                   Split credit
                 </Button>
               {/snippet}

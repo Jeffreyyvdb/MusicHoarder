@@ -155,9 +155,11 @@
         {/if}
         <button
           type="button"
-          class={i === data.breadcrumbs.length - 1
-            ? 'mh-target-min text-foreground cursor-pointer rounded px-1.5 py-0.5 font-mono font-medium'
-            : 'mh-target-min text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer rounded px-1.5 py-0.5 font-mono transition-colors'}
+          class={
+            i === data.breadcrumbs.length - 1
+              ? 'mh-target-min text-foreground cursor-pointer rounded px-1.5 py-0.5 font-mono font-medium'
+              : 'mh-target-min text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer rounded px-1.5 py-0.5 font-mono transition-colors'
+          }
           onclick={() => void loadDirectory(crumb.path)}
         >
           {crumb.label}
@@ -200,9 +202,11 @@
           {@const isSelected = activeSelection === entry.path}
           <li role="option" aria-selected={isSelected}>
             <div
-              class={isSelected
-                ? 'bg-primary/15 border-primary/40 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors'
-                : 'hover:bg-muted flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-2 transition-colors'}
+              class={
+                isSelected
+                  ? 'bg-primary/15 border-primary/40 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors'
+                  : 'hover:bg-muted flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-2 transition-colors'
+              }
             >
               <button
                 type="button"

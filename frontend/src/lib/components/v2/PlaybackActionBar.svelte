@@ -82,10 +82,12 @@
         {disabled}
         onclick={onplay}
       >
-        {#if loading}<Spinner class="size-4" />{:else}<Play
-            class="size-4"
-            fill="currentColor"
-          />{/if} Play
+        {#if loading}
+          <Spinner class="size-4" />
+        {:else}
+          <Play class="size-4" fill="currentColor" />
+        {/if}
+        Play
       </Button>
     {/if}
     {#if shuffleScope}

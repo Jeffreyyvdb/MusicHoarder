@@ -236,9 +236,11 @@
 <input
   bind:this={fileInput}
   type="file"
-  accept={m3uOnly
-    ? '.m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl'
-    : '.json,.csv,.m3u,.m3u8,application/json,text/csv,audio/x-mpegurl,application/vnd.apple.mpegurl'}
+  accept={
+    m3uOnly
+      ? '.m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl'
+      : '.json,.csv,.m3u,.m3u8,application/json,text/csv,audio/x-mpegurl,application/vnd.apple.mpegurl'
+  }
   class="sr-only"
   tabindex={-1}
   aria-hidden="true"
@@ -296,10 +298,12 @@
       </GroupedList.Section>
     {:else if preview == null}
       <GroupedList.Section
-        footer={error ??
+        footer={
+          error ??
           (m3uOnly
             ? 'Export a .m3u or .m3u8 playlist from Navidrome, Plex, or Jellyfin (max 5 MB, 2,000 tracks).'
-            : 'Up to 12 MB and 10,000 songs. M3U files: up to 5 MB and 2,000 songs.')}
+            : 'Up to 12 MB and 10,000 songs. M3U files: up to 5 MB and 2,000 songs.')
+        }
         footerId={error ? errorId : undefined}
         footerRole={error ? 'alert' : undefined}
       >
@@ -430,18 +434,22 @@
 
       {#if offersRequest}
         <GroupedList.Section
-          footer={wantsRequest && preview.leftOutCount > 0
-            ? leftOutMessage(preview.leftOutCount)
-            : (plan?.nothingToRequest ?? undefined)}
+          footer={
+            wantsRequest && preview.leftOutCount > 0
+              ? leftOutMessage(preview.leftOutCount)
+              : (plan?.nothingToRequest ?? undefined)
+          }
         >
           <GroupedList.Row
             label="Request missing songs"
-            sublabel={wantsRequest
-              ? `${preview.requestCount.toLocaleString()} to request` +
-                (preview.alreadyRequestedCount > 0
-                  ? ` · ${preview.alreadyRequestedCount.toLocaleString()} already requested`
-                  : '')
-              : 'Only songs you already have are added.'}
+            sublabel={
+              wantsRequest
+                ? `${preview.requestCount.toLocaleString()} to request` +
+                  (preview.alreadyRequestedCount > 0
+                    ? ` · ${preview.alreadyRequestedCount.toLocaleString()} already requested`
+                    : '')
+                : 'Only songs you already have are added.'
+            }
           >
             {#snippet trailing()}
               <Switch
@@ -475,9 +483,11 @@
       <!-- 2. Matched in library: nothing to check when every song is requested -->
       {#if preview.matchedCount > 0 || !wantsRequest}
         <GroupedList.Section
-          footer={preview.matchedCount > preview.matched.length
-            ? `The first ${preview.matched.length} are shown. The rest are imported too.`
-            : undefined}
+          footer={
+            preview.matchedCount > preview.matched.length
+              ? `The first ${preview.matched.length} are shown. The rest are imported too.`
+              : undefined
+          }
           contentClass={preview.matched.length > 0 ? 'max-h-[260px] overflow-y-auto' : undefined}
         >
           {#snippet header()}
@@ -586,11 +596,13 @@
       {#if preview.unmatchedCount > 0}
         <GroupedList.Section
           header={`Not in library (${preview.unmatchedCount})`}
-          footer={preview.unmatchedCount > preview.unmatched.length
-            ? `The first ${preview.unmatched.length} are shown.`
-            : wantsRequest
-              ? undefined
-              : 'Unmatched tracks will be skipped.'}
+          footer={
+            preview.unmatchedCount > preview.unmatched.length
+              ? `The first ${preview.unmatched.length} are shown.`
+              : wantsRequest
+                ? undefined
+                : 'Unmatched tracks will be skipped.'
+          }
           contentClass="max-h-[180px] overflow-y-auto"
         >
           {#each preview.unmatched as entry (entry.sourceIndex)}

@@ -445,9 +445,8 @@
       <AlertDialog.Header>
         <AlertDialog.Title>Disconnect {name}?</AlertDialog.Title>
         <AlertDialog.Description>
-          Your {name}
-          {credential} will be removed, and any pending or failed {name} scrobbles in the queue will be
-          cancelled.
+          Your {name} {credential} will be removed, and any pending or failed {name} scrobbles in
+          the queue will be cancelled.
         </AlertDialog.Description>
       </AlertDialog.Header>
       <AlertDialog.Footer>
@@ -665,9 +664,11 @@
               type="password"
               class="font-mono text-xs md:text-xs"
               autocomplete="off"
-              placeholder={status.listenBrainzConnected
-                ? 'Token saved — paste to replace'
-                : 'Paste ListenBrainz user token'}
+              placeholder={
+                status.listenBrainzConnected
+                  ? 'Token saved — paste to replace'
+                  : 'Paste ListenBrainz user token'
+              }
               bind:value={lbToken}
               oninput={() => (lbFeedback = null)}
               aria-invalid={lbHasError ? true : undefined}

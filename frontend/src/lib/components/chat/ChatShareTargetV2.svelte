@@ -137,8 +137,9 @@
 
         <PeoplePicker
           {people}
-          loading={peopleResource.isIdle ||
-            (peopleResource.isLoading && !peopleResource.isRetrying)}
+          loading={
+            peopleResource.isIdle || (peopleResource.isLoading && !peopleResource.isRetrying)
+          }
           error={peopleResource.error}
           retrying={peopleResource.isRetrying}
           onretry={() => void peopleResource.retry()}

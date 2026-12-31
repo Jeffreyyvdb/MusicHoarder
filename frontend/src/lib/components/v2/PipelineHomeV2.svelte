@@ -718,7 +718,9 @@
           <!-- The live pulse beside the desktop title; on a phone the subtitle already says
                "Running" and the Running now rows pulse below it. -->
           <span class="hidden items-center md:inline-flex">
-            <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
+            <span
+              class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full"
+              aria-hidden="true"
             ></span>
             <span class="sr-only">running</span>
           </span>
@@ -758,18 +760,20 @@
         <GroupedList.Section
           headingLevel={2}
           header={anyFlowing ? 'Running now' : 'Paused'}
-          footer={anyFlowing && etaSeconds != null
-            ? `${etaPhrase(etaSeconds).replace(/^./, (c) => c.toUpperCase())} for everything in flight.`
-            : anyPaused
-              ? 'Automatic runs skip a paused step until you resume it.'
-              : undefined}
+          footer={
+            anyFlowing && etaSeconds != null
+              ? `${etaPhrase(etaSeconds).replace(/^./, (c) => c.toUpperCase())} for everything in flight.`
+              : anyPaused
+                ? 'Automatic runs skip a paused step until you resume it.'
+                : undefined
+          }
         >
           {#each jobRows as j (j.key)}
             <GroupedList.Row
               icon={j.icon}
-              iconClass={j.paused
-                ? 'bg-warning/15 text-warning-text'
-                : 'bg-primary text-primary-foreground'}
+              iconClass={
+                j.paused ? 'bg-warning/15 text-warning-text' : 'bg-primary text-primary-foreground'
+              }
               label={j.label}
               sublabel={jobStatus(j)}
             >
@@ -788,9 +792,9 @@
                   class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
                   onclick={() => confirm.togglePause(j.key)}
                   busy={j.busy}
-                  aria-label={j.paused
-                    ? `Resume ${j.label.toLowerCase()}`
-                    : `Pause ${j.label.toLowerCase()}`}
+                  aria-label={
+                    j.paused ? `Resume ${j.label.toLowerCase()}` : `Pause ${j.label.toLowerCase()}`
+                  }
                 >
                   {#if j.busy}
                     <Loader2 class="animate-spin" aria-hidden="true" />
@@ -820,9 +824,11 @@
         <GroupedList.Section
           headingLevel={2}
           header="Get started"
-          footer={offersMusicSources()
-            ? 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'
-            : 'Add audio files to a watched folder on your server, then run a scan.'}
+          footer={
+            offersMusicSources()
+              ? 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'
+              : 'Add audio files to a watched folder on your server, then run a scan.'
+          }
         >
           {#if offersMusicSources()}
             <GroupedList.Row

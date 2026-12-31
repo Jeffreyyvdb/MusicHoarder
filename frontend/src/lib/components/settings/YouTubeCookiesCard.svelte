@@ -199,17 +199,21 @@
     {#if status.source === 'uploaded' && status.uploadedAtUtc}
       <GroupedList.Row
         label="Updated"
-        sublabel={status.refreshedAtUtc
-          ? `Refreshed ${formatRelativeTime(status.refreshedAtUtc)}`
-          : undefined}
+        sublabel={
+          status.refreshedAtUtc
+            ? `Refreshed ${formatRelativeTime(status.refreshedAtUtc)}`
+            : undefined
+        }
         value={`Uploaded ${formatRelativeTime(status.uploadedAtUtc)}`}
       />
     {:else if status.source === 'file'}
       <GroupedList.Row
         label="Source"
-        sublabel={status.fileModifiedAtUtc
-          ? `File changed ${formatRelativeTime(status.fileModifiedAtUtc)}`
-          : undefined}
+        sublabel={
+          status.fileModifiedAtUtc
+            ? `File changed ${formatRelativeTime(status.fileModifiedAtUtc)}`
+            : undefined
+        }
         value="Server cookies file"
       />
     {:else}

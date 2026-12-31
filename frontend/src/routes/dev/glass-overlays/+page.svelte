@@ -66,7 +66,8 @@
           description: 'Track 7 is in your library now.',
           duration: 60_000,
           action: { label: 'Undo', onClick: () => undone++ }
-        })}
+        })
+      }
     >
       Toast
     </Button>

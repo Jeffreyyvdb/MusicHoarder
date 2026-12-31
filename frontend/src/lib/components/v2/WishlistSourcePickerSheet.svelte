@@ -203,7 +203,8 @@
                 {/if}
                 {#if item.lastError}
                   <pre
-                    class="bg-background text-muted-foreground text-nav-xs max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+                    class="bg-background text-muted-foreground text-nav-xs max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap"
+                    >{item.lastError}</pre>
                 {/if}
               </div>
             </details>

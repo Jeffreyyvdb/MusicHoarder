@@ -97,10 +97,14 @@
 
   {#snippet table()}
     <table>
-      <caption>{panel.title}</caption>
+      <caption>
+        {panel.title}
+      </caption>
       <thead>
         <tr>
-          <th scope="col">Part</th><th scope="col">{panel.unit}</th><th scope="col">Share</th>
+          <th scope="col">Part</th>
+          <th scope="col">{panel.unit}</th>
+          <th scope="col">Share</th>
         </tr>
       </thead>
       <tbody>

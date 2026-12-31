@@ -74,7 +74,7 @@
           role="alert"
         >
           <CircleAlert class="mt-0.5 size-5 shrink-0 md:size-4" aria-hidden="true" />
-          <span> Couldn’t accept this invite right now. Check your connection and try again. </span>
+          <span>Couldn’t accept this invite right now. Check your connection and try again.</span>
         </p>
       {/if}
 

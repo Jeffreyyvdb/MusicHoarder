@@ -652,7 +652,7 @@
                   {/if}
                 </span>
               </span>
-              <span class="sr-only"> — Open now playing</span>
+              <span class="sr-only">— Open now playing</span>
             </button>
           {/key}
         </div>
@@ -751,13 +751,15 @@
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 onSelect={() =>
-                  void goto(`/library?album=${encodeURIComponent(albumKeyForSong(librarySong))}`)}
+                  void goto(`/library?album=${encodeURIComponent(albumKeyForSong(librarySong))}`)
+                }
               >
                 <Disc3 /> Go to album
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 onSelect={() =>
-                  void goto(`/library?artist=${encodeURIComponent(artistOf(librarySong))}`)}
+                  void goto(`/library?artist=${encodeURIComponent(artistOf(librarySong))}`)
+                }
               >
                 <Mic2 /> Go to artist
               </DropdownMenu.Item>
@@ -891,7 +893,7 @@
                     {statusLabel ?? subtitle}
                   </span>
                 </span>
-                <span class="sr-only"> — Open now playing</span>
+                <span class="sr-only">— Open now playing</span>
               </button>
             {/key}
           </div>

@@ -195,19 +195,19 @@
     {#if onUploadCover}
       <GroupedList.Section
         header="Cover"
-        footer={draft.coverError
-          ? draft.coverError
-          : draft.pendingCover.kind === 'remove'
-            ? coverRemovalNotice
-            : draft.pendingCover.kind === 'upload'
-              ? 'New cover will be applied when you save.'
-              : 'JPEG, PNG, WebP, GIF, or BMP up to 10 MB.'}
+        footer={
+          draft.coverError
+            ? draft.coverError
+            : draft.pendingCover.kind === 'remove'
+              ? coverRemovalNotice
+              : draft.pendingCover.kind === 'upload'
+                ? 'New cover will be applied when you save.'
+                : 'JPEG, PNG, WebP, GIF, or BMP up to 10 MB.'
+        }
         footerId={draft.coverError ? coverErrorId : undefined}
-        footerRole={draft.coverError
-          ? 'alert'
-          : draft.pendingCover.kind !== 'none'
-            ? 'status'
-            : undefined}
+        footerRole={
+          draft.coverError ? 'alert' : draft.pendingCover.kind !== 'none' ? 'status' : undefined
+        }
       >
         <GroupedList.Row>
           <div class="flex w-full items-center gap-3 py-2">

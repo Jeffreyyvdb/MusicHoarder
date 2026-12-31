@@ -15,4 +15,6 @@
   }
 </script>
 
-<svelte:head>{@html buildScriptTag(data)}</svelte:head>
+<svelte:head>
+  {@html buildScriptTag(data)}
+</svelte:head>

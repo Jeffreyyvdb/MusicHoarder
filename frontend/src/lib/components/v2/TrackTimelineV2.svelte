@@ -344,11 +344,9 @@
 <ScrollArea class="min-h-0 flex-1">
   <PageToolbarV2
     title="Timeline"
-    meta={song
-      ? `${song.artist ?? ''} — ${song.title ?? song.fileName}`
-      : loaded
-        ? undefined
-        : null}
+    meta={
+      song ? `${song.artist ?? ''} — ${song.title ?? song.fileName}` : loaded ? undefined : null
+    }
     back={desktopBack}
     grouped
   >
@@ -528,10 +526,9 @@
                   syncStatus === 'Failed' ? 'text-destructive-text' : 'text-muted-foreground'
                 )}
               >
-                {#if syncStatus === 'Synced'}<CircleCheck
-                    class="text-primary size-4"
-                    aria-hidden="true"
-                  />{/if}
+                {#if syncStatus === 'Synced'}
+                  <CircleCheck class="text-primary size-4" aria-hidden="true" />
+                {/if}
                 {syncLabel}
               </span>
             {/snippet}
@@ -549,11 +546,13 @@
            Collapsed by default so everyday listeners and owners see a clean summary first. -->
       {#if isOwner}
         <GroupedList.Section
-          footer={technicalDetailsOpen
-            ? destinationPath
-              ? 'Tap an identifier or path to copy it.'
-              : 'Tap an identifier or path to copy it. Not written to the library yet — it lands there once it clears review and the build runs.'
-            : undefined}
+          footer={
+            technicalDetailsOpen
+              ? destinationPath
+                ? 'Tap an identifier or path to copy it.'
+                : 'Tap an identifier or path to copy it. Not written to the library yet — it lands there once it clears review and the build runs.'
+              : undefined
+          }
         >
           <GroupedList.Row
             onclick={() => (technicalDetailsOpen = !technicalDetailsOpen)}
@@ -601,9 +600,11 @@
       <GroupedList.Section
         headingLevel={3}
         header="Providers that contributed"
-        footer={contributed.length === 0
-          ? 'No music databases matched this track. Try matching it again, or open it in review to enter the track details yourself.'
-          : `${contributed.length} of ${providerAttemptCount} ${providerAttemptCount === 1 ? 'provider' : 'providers'} returned data this track used.`}
+        footer={
+          contributed.length === 0
+            ? 'No music databases matched this track. Try matching it again, or open it in review to enter the track details yourself.'
+            : `${contributed.length} of ${providerAttemptCount} ${providerAttemptCount === 1 ? 'provider' : 'providers'} returned data this track used.`
+        }
       >
         {#if contributed.length === 0}
           <GroupedList.Row label="None" disabled />
@@ -611,7 +612,10 @@
           {#each contributed as c (c.label)}
             <GroupedList.Row label={c.label}>
               {#snippet leading()}
-                <span class="size-2.5 rounded-full" style="background: {c.color}" aria-hidden="true"
+                <span
+                  class="size-2.5 rounded-full"
+                  style="background: {c.color}"
+                  aria-hidden="true"
                 ></span>
               {/snippet}
             </GroupedList.Row>

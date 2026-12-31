@@ -189,11 +189,13 @@
         {:else}
           <p class="text-footnote text-muted-foreground tabular-nums md:text-xs">
             {#if countdown.paused}
-              Expires at <span class="text-foreground font-semibold">
+              Expires at
+              <span class="text-foreground font-semibold">
                 {countdown.formattedExpiryTime}
               </span>
             {:else}
-              Expires in <span class="text-foreground font-semibold">
+              Expires in
+              <span class="text-foreground font-semibold">
                 {countdown.formattedRemaining}
               </span>
             {/if}

@@ -459,9 +459,11 @@
             <GroupedList.Section
               header="Subscription"
               contentClass="bg-muted"
-              footer={downloadsEnabled
-                ? 'New tracks added to this playlist are downloaded into your library automatically.'
-                : 'New tracks added to this playlist are added to your wishlist.'}
+              footer={
+                downloadsEnabled
+                  ? 'New tracks added to this playlist are downloaded into your library automatically.'
+                  : 'New tracks added to this playlist are added to your wishlist.'
+              }
             >
               <GroupedList.Row label="Auto-sync new tracks">
                 {#snippet trailing()}
@@ -640,28 +642,38 @@
             role={null}
             icon={Search}
             title="No playlists match your search"
-            hint={canRequest
-              ? 'Check the spelling, clear the search, or add a playlist from a link.'
-              : 'Check the spelling or clear the search.'}
+            hint={
+              canRequest
+                ? 'Check the spelling, clear the search, or add a playlist from a link.'
+                : 'Check the spelling or clear the search.'
+            }
             action={{ label: 'Clear search', onclick: clearSearch }}
-            secondaryActions={canRequest
-              ? [{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }]
-              : []}
+            secondaryActions={
+              canRequest
+                ? [{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }]
+                : []
+            }
           />
         {:else}
           <EmptyState
             role={null}
             icon={Compass}
             title="No playlists found"
-            hint={canRequest
-              ? 'Add a playlist from a Spotify or YouTube link, or try loading again.'
-              : 'Try loading again.'}
-            action={canRequest
-              ? { label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }
-              : { label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }}
-            secondaryActions={canRequest
-              ? [{ label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }]
-              : []}
+            hint={
+              canRequest
+                ? 'Add a playlist from a Spotify or YouTube link, or try loading again.'
+                : 'Try loading again.'
+            }
+            action={
+              canRequest
+                ? { label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }
+                : { label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }
+            }
+            secondaryActions={
+              canRequest
+                ? [{ label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }]
+                : []
+            }
           />
         {/if}
       {:else}

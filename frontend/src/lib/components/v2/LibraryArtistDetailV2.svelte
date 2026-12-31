@@ -365,9 +365,11 @@
         {song}
         loaded={isLoaded}
         opensPlayer={isLoaded && compact}
-        secondary={ranked
-          ? `${plays > 0 ? `${plays.toLocaleString()} play${plays === 1 ? '' : 's'} · ` : ''}${song.album ?? '—'}`
-          : `${song.album ?? '—'}${song.year ? ` · ${song.year}` : ''}`}
+        secondary={
+          ranked
+            ? `${plays > 0 ? `${plays.toLocaleString()} play${plays === 1 ? '' : 's'} · ` : ''}${song.album ?? '—'}`
+            : `${song.album ?? '—'}${song.year ? ` · ${song.year}` : ''}`
+        }
       />
       <span class="text-muted-foreground hidden text-xs tabular-nums md:inline">
         {formatDuration(song.durationSeconds)}

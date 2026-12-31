@@ -18,7 +18,8 @@
   aria-label="Select all tracks"
   {disabled}
   onclick={() =>
-    selection.allSelected || selection.atLimit ? selection.selectNone() : selection.selectAll()}
+    selection.allSelected || selection.atLimit ? selection.selectNone() : selection.selectAll()
+  }
   class={cn(
     'focus-visible:ring-ring grid size-6 place-items-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
     disabled && 'opacity-40'
