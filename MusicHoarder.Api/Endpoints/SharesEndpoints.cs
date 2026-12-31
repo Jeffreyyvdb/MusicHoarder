@@ -735,9 +735,6 @@ public static class SharesEndpoints
         IReadOnlyList<int> orderedSongIds,
         CancellationToken ct)
     {
-        if (orderedSongIds.Count == 0)
-            return [];
-
         var byId = await ProjectTracklist(
                 db.Songs.IgnoreQueryFilters().AsNoTracking()
                     .Where(s => s.OwnerUserId == ownerUserId && s.DeletedAtUtc == null && orderedSongIds.Contains(s.Id)))
@@ -755,21 +752,15 @@ public static class SharesEndpoints
     /// <summary>
     /// Every song the share's token may touch, projected to tracklist columns in tracklist order.
     /// Song scope is just the shared row; Album scope is the owner's tracks carrying the same
-    /// (album-artist, album) tags — the same grouping the album pages use; Playlist scope is the
-    /// live owner-owned tracks of the shared playlist in playlist order. Year is deliberately not
-    /// matched for albums: per-track enrichment can leave one album's tracks with inconsistent years.
+    /// (album-artist, album) tags — the same grouping the album pages use. A playlist share is loaded
+    /// by <see cref="LoadOrderedTracksAsync"/>. Year is deliberately not matched for albums: per-track
+    /// enrichment can leave one album's tracks with inconsistent years.
     /// </summary>
     private static async Task<List<ProjectedShareTrack>> LoadTracklistInScopeAsync(
         MusicHoarderDbContext db,
         SongShare share,
         CancellationToken ct)
     {
-        if (share.Scope == ShareScope.Playlist)
-        {
-            var resolved = await ResolvePlaylistAsync(db, share, ct);
-            return resolved is null ? [] : await LoadOrderedTracksAsync(db, share.OwnerUserId, resolved.Value.SongIds, ct);
-        }
-
         if (share.SongId is not { } sharedSongId)
             return [];
 

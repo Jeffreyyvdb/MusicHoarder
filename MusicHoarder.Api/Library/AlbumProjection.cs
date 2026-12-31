@@ -85,6 +85,11 @@ internal static class AlbumProjection
         return merge ? Merge(albums) : Sorted(albums);
     }
 
+    private static string TitleOf(AlbumTrackRow row) => row.Album.TrimToNull() ?? UnknownAlbum;
+
+    internal static string ArtistOf(AlbumTrackRow row) =>
+        row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? UnknownArtist;
+
     /// <summary>
     /// Built tracks group by their <b>destination folder</b> — the unit the music server reads, where
     /// the library builder elects one reconciled release identity, so the app splits one album name
@@ -101,29 +106,16 @@ internal static class AlbumProjection
         foreach (var row in rows)
         {
             var folder = DestinationFolderOf(row);
-            string? title = null, artist = null, nameKey = null;
-            string key;
-            if (folder is not null)
-            {
-                key = folder;
-            }
-            else
-            {
-                title = row.Album.TrimToNull() ?? UnknownAlbum;
-                artist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? UnknownArtist;
-                nameKey = NameKey(artist, title);
-                key = nameKey;
-            }
+            var key = folder ?? NameKey(ArtistOf(row), TitleOf(row));
 
             if (!byKey.TryGetValue(key, out var entry))
             {
-                title ??= row.Album.TrimToNull() ?? UnknownAlbum;
-                artist ??= row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? UnknownArtist;
-                nameKey ??= NameKey(artist, title);
+                var title = TitleOf(row);
+                var artist = ArtistOf(row);
                 entry = new Entry
                 {
                     Key = key,
-                    NameKey = nameKey,
+                    NameKey = NameKey(artist, title),
                     Title = title,
                     Artist = artist,
                     // Seeded from the first track, positive or not, and only ever replaced by an

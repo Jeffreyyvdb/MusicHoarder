@@ -700,7 +700,7 @@ public static class PlaylistsEndpoints
 
     internal static async Task<IResult> PreviewImport(
         HttpRequest request,
-        IM3uPlaylistParser parser,
+        M3uPlaylistParser parser,
         ListImporter importer,
         ICurrentUserAccessor currentUser,
         IOptions<MusicEnricherOptions> options,
@@ -756,7 +756,7 @@ public static class PlaylistsEndpoints
     /// </summary>
     internal static async Task<IResult> ImportPlaylist(
         HttpRequest request,
-        IM3uPlaylistParser parser,
+        M3uPlaylistParser parser,
         ListImporter importer,
         ICurrentUserAccessor currentUser,
         IOwnerLookupService ownerLookup,
@@ -870,7 +870,7 @@ public static class PlaylistsEndpoints
     }
 
     private static async Task<ImportListOutcome> ParseImportAsync(
-        ImportUpload upload, IM3uPlaylistParser parser, CancellationToken ct)
+        ImportUpload upload, M3uPlaylistParser parser, CancellationToken ct)
     {
         await using var stream = upload.File.OpenReadStream();
         return await ImportLists.ParseAsync(upload.FileName, stream, parser, ct);

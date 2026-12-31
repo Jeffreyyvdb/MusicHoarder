@@ -65,7 +65,7 @@ public static class ImportLists
         M3uPlaylistParser.IsSupportedExtension(fileName) || IsJson(fileName) || IsCsv(fileName);
 
     public static async Task<ImportListOutcome> ParseAsync(
-        string fileName, Stream stream, IM3uPlaylistParser m3u, CancellationToken ct)
+        string fileName, Stream stream, M3uPlaylistParser m3u, CancellationToken ct)
     {
         if (M3uPlaylistParser.IsSupportedExtension(fileName))
             return FromM3u(await m3u.ParseAsync(stream, ct), fileName);

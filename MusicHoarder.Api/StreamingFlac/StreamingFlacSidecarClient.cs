@@ -129,24 +129,16 @@ public sealed class StreamingFlacSidecarClient(
             if (root.ValueKind != JsonValueKind.Object)
                 return AcquireResult.Errored("malformed sidecar response");
 
-            var status = root.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String
-                ? s.GetString()
-                : null;
-            var error = root.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String
-                ? e.GetString()
-                : null;
+            var status = root.StringOrNull("status");
+            var error = root.StringOrNull("error");
 
             switch (status?.ToLowerInvariant())
             {
                 case "ok":
-                    var file = root.TryGetProperty("file", out var f) && f.ValueKind == JsonValueKind.String
-                        ? f.GetString()
-                        : null;
+                    var file = root.StringOrNull("file");
                     if (string.IsNullOrWhiteSpace(file))
                         return AcquireResult.Errored("sidecar reported ok without a file path");
-                    var provider = root.TryGetProperty("provider", out var p) && p.ValueKind == JsonValueKind.String
-                        ? p.GetString()
-                        : null;
+                    var provider = root.StringOrNull("provider");
                     return AcquireResult.Ok(file!, provider);
 
                 case "not_found":

@@ -31,26 +31,7 @@ public sealed record M3uMatchResult(
     IReadOnlyList<M3uMatchedTrack> Matched,
     IReadOnlyList<int> Repeats);
 
-public interface IM3uTrackMatcher
-{
-    /// <summary>
-    /// Matches parsed M3U entries against songs visible to the caller through
-    /// <see cref="ILibraryScopeResolver"/> in strict order:
-    /// <list type="number">
-    /// <item>Normalized path suffix against <see cref="SongMetadata.DestinationPath"/> or <see cref="SongMetadata.SourcePath"/>.</item>
-    /// <item>Exact <see cref="SongMetadata.FileName"/>.</item>
-    /// <item>Normalized <c>#EXTINF</c> artist + title.</item>
-    /// </list>
-    /// Preserves source order and skips repeated matches to the same library song.
-    /// </summary>
-    Task<M3uMatchResult> MatchAsync(
-        MusicHoarderDbContext db,
-        ILibraryScopeResolver scopeResolver,
-        IReadOnlyList<ParsedM3uEntry> entries,
-        CancellationToken ct = default);
-}
-
-public sealed class M3uTrackMatcher : IM3uTrackMatcher
+public sealed class M3uTrackMatcher
 {
     internal const int KeyBatchSize = 500;
 
@@ -74,6 +55,16 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             M3uPlaylistParser.SplitNormalizedPathSegments(song.SourcePath);
     }
 
+    /// <summary>
+    /// Matches parsed M3U entries against songs visible to the caller through
+    /// <see cref="ILibraryScopeResolver"/> in strict order:
+    /// <list type="number">
+    /// <item>Normalized path suffix against <see cref="SongMetadata.DestinationPath"/> or <see cref="SongMetadata.SourcePath"/>.</item>
+    /// <item>Exact <see cref="SongMetadata.FileName"/>.</item>
+    /// <item>Normalized <c>#EXTINF</c> artist + title.</item>
+    /// </list>
+    /// Preserves source order and skips repeated matches to the same library song.
+    /// </summary>
     public async Task<M3uMatchResult> MatchAsync(
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
@@ -338,9 +329,6 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         Func<IQueryable<SongMetadata>, string[], IQueryable<SongMetadata>> applyFilter,
         CancellationToken ct)
     {
-        if (keys.Length == 0)
-            return [];
-
         var results = new List<ScopedSongCandidate>();
         var seenIds = new HashSet<int>();
         var batches = keys.Chunk(KeyBatchSize).ToArray();
@@ -351,7 +339,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             if (slice.IsSelf)
                 baseQuery = baseQuery.Where(s => !s.IsDuplicate);
 
-            var sliceSongs = batches.Length > 1 ? new List<ScopedSongCandidate>() : null;
+            var sliceSongs = new List<ScopedSongCandidate>();
 
             foreach (var batch in batches)
             {
@@ -371,22 +359,14 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
 
                 foreach (var song in batchSongs)
                 {
-                    if (!seenIds.Add(song.Id))
-                        continue;
-
-                    if (sliceSongs is not null)
+                    if (seenIds.Add(song.Id))
                         sliceSongs.Add(song);
-                    else
-                        results.Add(song);
                 }
             }
 
-            if (sliceSongs is { Count: > 0 })
-            {
-                // Preserve exact per-slice Id ascending tie-breaking when a slice spanned multiple key batches.
-                sliceSongs.Sort(static (a, b) => a.Id.CompareTo(b.Id));
-                results.AddRange(sliceSongs);
-            }
+            // Preserve exact per-slice Id ascending tie-breaking when a slice spanned multiple key batches.
+            sliceSongs.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+            results.AddRange(sliceSongs);
         }
 
         return results;

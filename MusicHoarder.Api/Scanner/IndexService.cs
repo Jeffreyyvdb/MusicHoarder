@@ -328,7 +328,7 @@ public class IndexService(
 
         // ── Phase 4: Channel pipeline ─────────────────────────────────────────
         //   Stage A: feed file paths into a bounded channel
-        //   Stage B: process (tags + fpcalc) concurrently, bounded by SemaphoreSlim
+        //   Stage B: process (tags) concurrently, bounded by MaxDegreeOfParallelism
         //   Stage C: batch-write processed records to DB (single consumer)
 
         var processedChannel = Channel.CreateBounded<SongMetadata>(new BoundedChannelOptions(opts.DbBatchSize * 2)
@@ -338,7 +338,6 @@ public class IndexService(
             SingleWriter = false
         });
 
-        var semaphore = new SemaphoreSlim(opts.SmbConcurrency, opts.SmbConcurrency);
         var failedCount = 0;
         var sameBytesCount = 0;
 
@@ -358,63 +357,54 @@ public class IndexService(
                     filesToProcess,
                     new ParallelOptions
                     {
-                        // Match the SMB concurrency (the semaphore that actually gates IO) rather
-                        // than 2×: the extra in-flight tasks only blocked more thread-pool threads
-                        // on synchronous TagLib reads, starving request handling under load.
+                        // Not doubled: extra in-flight tasks only block more thread-pool threads on
+                        // synchronous TagLib reads, starving request handling under load.
                         MaxDegreeOfParallelism = opts.SmbConcurrency,
                         CancellationToken = producersCts.Token
                     },
                     async (filePath, ct) =>
                     {
-                        await semaphore.WaitAsync(ct);
-                        try
+                        if (hashChecks.TryGetValue(filePath, out var check)
+                            && await StillHasBytesAsync(filePath, check.Sha256, ct))
                         {
-                            if (hashChecks.TryGetValue(filePath, out var check)
-                                && await StillHasBytesAsync(filePath, check.Sha256, ct))
-                            {
-                                restamps.Enqueue(check.Restamp);
-                                Interlocked.Increment(ref sameBytesCount);
-                                if (reportProgress) progressTracker.IncrementSkipped();
-                                return;
-                            }
+                            restamps.Enqueue(check.Restamp);
+                            Interlocked.Increment(ref sameBytesCount);
+                            if (reportProgress) progressTracker.IncrementSkipped();
+                            return;
+                        }
 
-                            var metadata = await ReadSongAsync(
-                                filePath, ownerId,
-                                directory => folderCoverCache.GetOrAdd(directory, d => coverArtResolver.DirectoryHasCoverImage(d)), ct);
+                        var metadata = await ReadSongAsync(
+                            filePath, ownerId,
+                            directory => folderCoverCache.GetOrAdd(directory, d => coverArtResolver.DirectoryHasCoverImage(d)), ct);
 
-                            if (metadata is not null)
-                            {
-                                await processedChannel.Writer.WriteAsync(metadata, ct);
-
-                                if (reportProgress)
-                                {
-                                    if (newFilePaths.Contains(filePath))
-                                        progressTracker.IncrementNew();
-                                    else
-                                        progressTracker.IncrementChanged();
-                                }
-                            }
-                            else
-                            {
-                                Interlocked.Increment(ref failedCount);
-                                if (reportProgress) progressTracker.IncrementFailed();
-                                logger.LogWarning("Skipping {File}: scanner returned null", Path.GetFileName(filePath));
-                            }
+                        if (metadata is not null)
+                        {
+                            await processedChannel.Writer.WriteAsync(metadata, ct);
 
                             if (reportProgress)
                             {
-                                var processed = progressTracker.GetCurrent()?.Processed ?? 0;
-                                if (processed % 100 == 0)
-                                {
-                                    logger.LogInformation(
-                                        "Progress {ScanId}: {Processed}/{Total} processed",
-                                        scanId, processed, filesToProcess.Count);
-                                }
+                                if (newFilePaths.Contains(filePath))
+                                    progressTracker.IncrementNew();
+                                else
+                                    progressTracker.IncrementChanged();
                             }
                         }
-                        finally
+                        else
                         {
-                            semaphore.Release();
+                            Interlocked.Increment(ref failedCount);
+                            if (reportProgress) progressTracker.IncrementFailed();
+                            logger.LogWarning("Skipping {File}: scanner returned null", Path.GetFileName(filePath));
+                        }
+
+                        if (reportProgress)
+                        {
+                            var processed = progressTracker.GetCurrent()?.Processed ?? 0;
+                            if (processed % 100 == 0)
+                            {
+                                logger.LogInformation(
+                                    "Progress {ScanId}: {Processed}/{Total} processed",
+                                    scanId, processed, filesToProcess.Count);
+                            }
                         }
                     });
             }

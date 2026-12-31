@@ -20,28 +20,19 @@ public sealed class AlbumGradingService(
         var opts = options.CurrentValue;
         var owner = ownerLookup.OwnerUserId;
 
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-
-        var album = await db.CanonicalAlbums
-            .Include(a => a.Tracks)
-            .FirstOrDefaultAsync(a => a.Id == canonicalAlbumId, ct);
-
         // Only a fetched (linked) album can be graded — there's nothing to judge otherwise.
-        if (album is null || album.Status != CanonicalAlbumStatus.Fetched)
+        if (await BuildDossierAsync(canonicalAlbumId, ct) is not { } dossier)
             return new GradeAlbumResult(GradeOutcome.NotFound, null);
 
-        var ownedSongs = await LoadOwnedSongsAsync(db, owner, album, ct);
-        var latestVerdicts = await LoadLatestSongVerdictsAsync(db, ownedSongs, ct);
-
-        var dossier = dossierFactory.Build(album, ownedSongs, latestVerdicts, enricherOptions.Value.IdentityTitleThreshold);
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
         return await GradingPipeline.ExecuteAsync(
             db,
             chatClient,
             opts,
             logger,
-            $"canonical album {album.Id}",
+            $"canonical album {canonicalAlbumId}",
             AlbumGradingPrompt.Version,
             dossier,
             force,
@@ -55,7 +46,7 @@ public sealed class AlbumGradingService(
             buildMessages: () => AlbumGradingPrompt.BuildMessages(dossier),
             createGrade: v => new CanonicalAlbumQualityGrade
             {
-                CanonicalAlbumId = album.Id,
+                CanonicalAlbumId = canonicalAlbumId,
                 OwnerUserId = owner,
                 Score = v.Parsed.Score,
                 Verdict = v.Parsed.Verdict,
@@ -64,8 +55,8 @@ public sealed class AlbumGradingService(
                 Model = opts.Model,
                 PromptVersion = AlbumGradingPrompt.Version,
                 InputFingerprint = v.InputFingerprint,
-                OwnedTrackCount = ownedSongs.Count,
-                CanonicalTrackCount = album.Tracks.Count,
+                OwnedTrackCount = dossier.MatchSummary.OwnedCount,
+                CanonicalTrackCount = dossier.MatchSummary.CanonicalCount,
                 DurationMs = v.DurationMs,
                 RawResponseJson = v.RawResponseJson,
                 GradedAtUtc = v.GradedAtUtc,
@@ -87,16 +78,12 @@ public sealed class AlbumGradingService(
         if (album is null || album.Status != CanonicalAlbumStatus.Fetched)
             return null;
 
-        var ownedSongs = await LoadOwnedSongsAsync(db, owner, album, ct);
+        var ownedSongs = await QueryOwnedSongs(db, owner, album).ToListAsync(ct);
         var latestVerdicts = await LoadLatestSongVerdictsAsync(db, ownedSongs, ct);
         return dossierFactory.Build(album, ownedSongs, latestVerdicts, enricherOptions.Value.IdentityTitleThreshold);
     }
 
     /// <summary>The owner's Matched songs whose normalized (albumArtist??artist, album) identity is this album.</summary>
-    private static Task<List<OwnedSongForGrading>> LoadOwnedSongsAsync(
-        MusicHoarderDbContext db, Guid owner, CanonicalAlbum album, CancellationToken ct) =>
-        QueryOwnedSongs(db, owner, album).ToListAsync(ct);
-
     internal static IQueryable<OwnedSongForGrading> QueryOwnedSongs(
         MusicHoarderDbContext db, Guid owner, CanonicalAlbum album) =>
         db.Songs

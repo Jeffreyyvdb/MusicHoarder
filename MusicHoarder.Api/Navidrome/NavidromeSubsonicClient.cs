@@ -157,16 +157,8 @@ public sealed class NavidromeSubsonicClient(
         if (songIds.Count == 0)
             return;
 
-        // Auth overhead: "{baseUrl}/rest/{method}.view?u={user}&t={32}&s={24}&v={ApiVersion}&c={ClientName}&f=json"
-        var baseOverhead =
-            connection.BaseUrl.TrimEnd('/').Length
-            + "/rest/".Length + method.Length + ".view?".Length
-            + "u=".Length + Uri.EscapeDataString(connection.Username).Length
-            + "&t=".Length + 32
-            + "&s=".Length + 24
-            + "&v=".Length + ApiVersion.Length
-            + "&c=".Length + NavidromeOptions.ClientName.Length
-            + "&f=json".Length;
+        // The token and salt differ per request but always have the same length.
+        var baseOverhead = BuildUrl(connection, method, query: null).Length;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var query = new StringBuilder();

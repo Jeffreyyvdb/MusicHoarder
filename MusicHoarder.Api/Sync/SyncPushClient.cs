@@ -31,19 +31,8 @@ public sealed class SyncPushClient(
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
-    public async Task<SyncCheckResponse?> CheckAsync(SyncCheckRequest request, CancellationToken ct)
-    {
-        var opts = options.CurrentValue;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(opts.CheckTimeoutSeconds));
-
-        using var message = NewRequest(HttpMethod.Post, "/api/sync/check", opts);
-        message.Content = new StringContent(JsonSerializer.Serialize(request, JsonOpts), Encoding.UTF8, "application/json");
-
-        using var response = await httpClient.SendAsync(message, timeout.Token);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<SyncCheckResponse>(JsonOpts, timeout.Token);
-    }
+    public Task<SyncCheckResponse?> CheckAsync(SyncCheckRequest request, CancellationToken ct) =>
+        PostJsonAsync<SyncCheckRequest, SyncCheckResponse>("/api/sync/check", request, ct);
 
     public async Task<SyncUploadResponse?> UploadAsync(SyncTrackPayload payload, string filePath, CancellationToken ct)
     {
@@ -70,18 +59,21 @@ public sealed class SyncPushClient(
         return await response.Content.ReadFromJsonAsync<SyncUploadResponse>(JsonOpts, timeout.Token);
     }
 
-    public async Task<SyncLikeResponse?> PushLikeAsync(SyncLikeRequest request, CancellationToken ct)
+    public Task<SyncLikeResponse?> PushLikeAsync(SyncLikeRequest request, CancellationToken ct) =>
+        PostJsonAsync<SyncLikeRequest, SyncLikeResponse>("/api/sync/like", request, ct);
+
+    private async Task<TResponse?> PostJsonAsync<TRequest, TResponse>(string path, TRequest request, CancellationToken ct)
     {
         var opts = options.CurrentValue;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(opts.CheckTimeoutSeconds));
 
-        using var message = NewRequest(HttpMethod.Post, "/api/sync/like", opts);
+        using var message = NewRequest(HttpMethod.Post, path, opts);
         message.Content = new StringContent(JsonSerializer.Serialize(request, JsonOpts), Encoding.UTF8, "application/json");
 
         using var response = await httpClient.SendAsync(message, timeout.Token);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<SyncLikeResponse>(JsonOpts, timeout.Token);
+        return await response.Content.ReadFromJsonAsync<TResponse>(JsonOpts, timeout.Token);
     }
 
     private static HttpRequestMessage NewRequest(HttpMethod method, string path, SyncOptions opts)
