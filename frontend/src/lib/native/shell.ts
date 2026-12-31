@@ -112,3 +112,38 @@ export function appPathname(path: string): string | null {
     return null;
   }
 }
+
+/**
+ * Read a plugin's tap mailbox (a tapped widget or notification): at once, when the page becomes
+ * visible and on the app's `event` nudge. The native read is destructive, so the three triggers
+ * cannot answer one tap twice. Returns a stop function.
+ */
+export function onTapMailbox(
+  plugin: NativePlugin,
+  method: string,
+  event: string,
+  onAnswer: (answer: unknown) => void
+): () => void {
+  let stopped = false;
+  // The bridge offers no way to take a listener off, so a stopped one must not read the mailbox:
+  // the read is destructive, and the live subscription would lose the tap.
+  const pull = () => {
+    if (stopped) return;
+    plugin.call(method).then(
+      (answer) => {
+        if (!stopped) onAnswer(answer);
+      },
+      () => {}
+    );
+  };
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') pull();
+  };
+  plugin.listen(event, pull);
+  document.addEventListener('visibilitychange', onVisible);
+  pull();
+  return () => {
+    stopped = true;
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+}

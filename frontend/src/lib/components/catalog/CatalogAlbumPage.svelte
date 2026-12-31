@@ -298,6 +298,12 @@
 
     <div class="pt-4 pb-6 md:px-5">
       {#if tracks.length === 0}
+        {@const retry = {
+          label: load.refreshing ? 'Retrying…' : 'Retry',
+          icon: RefreshCw,
+          disabled: load.refreshing,
+          onclick: () => void load.refresh()
+        }}
         {#if load.refreshError}
           <LoadErrorState
             variant="banner"
@@ -314,23 +320,8 @@
           hint="The catalog lists this album without a tracklist."
           action={album.artistId
             ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
-            : {
-                label: load.refreshing ? 'Retrying…' : 'Retry',
-                icon: RefreshCw,
-                disabled: load.refreshing,
-                onclick: () => void load.refresh()
-              }}
-          secondaryActions={album.artistId
-            ? [
-                {
-                  label: load.refreshing ? 'Retrying…' : 'Retry',
-                  icon: RefreshCw,
-                  disabled: load.refreshing,
-                  onclick: () => void load.refresh()
-                },
-                elsewhere
-              ]
-            : [elsewhere]}
+            : retry}
+          secondaryActions={album.artistId ? [retry, elsewhere] : [elsewhere]}
         />
       {:else}
         <!-- Bounded by the album: a tracklist is as long as its release. -->

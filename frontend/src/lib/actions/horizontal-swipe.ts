@@ -1,3 +1,4 @@
+import { findTouch } from './drag-dismiss.ts';
 import { EDGE } from '#lib/actions/edge-swipe-back.ts';
 
 /**
@@ -101,12 +102,6 @@ export function vibrateTick(ms = 10): void {
   } catch {
     // without a user activation some browsers throw; the swipe matters, not the tick
   }
-}
-
-/** Looks up a touch by its identifier in a TouchList. */
-export function findTouch(touches: TouchList, id: number): Touch | null {
-  for (const t of touches) if (t.identifier === id) return t;
-  return null;
 }
 
 /** Returns a node's HTMLElement children excluding an injected indicator/panel element. */

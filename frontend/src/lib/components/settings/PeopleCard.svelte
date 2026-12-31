@@ -43,7 +43,6 @@
     validateInviteEmail
   } from '#lib/components/settings/people-invite.ts';
   import {
-    activeAlertDialogContainer,
     describeGrantRevokeConfirmation,
     describeInviteRevokeConfirmation,
     executeGrantRevocation,
@@ -53,7 +52,11 @@
     type PendingGrantRevocation
   } from '#lib/components/settings/people-revocation.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
-  import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
+  import {
+    activeAlertDialog,
+    activeMenuContainer,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { formatDate } from '#lib/formatters.ts';
@@ -183,14 +186,10 @@
     wasLoading = isLoading;
   });
 
-  function nameOf(friend: FriendView): string {
-    return formatFriendName(friend);
-  }
-
   const person = $derived(personId ? (friends.find((f) => f.id === personId) ?? null) : null);
 
   $effect(() => {
-    title = person ? nameOf(person) : null;
+    title = person ? formatFriendName(person) : null;
   });
 
   /**
@@ -295,11 +294,7 @@
       captureHandoff: (target) => {
         const removedIndex = invites.findIndex((i) => i.id === target.id);
         return captureListRemovalHandoff({
-          containers: [
-            pendingInvitesSectionEl,
-            activeMenuContainer(),
-            activeAlertDialogContainer()
-          ],
+          containers: [pendingInvitesSectionEl, activeMenuContainer(), activeAlertDialog()],
           keys: invites.map((i) => i.id),
           removedIndex,
           resolveItem: (id) =>
@@ -451,7 +446,7 @@
       captureHandoff: (friend, grant) => {
         const removedIndex = friend.grants.findIndex((g) => g.id === grant.id);
         return captureListRemovalHandoff({
-          containers: [grantsSectionEl, activeAlertDialogContainer()],
+          containers: [grantsSectionEl, activeAlertDialog()],
           keys: friend.grants.map((g) => g.id),
           removedIndex,
           resolveItem: (id) =>
@@ -505,10 +500,6 @@
       erasing = false;
     }
     await refresh();
-  }
-
-  function grantLabel(grant: FriendGrantView): string {
-    return formatGrantLabel(grant);
   }
 
   // "Sep 22" (with the year only outside this one): short enough that a row's summary stays on
@@ -683,7 +674,7 @@
     </GroupedList.Section>
   {:else}
     {@const friend = person}
-    {@const name = nameOf(friend)}
+    {@const name = formatFriendName(friend)}
     <!-- Who they are: the nav bar carries the name, so the cell carries how to reach them. -->
     <GroupedList.Section
       footer={friend.isDisabled
@@ -756,14 +747,14 @@
       >
         {#each friend.grants as grant (grant.id)}
           {@const revokingGrant = revokingGrantId === grant.id}
-          <GroupedList.Row label={grantLabel(grant)}>
+          <GroupedList.Row label={formatGrantLabel(grant)}>
             {#snippet trailing()}
               <Button
                 variant="ghost"
                 size="icon"
                 data-grant-revoke={grant.id}
                 class="text-muted-foreground -my-2 -mr-2 rounded-full pointer-coarse:size-11"
-                aria-label={`Stop sharing ${grantLabel(grant)} with ${friend.email}`}
+                aria-label={`Stop sharing ${formatGrantLabel(grant)} with ${friend.email}`}
                 title="Stop sharing"
                 busy={revokingGrant}
                 onclick={() => requestRevokeGrant(friend, grant)}
@@ -1139,7 +1130,7 @@
       footer="Open someone to choose what they can do, share music with them, or remove their access."
     >
       {#each friends as friend (friend.id)}
-        {@const name = nameOf(friend)}
+        {@const name = formatFriendName(friend)}
         <!-- The email under a display name: it is what they sign in with, and the one thing
              that tells two people with the same name apart without opening each. (With no
              display name the email already is the title.) -->

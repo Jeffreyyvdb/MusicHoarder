@@ -353,27 +353,20 @@ function reconcileLifecycle(): void {
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
-function normalizeOpener(el: HTMLElement | null | undefined): HTMLElement | null {
-  if (!el) return null;
-  if (
-    typeof document !== 'undefined' &&
-    (el === document.body || el === document.documentElement)
-  ) {
-    return null;
-  }
-  return el;
-}
-
-function captureActiveOpener(): HTMLElement | null {
+/** The focused element, to hand focus back to later; null when nothing in particular has it. */
+export function captureActiveOpener(): HTMLElement | null {
   if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
   const active = document.activeElement;
-  return active instanceof HTMLElement ? normalizeOpener(active) : null;
+  return active instanceof HTMLElement &&
+    active !== document.body &&
+    active !== document.documentElement
+    ? active
+    : null;
 }
 
 function setOpen(value: boolean, options?: SetOpenOptions): void {
   if (value) {
-    openerEl =
-      options && 'opener' in options ? normalizeOpener(options.opener) : captureActiveOpener();
+    openerEl = options?.opener ?? null;
     if (options?.focusOnOpen ?? true) {
       pendingFocusOnOpen = true;
       focusRequest += 1;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { uuid } from '#lib/uuid.ts';
 import { memoryStorage } from '#lib/testing/memory-storage.ts';
 import {
   DEVICE_ID_KEY,
@@ -6,7 +7,6 @@ import {
   describeDevice,
   devicePlatform,
   isValidDeviceId,
-  randomDeviceId,
   readOrCreateId,
   type ChannelLike
 } from './device';
@@ -22,7 +22,7 @@ const throwingStorage = {
 
 describe('device ids', () => {
   it('match the contract format', () => {
-    expect(isValidDeviceId(randomDeviceId())).toBe(true);
+    expect(isValidDeviceId(uuid())).toBe(true);
     expect(isValidDeviceId('abc_DEF-12')).toBe(true);
     expect(isValidDeviceId('short')).toBe(false);
     expect(isValidDeviceId('has space 123')).toBe(false);

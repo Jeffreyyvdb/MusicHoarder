@@ -109,6 +109,19 @@ export function activeMenuContainer(): HTMLElement | null {
   return (active as Element).closest<HTMLElement>(MENU_CONTAINER_SELECTOR);
 }
 
+const ALERT_DIALOG_SELECTOR = '[data-slot="alert-dialog-content"], [role="alertdialog"]';
+
+/**
+ * Returns the closest open portaled AlertDialog container holding `document.activeElement`,
+ * or `null` when focus is not inside one (or during SSR).
+ */
+export function activeAlertDialog(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const active = document.activeElement;
+  if (!active || typeof (active as Element).closest !== 'function') return null;
+  return (active as Element).closest<HTMLElement>(ALERT_DIALOG_SELECTOR);
+}
+
 /**
  * Captures whether keyboard focus currently lives inside `containers` before a state transition
  * that may unmount them. Call `moveAfterTick(...)` after triggering the state change to hand focus

@@ -54,12 +54,10 @@ export function formatTick(format: BackgroundFormat, value: number): string {
   }
 }
 
-export function seriesMax(panel: Pick<SeriesPanel, 'points' | 'stacked' | 'limits'>): number {
+export function seriesMax(panel: Pick<SeriesPanel, 'points' | 'limits'>): number {
   let max = 0;
   for (const point of panel.points) {
-    const value = panel.stacked
-      ? point.values.reduce((sum, v) => sum + Math.max(0, v), 0)
-      : Math.max(0, ...point.values);
+    const value = point.values.reduce((sum, v) => sum + Math.max(0, v), 0);
     max = Math.max(max, value);
   }
   for (const limit of panel.limits) max = Math.max(max, limit.value);

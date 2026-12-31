@@ -29,7 +29,7 @@
   import { issueLabel } from '#lib/quality-ui.ts';
   import { formatDate } from '#lib/formatters.ts';
   import { coverUrlForSongId } from './song-cover';
-  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { liveDynamicTypeScale } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -72,12 +72,7 @@
       opts?: { align?: 'nearest' | 'start' | 'center' }
     ) => boolean;
   } | null>(null);
-  let typeScale = $state(dynamicTypeScale());
-  $effect(() => {
-    const onChange = () => (typeScale = dynamicTypeScale());
-    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-  });
+  const typeScale = $derived(liveDynamicTypeScale());
   const rowH = $derived(inboxRowHeight(compact, typeScale));
   const queueFocus = new QueueFocus({
     container: () => queueContainer,
@@ -175,13 +170,6 @@
     },
     low: { word: 'Low', icon: Info, text: 'text-muted-foreground' }
   };
-
-  function reviewHref(songId: number): string {
-    return `/inbox?tab=review&song=${songId}`;
-  }
-  function timelineHref(songId: number): string {
-    return `/track/${songId}`;
-  }
 
   // "Open in review" only leads somewhere while the track is waiting in Tag review — and an
   // AI-graded track is usually built (Matched), so most of the time it is not. The status at
@@ -379,7 +367,7 @@
      disabled, rather than offering one action and swapping it for the other. -->
 {#snippet resolveAction(songId: number, cls: string, iconCls: string)}
   {#if reviewable(songId)}
-    <Button href={reviewHref(songId)} class={cls} data-queue-focus="resolve">
+    <Button href="/inbox?tab=review&song={songId}" class={cls} data-queue-focus="resolve">
       <span class="truncate">Open in review</span>
       <ChevronRight class={iconCls} />
     </Button>
@@ -649,7 +637,7 @@
         >
           <Copy class="size-3.5" /> Copy dossier
         </Button>
-        <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
+        <Button variant="outline" href="/track/{selected.songId}" class="gap-1.5">
           <History class="size-3.5" /> View timeline
         </Button>
         <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">

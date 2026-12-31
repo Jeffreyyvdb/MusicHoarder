@@ -74,7 +74,7 @@
   import type { DetailMode as RequestedDetailMode } from '#lib/stores/song-detail.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
-  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { liveDynamicTypeScale } from '#lib/dynamic-type.ts';
   import { songFixes } from '#lib/library/song-fixes.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
@@ -510,12 +510,7 @@
   );
   // Past 1.2× Dynamic Type the title may take a second line: a one-line title at that size cut
   // "Satellites Over Lisbon" to "Satellites Ove…", and the HIG asks to truncate less as text grows.
-  let largeType = $state(dynamicTypeScale() > 1.2);
-  $effect(() => {
-    const onChange = () => (largeType = dynamicTypeScale() > 1.2);
-    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-  });
+  const largeType = $derived(liveDynamicTypeScale() > 1.2);
 
   const metaLine = $derived(
     [

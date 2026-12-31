@@ -1,3 +1,4 @@
+import { uuid } from '#lib/uuid.ts';
 import type { DeviceKind } from './wire';
 
 /**
@@ -32,24 +33,11 @@ export function isValidDeviceId(value: unknown): value is string {
   return typeof value === 'string' && ID_PATTERN.test(value);
 }
 
-/** A fresh id in the contract's format: a UUID where the platform has one. */
-export function randomDeviceId(): string {
-  const cryptoApi = (globalThis as { crypto?: Crypto }).crypto;
-  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
-    cryptoApi.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** The stored id, or a new one written back. A store that throws still yields an id (unsaved). */
 export function readOrCreateId(
   storage: StorageLike | null,
   key: string,
-  create: () => string = randomDeviceId
+  create: () => string = uuid
 ): string {
   let existing: string | null = null;
   try {
@@ -105,7 +93,7 @@ export function claimTabDeviceId(options: {
   setTimer?: (fn: () => void, ms: number) => unknown;
 }): TabIdentity {
   const { storage, appStorage = null, channel } = options;
-  const create = options.create ?? randomDeviceId;
+  const create = options.create ?? uuid;
   const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   let deviceId = readOrCreateId(storage, DEVICE_ID_KEY, () =>
     readOrCreateId(appStorage, APP_DEVICE_ID_KEY, create)

@@ -129,8 +129,10 @@
     formatFamily,
     formatFileSize,
     formatReleaseDate,
-    formatTotalDuration
+    formatTotalDuration,
+    formatBitrate
   } from '#lib/formatters.ts';
+  import { matchValue as matchValueOf } from '#lib/track-list-view.svelte.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import {
     acquireCanonicalTrack,
@@ -637,20 +639,6 @@
       tracks.findIndex((t) => t.id === s.id),
       playbackSource
     );
-  }
-
-  function trackBitrateLabel(s: ApiSong): string {
-    const ext = (s.extension ?? '').replace(/^\./, '').toUpperCase();
-    if (s.bitRate && s.bitRate > 0) {
-      return ext ? `${ext} ${s.bitRate}kbps` : `${s.bitRate} kbps`;
-    }
-    return ext || '—';
-  }
-
-  /** Stored match confidence, or null when the pipeline never recorded one — never invented. */
-  function trackMatchValue(s: ApiSong): number | null {
-    if (typeof s.matchConfidence !== 'number') return null;
-    return Math.max(0, Math.min(1, s.matchConfidence));
   }
 
   const destinationFolder = $derived.by(() => {
@@ -1317,7 +1305,7 @@
                 {@const unavailable = !offlineStore.canPlay(song.id)}
                 {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
                 {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
-                {@const matchValue = trackMatchValue(song)}
+                {@const matchValue = matchValueOf(song)}
                 {@const artist = trackArtist(song)}
                 <div
                   role="listitem"
@@ -1447,7 +1435,7 @@
                   <span
                     class="text-muted-foreground text-nav-xs hidden truncate tabular-nums @xl:block"
                   >
-                    {trackBitrateLabel(song)}
+                    {formatBitrate(song.bitRate, song.extension)}
                   </span>
                   <span class="text-muted-foreground text-nav-xs hidden tabular-nums @3xl:block">
                     {formatFileSize(song.fileSizeBytes)}

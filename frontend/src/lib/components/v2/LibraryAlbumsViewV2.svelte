@@ -12,6 +12,7 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import ActiveBrowseFiltersV2 from '#lib/components/v2/ActiveBrowseFiltersV2.svelte';
+  import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
   import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
@@ -32,7 +33,6 @@
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
-    albumHref,
     clearBrowseFilter,
     createEmptyLibraryController,
     createLibrarySearchQuery,
@@ -282,6 +282,34 @@
   });
 </script>
 
+{#snippet drillLoading(title: string, noun: string)}
+  <ScrollArea class="min-h-0 flex-1">
+    <PageToolbarV2 {title} largeTitle={false} back={desktopBack} />
+    <div
+      role="status"
+      aria-live="off"
+      class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
+    >
+      Loading {noun}…
+    </div>
+  </ScrollArea>
+{/snippet}
+
+{#snippet drillError(title: string, noun: string, retry: () => void, info: LazyOverlayErrorInfo)}
+  <ScrollArea class="min-h-0 flex-1">
+    <PageToolbarV2 {title} largeTitle={false} back={desktopBack} />
+    <LoadErrorState
+      variant="empty"
+      title={info.updateReady ? 'MusicHoarder was updated' : `Couldn't load ${noun}`}
+      detail={info.updateReady
+        ? `Refresh to open this ${noun}.`
+        : 'Check your connection and try again.'}
+      retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+      onRetry={info.updateReady ? info.reload : retry}
+    />
+  </ScrollArea>
+{/snippet}
+
 {#snippet searchField()}
   <SearchField bind:value={search.value} label="Search albums" />
 {/snippet}
@@ -352,30 +380,10 @@
       <AlbumPageView album={openAlbum} isLoading={isLoading || libraryPending} />
     {/snippet}
     {#snippet fallback()}
-      <ScrollArea class="min-h-0 flex-1">
-        <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
-        <div
-          role="status"
-          aria-live="off"
-          class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
-        >
-          Loading album…
-        </div>
-      </ScrollArea>
+      {@render drillLoading('Album', 'album')}
     {/snippet}
     {#snippet error(retry, info)}
-      <ScrollArea class="min-h-0 flex-1">
-        <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
-        <LoadErrorState
-          variant="empty"
-          title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load album"}
-          detail={info.updateReady
-            ? 'Refresh to open this album.'
-            : 'Check your connection and try again.'}
-          retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
-          onRetry={info.updateReady ? info.reload : retry}
-        />
-      </ScrollArea>
+      {@render drillError('Album', 'album', retry, info)}
     {/snippet}
   </LazyOverlay>
 {:else if isArtistView && artistName}
@@ -408,30 +416,10 @@
       />
     {/snippet}
     {#snippet fallback()}
-      <ScrollArea class="min-h-0 flex-1">
-        <PageToolbarV2 title={artistName} largeTitle={false} back={desktopBack} />
-        <div
-          role="status"
-          aria-live="off"
-          class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
-        >
-          Loading artist…
-        </div>
-      </ScrollArea>
+      {@render drillLoading(artistName, 'artist')}
     {/snippet}
     {#snippet error(retry, info)}
-      <ScrollArea class="min-h-0 flex-1">
-        <PageToolbarV2 title={artistName} largeTitle={false} back={desktopBack} />
-        <LoadErrorState
-          variant="empty"
-          title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load artist"}
-          detail={info.updateReady
-            ? 'Refresh to open this artist.'
-            : 'Check your connection and try again.'}
-          retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
-          onRetry={info.updateReady ? info.reload : retry}
-        />
-      </ScrollArea>
+      {@render drillError(artistName, 'artist', retry, info)}
     {/snippet}
   </LazyOverlay>
 {:else}
@@ -492,10 +480,8 @@
     <div class="flex flex-col gap-4 px-3 pt-2 pb-4 md:px-6 md:py-5">
       <LibraryAlbumsGridV2
         albums={filteredAlbums}
-        hrefFor={albumHref}
         isLoading={isLoading || albumFilterLoading}
         statuses={albumStatuses}
-        menu
         empty={albumsEmpty}
       />
       {#if filteredAlbums.length > 0}

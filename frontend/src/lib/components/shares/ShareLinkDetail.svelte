@@ -18,8 +18,8 @@
     shareUrl,
     type ShareStatsDetail
   } from '#lib/api-client.ts';
-  import { formatRelativeTime } from '#lib/formatters.ts';
-  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
+  import { formatDate, formatRelativeTime } from '#lib/formatters.ts';
+  import { activeAlertDialog, captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { resetShareLinkCache } from '#lib/share-links.ts';
   import {
     countLabel,
@@ -99,21 +99,13 @@
 
   let heroTitleEl = $state<HTMLElement | null>(null);
 
-  function fmtDate(iso: string): string {
-    return new Date(iso).toLocaleDateString([], {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    });
-  }
-
   const heroMeta = $derived.by(() => {
     if (!share) return '';
-    const parts = [`Created ${fmtDate(share.createdAtUtc)}`];
+    const parts = [`Created ${formatDate(share.createdAtUtc)}`];
     if (share.revokedAtUtc) {
-      parts.push(`Revoked ${fmtDate(share.revokedAtUtc)}`);
+      parts.push(`Revoked ${formatDate(share.revokedAtUtc)}`);
     } else if (share.expiresAtUtc) {
-      parts.push(`${isExpired(share) ? 'Expired' : 'Expires'} ${fmtDate(share.expiresAtUtc)}`);
+      parts.push(`${isExpired(share) ? 'Expired' : 'Expires'} ${formatDate(share.expiresAtUtc)}`);
     }
     return parts.join(' · ');
   });
@@ -146,11 +138,6 @@
   let linkSectionEl = $state<HTMLElement | null>(null);
   let refreshBtnRef = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let suppressRevokeAutoFocus = false;
-
-  function activeAlertDialog(): HTMLElement | null {
-    if (typeof document === 'undefined') return null;
-    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]') ?? null;
-  }
 
   function handleRevokeCloseAutoFocus(e: Event) {
     if (!suppressRevokeAutoFocus) return;

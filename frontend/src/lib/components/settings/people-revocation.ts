@@ -23,19 +23,6 @@ export type RevocationToast = {
   error(message: string): unknown;
 };
 
-const ALERT_DIALOG_SELECTOR = '[data-slot="alert-dialog-content"], [role="alertdialog"]';
-
-/**
- * Returns the closest open portaled AlertDialog container holding `document.activeElement`,
- * or `null` when focus is not inside one (or during SSR).
- */
-export function activeAlertDialogContainer(): HTMLElement | null {
-  if (typeof document === 'undefined') return null;
-  const active = document.activeElement;
-  if (!active || typeof (active as Element).closest !== 'function') return null;
-  return (active as Element).closest<HTMLElement>(ALERT_DIALOG_SELECTOR);
-}
-
 /** Formats a friend grant into the concise label shown in rows, dialogs, and toasts. */
 export function formatGrantLabel(grant: FriendGrantView): string {
   if (grant.scope === 'Library') return 'Entire library';

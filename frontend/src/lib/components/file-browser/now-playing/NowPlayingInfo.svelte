@@ -30,7 +30,6 @@
     type ApiSong,
     type AlbumSummary,
     type EnrichmentDetail,
-    type ProviderAttempt,
     type ProvenanceGroup,
     type SongQualityGradeView,
     type QualityVerdict,
@@ -475,20 +474,13 @@
   // "Add to library" for a track not yet built, "Update in library" once it has a destination.
   const inLibrary = $derived(!!song.destinationPath);
 
-  // Real provider attempts → candidate rows, guarded so stale data from a
-  // previously-viewed song isn't shown while the new one loads.
-  const attemptRows = $derived(
-    loadedSongId === song.id ? providerAttemptRows(enrichmentDetail) : []
-  );
+  const attemptRows = $derived(providerAttemptRows(songDetail));
 
   // Provider attempts keyed by backend provider name, for the Enrichment tab's
   // connected dots. Empty until the detail loads for the current song.
-  const attemptByProvider = $derived.by(() => {
-    const map = new Map<string, ProviderAttempt>();
-    if (loadedSongId !== song.id || !enrichmentDetail) return map;
-    for (const a of enrichmentDetail.providerAttempts) map.set(a.provider, a);
-    return map;
-  });
+  const attemptByProvider = $derived(
+    new Map((songDetail?.providerAttempts ?? []).map((a) => [a.provider, a] as const))
+  );
 
   type EnrichmentSource = {
     key: string;

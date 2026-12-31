@@ -1,3 +1,4 @@
+import { isExpired } from '#lib/share-stats.ts';
 import { toast } from 'svelte-sonner';
 import {
   createPlaylistShare,
@@ -52,12 +53,6 @@ function toLink(share: SongShareView): ShareLink {
   return link;
 }
 
-function isExpiredShare(share: Pick<SongShareView, 'expiresAtUtc'>): boolean {
-  if (!share.expiresAtUtc) return false;
-  const parsed = Date.parse(share.expiresAtUtc);
-  return Number.isFinite(parsed) && parsed <= Date.now();
-}
-
 /**
  * The active link for `scope` among `targetIds`, preferring earlier ids. An album link is looked
  * for across the whole album because the server keys it on whichever track it was created from; a
@@ -68,9 +63,7 @@ export function pickExistingShare(
   targetIds: readonly number[],
   scope: ShareScope
 ): SongShareView | null {
-  const matching = shares.filter(
-    (s) => String(s.scope).toLowerCase() === scope && !isExpiredShare(s)
-  );
+  const matching = shares.filter((s) => String(s.scope).toLowerCase() === scope && !isExpired(s));
   for (const id of targetIds) {
     const hit =
       scope === 'playlist'

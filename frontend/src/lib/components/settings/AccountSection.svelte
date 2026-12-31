@@ -45,7 +45,11 @@
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
   import { roleLabel } from '#lib/auth/capabilities.ts';
   import { formatDate } from '#lib/formatters.ts';
-  import { captureFocusHandoff, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
+  import {
+    activeAlertDialog,
+    captureFocusHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { toast } from 'svelte-sonner';
   import { Eye, EyeOff, KeyRound, Loader2, Lock, Trash2 } from '@lucide/svelte';
 
@@ -126,11 +130,6 @@
   let passkeysSectionEl = $state<HTMLElement | null>(null);
   let addPasskeyRowRef = $state<HTMLElement | null>(null);
   let suppressPasskeyAutoFocusId: string | null = null;
-
-  function activeAlertDialog(): HTMLElement | null {
-    if (typeof document === 'undefined') return null;
-    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]') ?? null;
-  }
 
   function handlePasskeyDialogCloseAutoFocus(passkeyId: string, e: Event) {
     if (suppressPasskeyAutoFocusId !== passkeyId) return;

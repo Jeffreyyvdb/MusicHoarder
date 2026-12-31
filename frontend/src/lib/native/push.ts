@@ -16,7 +16,7 @@ import {
   type AppAlertCategory
 } from '#lib/api/push.ts';
 import type { PushChannel, PushState, PushStatus } from '#lib/push/channel.ts';
-import { appPathname, hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
+import { onTapMailbox, appPathname, hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
 
 type Permission = 'granted' | 'denied' | 'prompt';
 
@@ -200,27 +200,8 @@ export function onPushOpened(
 ): () => void {
   const plugin = nativePlugin('Push');
   if (!plugin || !hasMethod('Push', 'takeOpened')) return () => {};
-  let stopped = false;
-  // The bridge offers no way to take a listener off, so a stopped one must not read the mailbox:
-  // the read is destructive, and the live subscription would lose the tap.
-  const pull = () => {
-    if (stopped) return;
-    plugin.call('takeOpened').then(
-      (answer) => {
-        const path = parseOpened(answer, allowed);
-        if (path && !stopped) open(path);
-      },
-      () => {}
-    );
-  };
-  const onVisible = () => {
-    if (document.visibilityState === 'visible') pull();
-  };
-  plugin.listen('opened', pull);
-  document.addEventListener('visibilitychange', onVisible);
-  pull();
-  return () => {
-    stopped = true;
-    document.removeEventListener('visibilitychange', onVisible);
-  };
+  return onTapMailbox(plugin, 'takeOpened', 'opened', (answer) => {
+    const path = parseOpened(answer, allowed);
+    if (path) open(path);
+  });
 }

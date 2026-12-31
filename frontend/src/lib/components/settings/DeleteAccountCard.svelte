@@ -12,7 +12,7 @@
     type DeletionRequestState
   } from '#lib/api-client.ts';
   import { formatDate } from '#lib/formatters.ts';
-  import { captureFocusHandoff, type FocusHandoff } from '#lib/focus-handoff.ts';
+  import { activeAlertDialog, captureFocusHandoff, type FocusHandoff } from '#lib/focus-handoff.ts';
 
   /**
    * Asking for this account to be deleted. App Store guideline 5.1.1(v) wants that to start inside
@@ -34,11 +34,6 @@
   let keepAccountRowRef = $state<HTMLElement | null>(null);
   let deleteAccountRowRef = $state<HTMLElement | null>(null);
   let suppressConfirmAutoFocus = false;
-
-  function activeAlertDialog(): HTMLElement | null {
-    if (typeof document === 'undefined') return null;
-    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]') ?? null;
-  }
 
   function handleConfirmCloseAutoFocus(e: Event) {
     if (!suppressConfirmAutoFocus) return;

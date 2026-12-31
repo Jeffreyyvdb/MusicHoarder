@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toastPushResult } from '#lib/push/push-toast.ts';
   import { tick } from 'svelte';
   import { Bell, BellOff, Share } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -65,9 +66,7 @@
           onFocusLeave?.();
         }
       }
-      if (next === 'on') toast.success('Notifications are on');
-      else if (next === 'denied') toast.error(`Notifications are blocked. ${unblockHint}`);
-      else if (next === 'unavailable') toast.error('Notifications are turned off.');
+      toastPushResult(next);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not turn on notifications.');
     } finally {

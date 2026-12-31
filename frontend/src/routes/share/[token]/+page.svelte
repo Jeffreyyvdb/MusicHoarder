@@ -14,7 +14,7 @@
     Video,
     VideoOff
   } from '@lucide/svelte';
-  import { untrack, type Component, type Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import type { VideoHousing } from '#lib/components/file-browser/VideoWatchTab.svelte';
@@ -32,7 +32,7 @@
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import VideoBackdrop, { type VideoBackdropSource } from '#lib/components/v2/VideoBackdrop.svelte';
   import { formatOf } from '#lib/audio-formats.ts';
-  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { liveDynamicTypeScale } from '#lib/dynamic-type.ts';
   import { formatCount, formatDuration } from '#lib/formatters.ts';
   import {
     claimHardwareSkin,
@@ -49,7 +49,6 @@
   import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
   import { trackEvent } from '#lib/analytics/umami.ts';
-  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import {
     classifyShareLoadError,
     externalReferrer,
@@ -214,12 +213,7 @@
     };
   });
 
-  let largeType = $state(dynamicTypeScale() > 1.2);
-  $effect(() => {
-    const onChange = () => (largeType = dynamicTypeScale() > 1.2);
-    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-  });
+  const largeType = $derived(liveDynamicTypeScale() > 1.2);
 
   const activeDurationSeconds = $derived(
     activeTrack?.durationMs ? activeTrack.durationMs / 1000 : 0
@@ -664,18 +658,9 @@
 
   const hasLyricsMenu = $derived(hasShareTranslation || lyricsDoc.canToggleSynced);
 
-  type ShareMoreMenuProps = {
-    open?: boolean;
-    hasLyricsMenu: boolean;
-    viewerDoc: typeof lyricsDoc;
-    showTranslation: boolean;
-    lyricsView: typeof lyricsView;
-    onLyricsViewChange: (v: typeof lyricsView) => void;
-    onShowLyrics: () => void;
-    hasVideo: boolean;
-    playback?: SharePlaybackBridge;
-  };
-  let ShareMoreMenu = $state.raw<Component<ShareMoreMenuProps> | null>(null);
+  let ShareMoreMenu = $state.raw<typeof import('./ShareMoreMenuContent.svelte').default | null>(
+    null
+  );
   let moreMenuOpen = $state(false);
   let moreMenuLoading = $state(false);
 

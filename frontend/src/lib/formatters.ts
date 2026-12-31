@@ -212,8 +212,8 @@ export function formatRelativeFuture(iso: string, now: number = Date.now()): str
 }
 
 /** "Today" / "Yesterday" / "Tue 12 Aug" — the header a day-grouped list puts above its rows. */
-export function formatDayLabel(iso: string, now: Date = new Date()): string {
-  const date = new Date(iso);
+export function formatDayLabel(at: string | Date, now: Date = new Date()): string {
+  const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((midnight(now) - midnight(date)) / 86_400_000);

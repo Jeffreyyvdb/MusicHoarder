@@ -1,3 +1,4 @@
+import { findTouch } from './drag-dismiss.ts';
 import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
 import { nativePlatform } from '#lib/native/shell.ts';
 import { DISMISS_VELOCITY, EASE_PRESENT, prefersReducedMotion } from '#lib/motion.ts';
@@ -231,11 +232,6 @@ export function edgeSwipeBack(
     return (last.x - first.x) / (last.t - first.t);
   }
 
-  function track(touches: TouchList, id: number): Touch | null {
-    for (const t of touches) if (t.identifier === id) return t;
-    return null;
-  }
-
   function onTouchStart(e: TouchEvent): void {
     if (gesture) {
       // A second finger: this is a pinch or a scroll, not a swipe back.
@@ -264,7 +260,7 @@ export function edgeSwipeBack(
   function onTouchMove(e: TouchEvent): void {
     const g = gesture;
     if (!g) return;
-    const touch = track(e.changedTouches, g.id);
+    const touch = findTouch(e.changedTouches, g.id);
     if (!touch) return;
     const dx = touch.clientX - g.x0;
     const dy = touch.clientY - g.y0;
@@ -293,7 +289,7 @@ export function edgeSwipeBack(
 
   function onTouchEnd(e: TouchEvent): void {
     const g = gesture;
-    if (!g || !track(e.changedTouches, g.id)) return;
+    if (!g || !findTouch(e.changedTouches, g.id)) return;
     gesture = null;
     if (!g.decided) return;
     const speed = velocity(g);
