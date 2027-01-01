@@ -2,9 +2,10 @@ using MusicHoarder.Api.Common;
 namespace MusicHoarder.Api.Spotify;
 
 /// <summary>
-/// Held by a like mirror sweep, and by whatever hands a song's <see cref="Persistence.SpotifyLikeMirror"/> row
-/// to another song. A sweep picks its songs first and stores what it saved for them later: a like moved in
-/// between would leave that row behind, and the next sweep would save the like again.
+/// Held by a like mirror sweep, by the liked songs import while it writes
+/// <see cref="Persistence.SpotifyLikeMirror"/> rows, and by whatever hands a song's row to another song.
+/// A sweep picks its songs first and stores what it saved for them later: a like moved in between would
+/// leave that row behind, and the next sweep would save the like again.
 /// </summary>
 public sealed class SpotifyLikeSweepGate
 {

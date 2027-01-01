@@ -473,6 +473,19 @@ public static class ProviderModuleServiceCollectionExtensions
             () => 300,
             () => true,
             supportsOrdering: false));
+
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
+        {
+            var spotify = sp.GetRequiredService<IOptionsMonitor<SpotifyOptions>>();
+            return new ProviderModuleDescriptor(
+                ProviderModuleIds.IntegrationSpotifyAutoLike,
+                ProviderCategory.Integrations,
+                "Like songs from Spotify",
+                "Likes songs in your library that are in your Spotify Liked Songs, including the ones you liked before turning this on. Unliking a song on Spotify does not unlike it here.",
+                () => 400,
+                () => spotify.CurrentValue.AutoLikeMatchedSongs,
+                supportsOrdering: false);
+        });
     }
 
     private static async Task<ProviderReadiness> CheckSpotifyCredsAsync(

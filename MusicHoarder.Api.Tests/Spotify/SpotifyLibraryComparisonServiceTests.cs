@@ -8,6 +8,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
@@ -310,6 +311,45 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.NotNull(db.Songs.Single().LikedAtUtc);
     }
 
+    [Theory]
+    [InlineData("spotify:1", false)]
+    [InlineData(null, false)]
+    [InlineData("spotify:1", true)]
+    public async Task SyncLikedSongsMatches_SongUnlikedHereAfterASweep_StaysUnlikedUntilLikedOnSpotifyAnew(
+        string? songSpotifyId, bool likedBeforeTheSweep)
+    {
+        await using var db = NewContext();
+        SeedTracks(db, (songSpotifyId, "Artist", "Title"));
+        if (likedBeforeTheSweep)
+            await SetLikedAsync(db, DateTime.UtcNow);
+        var api = new StubSpotifyApiService(Feed(LikedAt("spotify:1", "Artist", "Title", Day(1))));
+        var service = CreateService(db, api);
+        await service.SyncLikedSongsMatchesAsync();
+        Assert.NotNull(await LikedAtAsync(db));
+
+        await SetLikedAsync(db, null);
+        await service.SyncLikedSongsMatchesAsync();
+        Assert.Null(await LikedAtAsync(db));
+
+        api.LikedSongs = Feed();
+        await service.SyncLikedSongsMatchesAsync();
+        Assert.Null(await LikedAtAsync(db));
+
+        api.LikedSongs = Feed(LikedAt("spotify:1", "Artist", "Title", Day(2)));
+        await service.SyncLikedSongsMatchesAsync();
+        Assert.NotNull(await LikedAtAsync(db));
+    }
+
+    private static async Task SetLikedAsync(MusicHoarderDbContext db, DateTime? likedAt)
+    {
+        (await db.Songs.SingleAsync()).LikedAtUtc = likedAt;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+    }
+
+    private static Task<DateTime?> LikedAtAsync(MusicHoarderDbContext db) =>
+        db.Songs.AsNoTracking().Select(s => s.LikedAtUtc).SingleAsync();
+
     #endregion
 
     #region Liked-songs rows track what is liked now
@@ -550,8 +590,8 @@ public class SpotifyLibraryComparisonServiceTests
 
         await service.SyncLikedSongsMatchesAsync();
 
-        // 3 pages * (1 match save + 1 auto-like save on pages with matches) + 1 SpotifySettings save.
-        Assert.Equal([pageSize, pageSize, pageSize, pageSize, pageSize, 20, 1], interceptor.TrackedEntryCounts);
+        // 3 pages * (1 match save + 1 auto-like save, a song and its mirror row per match) + 1 SpotifySettings save.
+        Assert.Equal([pageSize, 2 * pageSize, pageSize, 2 * pageSize, pageSize, 2 * 20, 1], interceptor.TrackedEntryCounts);
 
         var persistedMatches = await db.SpotifyTrackLibraryMatches
             .IgnoreQueryFilters()
@@ -686,14 +726,15 @@ public class SpotifyLibraryComparisonServiceTests
     {
         var scopeFactory = new FixedScopeFactory(db);
         var logger = NullLogger<SpotifyLibraryComparisonService>.Instance;
-        var options = Microsoft.Extensions.Options.Options.Create(new SpotifyOptions { AutoLikeMatchedSongs = autoLike });
         return new SpotifyLibraryComparisonService(
             spotifyApi,
             scopeFactory,
             new TestOwnerLookupService(),
             navidrome ?? new RecordingNavidromeEnqueuer(),
             trackSync ?? new RecordingTrackSyncEnqueuer(),
-            options,
+            new StaticProviderRegistry().Register(
+                ProviderModuleIds.IntegrationSpotifyAutoLike, ProviderCategory.Integrations, defaultEnabled: autoLike),
+            new SpotifyLikeSweepGate(),
             logger);
     }
 

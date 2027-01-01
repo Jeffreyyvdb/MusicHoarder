@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
 
@@ -333,7 +334,7 @@ public class SpotifyPeriodicBackgroundServiceTests
         });
 
         var service = new TestableSpotifyLibraryMatchBackgroundService(
-            sp.GetRequiredService<IServiceScopeFactory>(), opts, logger);
+            sp.GetRequiredService<IServiceScopeFactory>(), opts, new StaticProviderRegistry(), logger);
 
         await service.RunAsync(CancellationToken.None);
 
@@ -341,14 +342,74 @@ public class SpotifyPeriodicBackgroundServiceTests
         Assert.Equal("Spotify library match background sync is disabled (Spotify:LibraryMatchSyncIntervalMinutes = 0)", line);
     }
 
+    [Fact]
+    public async Task SpotifyLibraryMatchBackgroundService_WhenAutoLikeIsTurnedOnBetweenSweeps_SweepsAtOnce()
+    {
+        var sweeps = new SweepRecorder();
+        await using var sp = BuildServices(seedConnected: true, comparison: sweeps);
+        var scopes = sp.GetRequiredService<IServiceScopeFactory>();
+        var registry = new ProviderRegistry(scopes,
+        [
+            Module(ProviderModuleIds.IntegrationSpotifyAutoLike),
+            Module(ProviderModuleIds.IntegrationNavidrome),
+        ]);
+        var service = new TestableSpotifyLibraryMatchBackgroundService(
+            scopes, Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()), registry,
+            CreateTypedLogger<SpotifyLibraryMatchBackgroundService>(new ListLoggerProvider()));
+
+        using var stop = new CancellationTokenSource();
+        var run = service.RunAsync(stop.Token);
+        await sweeps.NextAsync();
+
+        await registry.SetEnabledAsync(ProviderModuleIds.IntegrationNavidrome, true);
+        Assert.False(await sweeps.ComesWithinAsync(TimeSpan.FromMilliseconds(200)));
+
+        await registry.SetEnabledAsync(ProviderModuleIds.IntegrationSpotifyAutoLike, true);
+        await sweeps.NextAsync();
+
+        await stop.CancelAsync();
+        await run;
+
+        static ProviderModuleDescriptor Module(string id) => new(
+            id, ProviderCategory.Integrations, id, "", () => 100, () => false, supportsOrdering: false);
+    }
+
+    private sealed class SweepRecorder : ISpotifyLibraryComparisonService
+    {
+        private readonly SemaphoreSlim _sweeps = new(0);
+
+        public async Task NextAsync() => Assert.True(await ComesWithinAsync(TimeSpan.FromSeconds(10)));
+
+        public Task<bool> ComesWithinAsync(TimeSpan time) => _sweeps.WaitAsync(time);
+
+        public Task SyncLikedSongsMatchesAsync(CancellationToken ct = default)
+        {
+            _sweeps.Release();
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
+            IReadOnlyList<SpotifyTrackItem> tracks, string source, TrackIndex? preloadedIndex, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SpotifyTrackItem>> AttachLibraryMatchesAsync(
+            IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<TrackIndex> LoadTrackIndexAsync(CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
     private static ServiceProvider BuildServices(
         bool seedConnected,
-        bool includeAnonymousUserAccessor = false)
+        bool includeAnonymousUserAccessor = false,
+        ISpotifyLibraryComparisonService? comparison = null)
     {
         var dbName = Guid.NewGuid().ToString("N");
         var services = new ServiceCollection();
         if (includeAnonymousUserAccessor)
             services.AddScoped<ICurrentUserAccessor, TestCurrentUserAccessor>();
+
+        if (comparison is not null)
+            services.AddSingleton(comparison);
 
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
 
@@ -423,10 +484,11 @@ public class SpotifyPeriodicBackgroundServiceTests
     private sealed class TestableSpotifyLibraryMatchBackgroundService(
         IServiceScopeFactory scopeFactory,
         IOptions<SpotifyOptions> options,
+        IProviderRegistry registry,
         ILogger<SpotifyLibraryMatchBackgroundService> logger)
-        : SpotifyLibraryMatchBackgroundService(scopeFactory, options, logger)
+        : SpotifyLibraryMatchBackgroundService(scopeFactory, options, registry, logger)
     {
-        protected override Task DelayAsync(TimeSpan delay, CancellationToken ct) => Task.CompletedTask;
+        protected override TimeSpan StartupDelay => TimeSpan.Zero;
 
         public Task RunAsync(CancellationToken ct) => ExecuteAsync(ct);
     }

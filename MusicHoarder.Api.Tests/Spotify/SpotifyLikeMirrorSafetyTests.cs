@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
@@ -209,6 +210,25 @@ public class SpotifyLikeMirrorSafetyTests
     }
 
     [Fact]
+    public async Task A_song_the_import_liked_by_name_is_not_saved_as_a_second_track_and_its_unlike_removes_the_first()
+    {
+        using var h = new Harness();
+        h.AddSong(1, liked: false, spotifyId: TrackId(1));
+        h.Liked["A"].Add(TrackId(2));
+
+        await h.ImportLikedSongsAsync(autoLike: true);
+        await h.SweepAsync();
+        Assert.True(h.IsLiked(1));
+        Assert.Equal([TrackId(2)], h.Liked["A"]);
+
+        h.SetLiked(1, false);
+        await h.SweepAsync();
+        await h.ImportLikedSongsAsync(autoLike: true);
+        Assert.False(h.IsLiked(1));
+        Assert.Empty(h.Liked["A"]);
+    }
+
+    [Fact]
     public async Task The_liked_songs_import_does_not_like_a_song_again_while_its_save_is_unsettled()
     {
         using var h = new Harness();
@@ -390,12 +410,14 @@ public class SpotifyLikeMirrorSafetyTests
                 db.SpotifyLikeMirrors.Add(stored);
             });
 
+        private readonly SpotifyLikeSweepGate _gate = new();
+
         public async Task SweepAsync()
         {
             using var scope = _scopes.CreateScope();
             var reconciler = new SpotifyLikeMirrorReconciler(
                 scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>(), _api, _isrcResolver, _owner,
-                new SpotifyLikeSweepGate(), NullLogger<SpotifyLikeMirrorReconciler>.Instance);
+                _gate, NullLogger<SpotifyLikeMirrorReconciler>.Instance);
             await reconciler.ReconcileAsync(default);
         }
 
@@ -403,7 +425,9 @@ public class SpotifyLikeMirrorSafetyTests
         {
             var comparison = new SpotifyLibraryComparisonService(
                 _api, _scopes, _owner, new RecordingNavidromeEnqueuer(), new RecordingTrackSyncEnqueuer(),
-                Microsoft.Extensions.Options.Options.Create(new SpotifyOptions { AutoLikeMatchedSongs = autoLike }),
+                new StaticProviderRegistry().Register(
+                    ProviderModuleIds.IntegrationSpotifyAutoLike, ProviderCategory.Integrations, defaultEnabled: autoLike),
+                _gate,
                 NullLogger<SpotifyLibraryComparisonService>.Instance);
             return comparison.SyncLikedSongsMatchesAsync();
         }
