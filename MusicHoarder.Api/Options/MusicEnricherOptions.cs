@@ -193,7 +193,7 @@ public class MusicEnricherOptions
     /// </summary>
     public bool EnableMusicBrainzWebProvider { get; set; } = true;
 
-    /// <summary>Enable the Spotify API enrichment provider (artist+title, optional ISRC verification). Default on (matches appsettings).</summary>
+    /// <summary>Enable the Spotify API enrichment provider (artist+title, optional ISRC verification). Default on.</summary>
     public bool EnableSpotifyApiProvider { get; set; } = true;
 
     /// <summary>
