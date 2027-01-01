@@ -161,17 +161,9 @@ public static class AlbumsEndpoints
         ILibraryScopeResolver scopeResolver,
         IOptions<MusicEnricherOptions> options,
         CancellationToken ct,
-        bool builtOnly = true,
-        bool merge = true,
-        string? artist = null,
-        string? year = null,
-        bool unreleased = false,
         HttpContext? http = null,
         OwnLibraryCache? ownLibraries = null,
         ZipDownloadConcurrencyGate? zipGate = null,
-        string? genre = null,
-        string? decade = null,
-        string? format = null,
         bool preflight = false)
     {
         if (!options.Value.EnableDownloads)
@@ -181,7 +173,8 @@ public static class AlbumsEndpoints
             return Results.BadRequest(new { message = "An album key is required." });
 
         var (scope, albums) = await LoadAlbumsAsync(
-            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, genre, decade, format, http, ownLibraries);
+            db, scopeResolver, ct, builtOnly: true, merge: true, artist: null, year: null, unreleased: false,
+            genre: null, decade: null, format: null, http, ownLibraries);
 
         var album = albums.FirstOrDefault(a =>
             string.Equals(a.Key, key, StringComparison.Ordinal)
