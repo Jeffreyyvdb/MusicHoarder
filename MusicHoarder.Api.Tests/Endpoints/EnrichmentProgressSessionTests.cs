@@ -2,21 +2,19 @@ using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Download;
-using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Tests.Invariants;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -135,11 +133,7 @@ public sealed class EnrichmentProgressSessionTests
             builder.Services.AddSingleton(new DownloadProgressTracker());
             host._app = builder.Build();
 
-            // The table holds many handlers with unrelated dependencies; only the progress route runs.
-            var routes = new Routes(host._app.Services);
-            routes.MapEnrichmentEndpoints();
-            var endpoint = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
-                .Single(e => e.RoutePattern.RawText == "/api/enrichment/progress");
+            var endpoint = RouteTable.Resolve("GET", "/api/enrichment/progress")!.Endpoint;
 
             var pipeline = new ApplicationBuilder(host._app.Services);
             pipeline.UseMiddleware<AuthenticationMiddleware>();
@@ -245,26 +239,5 @@ public sealed class EnrichmentProgressSessionTests
             Write(buffer.Span);
             return ValueTask.CompletedTask;
         }
-    }
-
-    private sealed class Routes(IServiceProvider inner) : IEndpointRouteBuilder
-    {
-        public IServiceProvider ServiceProvider { get; } = new Provider(inner);
-        public ICollection<EndpointDataSource> DataSources { get; } = new List<EndpointDataSource>();
-        public IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
-    }
-
-    private sealed class Provider(IServiceProvider inner) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(IServiceProviderIsService) ? new IsService() : inner.GetService(serviceType);
-    }
-
-    /// <summary>Treats every application type that is not a request body as a service.</summary>
-    private sealed class IsService : IServiceProviderIsService
-    {
-        bool IServiceProviderIsService.IsService(Type serviceType) =>
-            serviceType.IsInterface || (serviceType.IsClass && serviceType != typeof(string) && !serviceType.IsArray
-                && !serviceType.Name.EndsWith("Request", StringComparison.Ordinal));
     }
 }

@@ -1,10 +1,9 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Endpoints;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
@@ -298,7 +297,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(null));
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
-        var http = new DefaultHttpContext { RequestServices = new DummyServices(services.BuildServiceProvider()) };
+        var http = new DefaultHttpContext { RequestServices = new InertServices(services.BuildServiceProvider()) };
         http.Request.Method = verb;
         http.Request.Path = route.SamplePath;
         http.Request.ContentType = "application/json";
@@ -317,25 +316,5 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             return true;
         }
         return http.Response.StatusCode is not (StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden);
-    }
-
-    private sealed class DummyServices(IServiceProvider inner) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            var real = inner.GetService(serviceType);
-            if (real is not null) return real;
-            if (serviceType.IsInterface)
-                return DispatchProxy.Create(serviceType, typeof(ThrowingProxy));
-            if (serviceType.IsClass && !serviceType.IsAbstract && serviceType != typeof(string))
-                return RuntimeHelpers.GetUninitializedObject(serviceType);
-            return null;
-        }
-    }
-
-    public class ThrowingProxy : DispatchProxy
-    {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            throw new InvalidOperationException("Dummy service used: the handler was reached.");
     }
 }

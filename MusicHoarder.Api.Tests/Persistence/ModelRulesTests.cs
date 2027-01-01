@@ -2,7 +2,6 @@ using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 
@@ -84,7 +83,7 @@ public class ModelRulesTests
     public void Encrypted_columns_on_older_tables_are_rewritten_at_startup()
     {
         using var db = NewDiContext();
-        var legacySource = File.ReadAllText(FindRepoFile("MusicHoarder.Api/Persistence/LegacySecretColumns.cs"));
+        var legacySource = File.ReadAllText(RepoFiles.PathTo("MusicHoarder.Api/Persistence/LegacySecretColumns.cs"));
 
         var missing = new List<string>();
         foreach (var entity in db.Model.GetEntityTypes())
@@ -168,16 +167,5 @@ public class ModelRulesTests
             }
             return base.Visit(node);
         }
-    }
-
-    private static string FindRepoFile(string relative)
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, relative);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-        throw new FileNotFoundException(relative);
     }
 }

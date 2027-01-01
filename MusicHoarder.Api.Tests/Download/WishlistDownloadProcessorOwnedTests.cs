@@ -496,8 +496,8 @@ public partial class WishlistDownloadProcessorTests
         Assert.Equal(["7uWIJXsugQIMaxcYXMxeZV"], requests.Select(r => r.SpotifyTrackId));
     }
 
-    private static FakeDownloadProvider Recording(ConcurrentBag<DownloadRequest> requests) =>
-        new(req =>
+    private static NamedFakeProvider Recording(ConcurrentBag<DownloadRequest> requests) =>
+        new("fake", req =>
         {
             requests.Add(req);
             return DownloadResult.Missing();

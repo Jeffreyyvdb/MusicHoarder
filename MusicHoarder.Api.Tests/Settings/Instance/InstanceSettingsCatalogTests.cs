@@ -68,7 +68,7 @@ public partial class InstanceSettingsCatalogTests
     [Fact]
     public void The_appsettings_files_hold_no_non_blank_catalog_key()
     {
-        var files = Directory.GetFiles(Path.Combine(RepoRoot(), "MusicHoarder.Api"), "appsettings*.json");
+        var files = Directory.GetFiles(RepoFiles.PathTo("MusicHoarder.Api"), "appsettings*.json");
         Assert.NotEmpty(files);
 
         foreach (var file in files)
@@ -84,7 +84,7 @@ public partial class InstanceSettingsCatalogTests
     [Fact]
     public void The_appsettings_files_hold_no_credential()
     {
-        foreach (var file in Directory.GetFiles(Path.Combine(RepoRoot(), "MusicHoarder.Api"), "appsettings*.json"))
+        foreach (var file in Directory.GetFiles(RepoFiles.PathTo("MusicHoarder.Api"), "appsettings*.json"))
         {
             var filled = new ConfigurationBuilder().AddJsonFile(file).Build().AsEnumerable()
                 .Where(kv => kv.Key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase)
@@ -110,7 +110,7 @@ public partial class InstanceSettingsCatalogTests
 
         foreach (var relative in files)
         {
-            var lines = File.ReadAllLines(Path.Combine(RepoRoot(), relative))
+            var lines = File.ReadAllLines(RepoFiles.PathTo(relative))
                 .Select(l => ComposeLine().Match(l))
                 .Where(m => m.Success)
                 .ToDictionary(m => m.Groups["key"].Value.Replace("__", ":"), m => m.Groups["value"].Value, StringComparer.OrdinalIgnoreCase);
@@ -130,14 +130,6 @@ public partial class InstanceSettingsCatalogTests
                         $"{relative}: {def.Key} has a compose default that is not the app's current baked value, so it would read as a pin or resolve to another value.");
             }
         }
-    }
-
-    private static string RepoRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "MusicHoarder.slnx")))
-                return dir.FullName;
-        throw new InvalidOperationException("The repository root was not found above the test binaries.");
     }
 
     [GeneratedRegex("""^\s+(?<key>\w+(?:__\w+)+):\s*"(?<value>.*)"\s*$""")]

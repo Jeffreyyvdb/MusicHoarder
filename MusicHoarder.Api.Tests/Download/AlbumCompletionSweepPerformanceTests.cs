@@ -1,8 +1,4 @@
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Caching.Memory;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Library;
@@ -287,7 +283,7 @@ public class AlbumCompletionSweepPerformanceTests
             await seed.SaveChangesAsync();
         }
 
-        var interceptor = new SqlQueryCaptureInterceptor();
+        var interceptor = new SqlCaptureInterceptor();
         await using var db = pg.NewContext(null, interceptor);
 
         var result = await CreateSweep(db, configure: o => o.AlbumCompletionAlbumsPerSweep = cap)
@@ -299,7 +295,7 @@ public class AlbumCompletionSweepPerformanceTests
         Assert.Empty(db.ChangeTracker.Entries<CanonicalAlbumTrack>());
         Assert.Equal(cap, db.ChangeTracker.Entries<AlbumCompletionState>().Count());
 
-        var trackQueries = interceptor.SelectQueries
+        var trackQueries = interceptor.Captured.Select(q => q.Sql)
             .Where(sql => sql.Contains("\"CanonicalAlbumTracks\"", StringComparison.Ordinal))
             .ToList();
         Assert.Single(trackQueries);
@@ -341,29 +337,9 @@ public class AlbumCompletionSweepPerformanceTests
             await seed.SaveChangesAsync();
         }
 
-        var interceptor = new SqlQueryCaptureInterceptor();
+        var interceptor = new SqlCaptureInterceptor();
         await using var db = pg.NewContext(null, interceptor);
         var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
-        return (result, interceptor.SelectQueries.ToList());
-    }
-
-    private sealed class SqlQueryCaptureInterceptor : DbCommandInterceptor
-    {
-        public List<string> SelectQueries { get; } = [];
-
-        public override InterceptionResult<DbDataReader> ReaderExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
-        {
-            SelectQueries.Add(command.CommandText);
-            return result;
-        }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            SelectQueries.Add(command.CommandText);
-            return new ValueTask<InterceptionResult<DbDataReader>>(result);
-        }
+        return (result, interceptor.Captured.Select(q => q.Sql).ToList());
     }
 }

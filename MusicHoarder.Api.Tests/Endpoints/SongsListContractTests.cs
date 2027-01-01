@@ -2,8 +2,6 @@ using System.Collections;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -273,7 +271,7 @@ public class SongsListContractTests
     }
 
     /// <summary>The body exactly as the result writes it to the wire.</summary>
-    private static async Task<string> Written(IResult result)
+    internal static async Task<string> Written(IResult result)
     {
         var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         var http = new DefaultHttpContext { RequestServices = services };

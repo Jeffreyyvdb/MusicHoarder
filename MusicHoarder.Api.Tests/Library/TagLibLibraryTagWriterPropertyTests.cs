@@ -145,7 +145,7 @@ public class TagLibLibraryTagWriterPropertyTests
 
     private static Exception? WriteFixture(string path, string fixture)
     {
-        var song = Song(Path.GetExtension(fixture));
+        var song = Song(new Write(null, null, null, null, null));
         return Record.Exception(() => new TagLibLibraryTagWriter()
             .WriteTagsAsync(path, song, AlbumIdentity.FromSong(song)).GetAwaiter().GetResult());
     }
@@ -164,21 +164,4 @@ public class TagLibLibraryTagWriterPropertyTests
             File.Delete(path);
         }
     }
-
-    private static SongMetadata Song(string extension) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SourcePath = "/source/song",
-        FileSizeBytes = 1,
-        FileName = "song",
-        Extension = extension,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Title = "A Title",
-        Album = "An Album",
-        Artist = "An Artist",
-        AlbumArtist = "An Artist",
-        Year = 2020,
-        TrackNumber = 1,
-    };
 }

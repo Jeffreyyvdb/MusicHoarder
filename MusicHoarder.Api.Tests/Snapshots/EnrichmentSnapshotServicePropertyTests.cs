@@ -1,7 +1,5 @@
 using CsCheck;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -42,9 +40,7 @@ public class EnrichmentSnapshotServicePropertyTests
                     .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
                     .Options);
                 var enricher = new MusicEnricherOptions();
-                var service = new EnrichmentSnapshotService(
-                    db, new MutableOptionsMonitor<MusicEnricherOptions>(enricher), new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
-                    NullLogger<EnrichmentSnapshotService>.Instance);
+                var service = EnrichmentSnapshotServiceTests.CreateService(db, enricher);
                 var capturedConfigs = new HashSet<bool>();
 
                 foreach (var (step, status) in steps)
@@ -52,7 +48,7 @@ public class EnrichmentSnapshotServicePropertyTests
                     switch (step)
                     {
                         case Step.AddSong:
-                            db.Songs.Add(Song(db.Songs.IgnoreQueryFilters().Count() + 1, status));
+                            EnrichmentSnapshotServiceTests.AddSong(db, status);
                             db.SaveChanges();
                             break;
                         case Step.ToggleDeezer:
@@ -67,20 +63,6 @@ public class EnrichmentSnapshotServicePropertyTests
                 }
             });
     }
-
-    private static SongMetadata Song(int n, EnrichmentStatus status) => new()
-    {
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = $"/music/song-{n}.mp3",
-        FileName = $"song-{n}.mp3",
-        Extension = ".mp3",
-        FileSizeBytes = 1_000_000,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        Title = $"Title {n}",
-        Artist = "Artist",
-        EnrichmentStatus = status,
-    };
 
     [Fact]
     [Trait("Regression", "f53c9e9a")]

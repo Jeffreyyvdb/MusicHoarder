@@ -1,9 +1,6 @@
-using System.Text;
 using System.Text.Json;
 using CsCheck;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
@@ -51,7 +48,7 @@ public class SongsEndpointsPropertyTests
                 db.Songs.Add(song);
                 db.SaveChanges();
 
-                using var detail = JsonDocument.Parse(Written(SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)).GetAwaiter().GetResult()));
+                using var detail = JsonDocument.Parse(SongsListContractTests.Written(SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)).GetAwaiter().GetResult()).GetAwaiter().GetResult());
                 var source = detail.RootElement.GetProperty("source");
                 var expected = captured ? original : live;
 
@@ -59,15 +56,5 @@ public class SongsEndpointsPropertyTests
                 Assert.Equal(expected.Artist, source.GetProperty("artist").GetString());
                 Assert.Equal(expected.Album, source.GetProperty("album").GetString());
             }, threads: 1, iter: 50);
-    }
-
-    private static string Written(IResult result)
-    {
-        var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-        var http = new DefaultHttpContext { RequestServices = services };
-        using var stream = new MemoryStream();
-        http.Response.Body = stream;
-        result.ExecuteAsync(http).GetAwaiter().GetResult();
-        return Encoding.UTF8.GetString(stream.ToArray());
     }
 }

@@ -1,6 +1,4 @@
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -8,7 +6,6 @@ using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings.Instance;
-using Microsoft.EntityFrameworkCore;
 
 namespace MusicHoarder.Api.Tests.Settings.Instance;
 
@@ -26,12 +23,7 @@ public class InstanceSettingsConfigurationTests
             ["QualityGrading:Model"] = "",
             ["QualityGrading:BaseUrl"] = "https://pinned.example.test/v1",
         });
-        builder.Configuration.AddInstanceSettings();
-        builder.Services.AddLogging();
-        builder.Services.AddSingleton<IServer, NoServer>();
-        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
-        builder.Services.AddMusicHoarderOptions();
-        builder.Services.AddInstanceSettingsServices();
+        InstanceSettingsHarness.AddTo(builder);
         await using var app = builder.Build();
 
         var root = Assert.IsAssignableFrom<IConfigurationRoot>(app.Services.GetRequiredService<IConfiguration>());
@@ -56,12 +48,7 @@ public class InstanceSettingsConfigurationTests
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         ((IConfigurationBuilder)builder.Configuration).Add(new ReloadableSource(lower));
-        builder.Configuration.AddInstanceSettings();
-        builder.Services.AddLogging();
-        builder.Services.AddSingleton<IServer, NoServer>();
-        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
-        builder.Services.AddMusicHoarderOptions();
-        builder.Services.AddInstanceSettingsServices();
+        InstanceSettingsHarness.AddTo(builder);
         await using var app = builder.Build();
 
         var store = app.Services.GetRequiredService<InstanceSettingsStore>();
@@ -101,13 +88,7 @@ public class InstanceSettingsConfigurationTests
             ["MusicEnricher:DestinationDirectory"] = "/d",
             ["Navidrome:BaseUrl"] = "http://navidrome:4533",
         });
-        builder.Configuration.AddInstanceSettings();
-        builder.Services.AddLogging();
-        builder.Services.AddSingleton<IServer, NoServer>();
-        var dbName = Guid.NewGuid().ToString("N");
-        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
-        builder.Services.AddMusicHoarderOptions();
-        builder.Services.AddInstanceSettingsServices();
+        InstanceSettingsHarness.AddTo(builder);
         await using var app = builder.Build();
 
         using (var scope = app.Services.CreateScope())
@@ -229,15 +210,5 @@ public class InstanceSettingsConfigurationTests
             OnReload();
         }
 
-    }
-
-    /// <summary>WebApplication wants a server to exist; nothing here listens.</summary>
-    private sealed class NoServer : IServer
-    {
-        public IFeatureCollection Features { get; } = new FeatureCollection();
-        public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken)
-            where TContext : notnull => Task.CompletedTask;
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public void Dispose() { }
     }
 }

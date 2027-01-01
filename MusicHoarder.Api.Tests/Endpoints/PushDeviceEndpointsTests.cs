@@ -36,8 +36,11 @@ public class PushDeviceEndpointsTests
         Assert.Equal(System.Text.Json.JsonValueKind.Null, switchedOff.Body!.Value.GetProperty("apns").ValueKind);
     }
 
-    [Fact]
-    public async Task The_config_reports_eligible_app_alert_categories_in_folders_mode()
+    [Theory]
+    [InlineData(StorageMode.Folders, new[] { "admin" }, new string[0])]
+    [InlineData(StorageMode.Hosted, new[] { "releases", "admin" }, new[] { "releases" })]
+    public async Task The_config_reports_eligible_app_alert_categories(
+        StorageMode mode, string[] forSecondAdmin, string[] forDownloader)
     {
         var options = TestChat.NewOptions();
         var secondAdmin = new CurrentUser(Guid.NewGuid(), "admin2@example.com", UserRole.Admin, "Second Admin");
@@ -45,34 +48,14 @@ public class PushDeviceEndpointsTests
             Guid.NewGuid(), "dl@example.com", UserRole.Member, "Downloader", Capability.DownloadMusic);
         await SeedUsersAsync(options, secondAdmin, downloader, Friend);
 
-        var owner = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
-        var admin = await RouteHarness.SendAsync(secondAdmin, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
-        var downloadMember = await RouteHarness.SendAsync(downloader, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
-        var member = await RouteHarness.SendAsync(Friend, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Folders));
+        var owner = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, storageMode: mode));
+        var admin = await RouteHarness.SendAsync(secondAdmin, "GET", "/api/push/config", Services(options, storageMode: mode));
+        var downloadMember = await RouteHarness.SendAsync(downloader, "GET", "/api/push/config", Services(options, storageMode: mode));
+        var member = await RouteHarness.SendAsync(Friend, "GET", "/api/push/config", Services(options, storageMode: mode));
 
         Assert.Equal(["releases", "admin"], Categories(owner));
-        Assert.Equal(["admin"], Categories(admin));
-        Assert.Empty(Categories(downloadMember));
-        Assert.Empty(Categories(member));
-    }
-
-    [Fact]
-    public async Task The_config_reports_eligible_app_alert_categories_in_hosted_mode()
-    {
-        var options = TestChat.NewOptions();
-        var secondAdmin = new CurrentUser(Guid.NewGuid(), "admin2@example.com", UserRole.Admin, "Second Admin");
-        var downloader = new CurrentUser(
-            Guid.NewGuid(), "dl@example.com", UserRole.Member, "Downloader", Capability.DownloadMusic);
-        await SeedUsersAsync(options, secondAdmin, downloader, Friend);
-
-        var owner = await RouteHarness.SendAsync(Owner, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
-        var admin = await RouteHarness.SendAsync(secondAdmin, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
-        var downloadMember = await RouteHarness.SendAsync(downloader, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
-        var member = await RouteHarness.SendAsync(Friend, "GET", "/api/push/config", Services(options, storageMode: StorageMode.Hosted));
-
-        Assert.Equal(["releases", "admin"], Categories(owner));
-        Assert.Equal(["releases", "admin"], Categories(admin));
-        Assert.Equal(["releases"], Categories(downloadMember));
+        Assert.Equal(forSecondAdmin, Categories(admin));
+        Assert.Equal(forDownloader, Categories(downloadMember));
         Assert.Empty(Categories(member));
     }
 

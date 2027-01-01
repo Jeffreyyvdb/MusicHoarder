@@ -38,12 +38,7 @@ public class FrozenReaderTests
 
     private static IEnumerable<(string Path, string Text)> SourceFiles()
     {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "MusicHoarder.slnx")))
-            root = root.Parent;
-        Assert.NotNull(root);
-
-        var api = Path.Combine(root.FullName, "MusicHoarder.Api");
+        var api = RepoFiles.PathTo("MusicHoarder.Api");
         var skipped = new[] { $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}" };
         foreach (var file in Directory.EnumerateFiles(api, "*.cs", SearchOption.AllDirectories))
         {

@@ -1,11 +1,7 @@
 using CsCheck;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using MusicHoarder.Api.Audio;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using static MusicHoarder.Api.Tests.Download.AutomaticUpgradeSweepTests;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -24,13 +20,13 @@ public class AutomaticUpgradeSweepPropertyTests
             .Sample((identities, unconfiguredSlskd) =>
             {
                 using var db = NewContext();
-                db.Songs.AddRange(identities.Select((identity, i) => Song(i + 1, identity)));
+                db.Songs.AddRange(identities.Select((identity, i) => SongWith(i + 1, identity)));
                 db.SaveChanges();
 
                 IUpgradeProvider[] providers = unconfiguredSlskd
-                    ? [new Provider("spotiflac", true, true), new Provider("slskd", false, false)]
-                    : [new Provider("spotiflac", true, true)];
-                Sweep(db, providers).SweepAsync(default).GetAwaiter().GetResult();
+                    ? [new FakeUpgradeProvider("spotiflac", true, true), new FakeUpgradeProvider("slskd", false, false)]
+                    : [new FakeUpgradeProvider("spotiflac", true, true)];
+                CreateSweep(db, new QualityUpgradeChannel(), providers).SweepAsync(default).GetAwaiter().GetResult();
 
                 var expected = identities
                     .Select((identity, i) => (identity, Id: i + 1))
@@ -48,54 +44,17 @@ public class AutomaticUpgradeSweepPropertyTests
         Identity.Array[1, 10].Sample(identities =>
         {
             using var db = NewContext();
-            db.Songs.AddRange(identities.Select((identity, i) => Song(i + 1, identity)));
+            db.Songs.AddRange(identities.Select((identity, i) => SongWith(i + 1, identity)));
             db.SaveChanges();
 
-            Sweep(db, [new Provider("spotiflac", true, true), new Provider("slskd", true, false)])
+            CreateSweep(db, new QualityUpgradeChannel(),
+                    [new FakeUpgradeProvider("spotiflac", true, true), new FakeUpgradeProvider("slskd", true, false)])
                 .SweepAsync(default).GetAwaiter().GetResult();
 
             Assert.Equal(identities.Length, db.UpgradeRequests.Count());
         });
     }
 
-    private static AutomaticUpgradeSweep Sweep(MusicHoarderDbContext db, IUpgradeProvider[] providers) =>
-        new(
-            db, providers, new QualityUpgradeChannel(), new OwnerLookupService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/src",
-                DestinationDirectory = "/dest",
-                EnableAutomaticQualityUpgrades = true,
-                QualityUpgradeCooldownDays = 30,
-                QualityUpgradeDeferredRetryHours = 6,
-                QualityUpgradeBatchSize = 50,
-            }),
-            NullLogger<AutomaticUpgradeSweep>.Instance, TestProviderChains.Upgrades(providers));
-
-    private static SongMetadata Song(int id, (bool Unreleased, string? SpotifyId, string? Isrc) identity) => new()
-    {
-        Id = id,
-        OwnerUserId = WellKnownUsers.OwnerId,
-        SourcePath = $"/src/{id}.opus",
-        FileSizeBytes = 1000,
-        FileName = $"{id}.opus",
-        Extension = ".opus",
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-        LibraryBuildStatus = LibraryBuildStatus.Done,
-        IsUnreleased = identity.Unreleased,
-        SpotifyId = identity.SpotifyId,
-        Isrc = identity.Isrc,
-        Artist = "Artist",
-        Title = "Song",
-    };
-
-    private sealed class Provider(string name, bool configured, bool requiresStreamingIdentity) : IUpgradeProvider
-    {
-        public string Name => name;
-        public bool RequiresStreamingIdentity => requiresStreamingIdentity;
-        public bool CanUpgrade(UpgradeFloor floor) => configured && floor.Tier < AudioCodecTier.Lossless;
-        public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
-            Task.FromResult(DownloadResult.Missing("test"));
-    }
+    private static SongMetadata SongWith(int id, (bool Unreleased, string? SpotifyId, string? Isrc) identity) =>
+        Song(id, ".opus", spotifyId: identity.SpotifyId, isrc: identity.Isrc, isUnreleased: identity.Unreleased);
 }

@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +35,28 @@ internal sealed class InstanceSettingsHarness : IDisposable
     public ConfigurationManager Configuration { get; }
     public InstanceSettingsStore Store { get; }
     public string DatabaseName { get; }
+
+    /// <summary>The same wiring in a real host: the overlay, the options and the store over an empty database.</summary>
+    public static void AddTo(WebApplicationBuilder builder)
+    {
+        builder.Configuration.AddInstanceSettings();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton<IServer, NoServer>();
+        var database = Guid.NewGuid().ToString("N");
+        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(database));
+        builder.Services.AddMusicHoarderOptions();
+        builder.Services.AddInstanceSettingsServices();
+    }
+
+    /// <summary>WebApplication wants a server to exist; nothing here listens.</summary>
+    private sealed class NoServer : IServer
+    {
+        public IFeatureCollection Features { get; } = new FeatureCollection();
+        public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken)
+            where TContext : notnull => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Dispose() { }
+    }
 
     private InstanceSettingsHarness(
         IReadOnlyDictionary<string, string?> environment, IEnumerable<InstanceSetting>? storedRows, string databaseName)

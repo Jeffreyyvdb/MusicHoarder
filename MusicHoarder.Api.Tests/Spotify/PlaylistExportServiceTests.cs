@@ -1,15 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
-using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
-using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Sharing;
@@ -567,14 +564,8 @@ public class PlaylistExportServiceTests
                 return new SpotifyPlaylistTracksResponse(1, 0, 50, [Track("sp:1", "Artist A", "First")]);
             });
 
-        var owner = new TestOwnerLookupService();
-        var innerComparison = new SpotifyLibraryComparisonService(
-            api, scopeFactory, owner,
-            new NoEnqueuer(), new NoEnqueuer(),
-            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
-            NullLogger<SpotifyLibraryComparisonService>.Instance);
 
-        var comparison = new InterceptingComparisonService(innerComparison, async ct =>
+        InterceptingComparisonService Intercept(ISpotifyLibraryComparisonService inner) => new(inner, async ct =>
         {
             lockAcquiredDuringMatching = await CanAcquireFolderLockAsync(ct);
         });
@@ -585,15 +576,7 @@ public class PlaylistExportServiceTests
             lockHeldDuringWrite = PlaylistFolder.Lock.CurrentCount == 0;
         });
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            DestinationDirectory = temp.Root,
-            PlaylistsFolderName = "Playlists",
-        });
-
-        var exportService = new PlaylistExportService(
-            api, comparison, scopeFactory, owner, writer, options,
-            NullLogger<PlaylistExportService>.Instance);
+        var exportService = CreateService(scopeFactory, api, temp.Root, Intercept, writer);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var result = await exportService.RunExportAsync(cts.Token);
@@ -640,31 +623,16 @@ public class PlaylistExportServiceTests
                 _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
             });
 
-        var scopeFactory = new FixedScopeFactory(db);
-        var owner = new TestOwnerLookupService();
-        var innerComparison = new SpotifyLibraryComparisonService(
-            api, scopeFactory, owner,
-            new NoEnqueuer(), new NoEnqueuer(),
-            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
-            NullLogger<SpotifyLibraryComparisonService>.Instance);
 
         var loadIndexCalls = 0;
         var receivedIndexes = new List<TrackIndex?>();
-        var comparison = new InterceptingComparisonService(
-            innerComparison,
+        InterceptingComparisonService Intercept(ISpotifyLibraryComparisonService inner) => new(
+            inner,
             onUpsertAsync: _ => Task.CompletedTask,
             onLoadTrackIndex: () => loadIndexCalls++,
             onUpsertWithIndex: idx => receivedIndexes.Add(idx));
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            DestinationDirectory = temp.Root,
-            PlaylistsFolderName = "Playlists",
-        });
-
-        var exportService = new PlaylistExportService(
-            api, comparison, scopeFactory, owner, new M3uPlaylistWriter(), options,
-            NullLogger<PlaylistExportService>.Instance);
+        var exportService = CreateService(new FixedScopeFactory(db), api, temp.Root, Intercept);
 
         var result = await exportService.RunExportAsync();
 
@@ -704,29 +672,14 @@ public class PlaylistExportServiceTests
                 _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
             });
 
-        var scopeFactory = new FixedScopeFactory(db);
-        var owner = new TestOwnerLookupService();
-        var innerComparison = new SpotifyLibraryComparisonService(
-            api, scopeFactory, owner,
-            new NoEnqueuer(), new NoEnqueuer(),
-            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
-            NullLogger<SpotifyLibraryComparisonService>.Instance);
 
         var loadIndexCalls = 0;
-        var comparison = new InterceptingComparisonService(
-            innerComparison,
+        InterceptingComparisonService Intercept(ISpotifyLibraryComparisonService inner) => new(
+            inner,
             onUpsertAsync: _ => Task.CompletedTask,
             onLoadTrackIndex: () => loadIndexCalls++);
 
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            DestinationDirectory = temp.Root,
-            PlaylistsFolderName = "Playlists",
-        });
-
-        var exportService = new PlaylistExportService(
-            api, comparison, scopeFactory, owner, new M3uPlaylistWriter(), options,
-            NullLogger<PlaylistExportService>.Instance);
+        var exportService = CreateService(new FixedScopeFactory(db), api, temp.Root, Intercept);
 
         var result = await exportService.RunExportAsync();
 
@@ -780,21 +733,26 @@ public class PlaylistExportServiceTests
     internal static PlaylistExportService CreateService(MusicHoarderDbContext db, ISpotifyApiService api, string destinationRoot) =>
         CreateService(new FixedScopeFactory(db), api, destinationRoot);
 
-    private static PlaylistExportService CreateService(IServiceScopeFactory scopeFactory, ISpotifyApiService api, string destinationRoot)
+    private static PlaylistExportService CreateService(
+        IServiceScopeFactory scopeFactory, ISpotifyApiService api, string destinationRoot,
+        Func<ISpotifyLibraryComparisonService, ISpotifyLibraryComparisonService>? wrapComparison = null,
+        IM3uPlaylistWriter? writer = null)
     {
         var owner = new TestOwnerLookupService();
-        var comparison = new SpotifyLibraryComparisonService(
+        ISpotifyLibraryComparisonService comparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
             new NoEnqueuer(), new NoEnqueuer(),
             Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
+        if (wrapComparison is not null)
+            comparison = wrapComparison(comparison);
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             DestinationDirectory = destinationRoot,
             PlaylistsFolderName = "Playlists",
         });
         return new PlaylistExportService(
-            api, comparison, scopeFactory, owner, new M3uPlaylistWriter(), options,
+            api, comparison, scopeFactory, owner, writer ?? new M3uPlaylistWriter(), options,
             NullLogger<PlaylistExportService>.Instance);
     }
 

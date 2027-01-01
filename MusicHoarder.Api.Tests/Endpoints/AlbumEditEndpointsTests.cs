@@ -2,19 +2,13 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
-using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Endpoints;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Persistence.Interceptors;
-using MusicHoarder.Api.Tests.Artwork;
-using MusicHoarder.Api.Tests.Auth;
+using static MusicHoarder.Api.Tests.Endpoints.SongEditTestKit;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -544,65 +538,6 @@ public class AlbumEditEndpointsTests
         Assert.Equal(StatusCodes.Status403Forbidden, outcome.Status);
     }
 
-    private static SongMetadata MakeSong(
-        string sourcePath,
-        string fileName,
-        string? destinationPath = null,
-        EnrichmentStatus status = EnrichmentStatus.Matched,
-        LibraryBuildStatus buildStatus = LibraryBuildStatus.Pending)
-    {
-        var now = DateTime.UtcNow;
-        return new SongMetadata
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            SourcePath = sourcePath,
-            DestinationPath = destinationPath,
-            FileName = fileName,
-            Extension = ".flac",
-            FileSizeBytes = 1024,
-            LastModifiedUtc = now,
-            IndexedAtUtc = now,
-            EnrichmentStatus = status,
-            LibraryBuildStatus = buildStatus,
-        };
-    }
-
-    private static MusicHoarderDbContext CreateDbContext(
-        bool withRebuildInterceptor = false,
-        CurrentUser? ownerFilterUser = null)
-    {
-        var builder = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase($"album-edit-{Guid.NewGuid():N}");
-
-        if (withRebuildInterceptor)
-        {
-            var opts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
-            {
-                AutoStartPipeline = true,
-            });
-            builder.AddInterceptors(new RebuildOnMetadataChangeInterceptor(opts));
-        }
-
-        return new MusicHoarderDbContext(
-            builder.Options,
-            new TestCurrentUserAccessor(ownerFilterUser ?? TestCurrentUserAccessor.OwnerUser));
-    }
-
-    private static AlbumCoverWriter CreateCoverWriter(
-        MockFileSystem fs,
-        ICoverResolutionCache? cache = null)
-    {
-        var resolver = new CoverArtResolver(fs, new FixedEmbeddedPictureReader());
-        return new AlbumCoverWriter(
-            fs,
-            resolver,
-            new StubExternalCoverArtFetcher(),
-            cache ?? new RecordingCoverResolutionCache(),
-            new StubCoverThumbnailService(),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()),
-            NullLogger<AlbumCoverWriter>.Instance);
-    }
-
     private static HttpRequest CreateMultipartAlbumCoverRequest(
         IReadOnlyList<int> songIds,
         string fileName,
@@ -623,16 +558,5 @@ public class AlbumEditEndpointsTests
         };
         ctx.Request.Form = new FormCollection(fields, files);
         return ctx.Request;
-    }
-
-    private sealed class RecordingCoverResolutionCache : ICoverResolutionCache
-    {
-        public List<string> InvalidatedPaths { get; } = [];
-        public bool TryGet(int songId, out CoverResolutionEntry? entry) { entry = null; return false; }
-        public void Store(int songId, CoverResolutionEntry entry) { }
-        public void NoteStat(int songId, DateTime nowUtc) { }
-        public bool RestatDue(CoverResolutionEntry entry, DateTime nowUtc) => false;
-        public void Invalidate(int songId) { }
-        public void InvalidatePath(string directoryOrFilePath) => InvalidatedPaths.Add(directoryOrFilePath);
     }
 }

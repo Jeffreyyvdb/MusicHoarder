@@ -11,9 +11,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Soulseek;
-using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
-using MusicHoarder.Api.Tests.Catalog;
 using MusicHoarder.Api.Tests.CleanEdits;
 
 namespace MusicHoarder.Api.Tests.Download;

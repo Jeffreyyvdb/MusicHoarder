@@ -192,11 +192,7 @@ public sealed class MemberQuotaTests
     {
         await using var db = TestDb.NewContext();
         db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-        var follow = new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk",
-            FollowedAtUtc = Now.AddDays(-30),
-        };
+        var follow = ArtistTestKit.DaftPunkFollow(Member, "27", Now.AddDays(-30));
         db.FollowedArtists.Add(follow);
         await db.SaveChangesAsync();
         var deezer = new FakeDeezerCatalogService();
@@ -236,10 +232,7 @@ public sealed class MemberQuotaTests
         var name = Guid.NewGuid().ToString("N");
         await using (var seed = NewContext(name))
         {
-            seed.FollowedArtists.Add(new FollowedArtist
-            {
-                OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk", FollowedAtUtc = Now,
-            });
+            seed.FollowedArtists.Add(ArtistTestKit.DaftPunkFollow(Member, "27", Now));
             await seed.SaveChangesAsync();
         }
         var deezer = new FakeDeezerCatalogService();
@@ -280,10 +273,7 @@ public sealed class MemberQuotaTests
     public async Task A_member_at_their_follow_limit_is_refused_another_artist()
     {
         await using var db = TestDb.NewContext();
-        db.FollowedArtists.Add(new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk", FollowedAtUtc = Now,
-        });
+        db.FollowedArtists.Add(ArtistTestKit.DaftPunkFollow(Member, "27", Now));
         await db.SaveChangesAsync();
 
         // The refusal comes before the catalog, the monitor or the portrait index is asked anything.
@@ -303,11 +293,7 @@ public sealed class MemberQuotaTests
     {
         await using var db = TestDb.NewContext();
         db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-        var follow = new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk",
-            FollowedAtUtc = Now.AddDays(-30),
-        };
+        var follow = ArtistTestKit.DaftPunkFollow(Member, "27", Now.AddDays(-30));
         db.FollowedArtists.Add(follow);
         await db.SaveChangesAsync();
         var deezer = new FakeDeezerCatalogService();
@@ -381,10 +367,7 @@ public sealed class MemberQuotaTests
                 removedThisMorning,
                 Song(Member, "the day before", Now.AddHours(-25)),
                 Song(TestUsers.SecondFriendId, "someone else's", Now.AddHours(-1)));
-            seed.FollowedArtists.Add(new FollowedArtist
-            {
-                OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk", FollowedAtUtc = Now,
-            });
+            seed.FollowedArtists.Add(ArtistTestKit.DaftPunkFollow(Member, "27", Now));
             await seed.SaveChangesAsync();
         }
 

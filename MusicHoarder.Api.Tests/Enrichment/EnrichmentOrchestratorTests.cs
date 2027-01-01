@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Options;
@@ -183,9 +182,9 @@ public class EnrichmentOrchestratorTests
         var orchestrator = new EnrichmentOrchestrator(
             services.GetRequiredService<IServiceScopeFactory>(), [provider], options, TestPipelineMetrics.Create(),
             NullLogger<EnrichmentOrchestrator>.Instance, registry,
-            CreateLyricsFetcher(registry, new NoOpLrcLibService(),
-                new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
-                new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null))));
+            CreateLyricsFetcher(registry, LrcLibAnswering(null),
+                AppleAnswering(null),
+                GeniusAnswering(null)));
 
         var outcomes = await Task.WhenAll(ids.Select(id => orchestrator.ProcessSongAsync(id)));
 
@@ -533,27 +532,12 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchedSong_LyricsFound_SetsFetchedLyricsState()
     {
-        await using var db = NewContext();
-        var song = AddPendingSong(db, artist: "Artist", title: "Title");
-        await db.SaveChangesAsync();
-
-        var provider = new StubEnrichmentProvider("SpotifyAPI", 100,
-            canHandle: _ => true,
-            enrich: _ => Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
-                "Artist", "Artist", "Title", null, null,
-                null, null, "spotify-lyrics", null, null, "SpotifyAPI", 0.95, [], EnrichmentStatus.Matched))));
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Hello", "Hello", false)));
-
-        var opts = CreateOptions();
-        opts.Value.EnableSpotifyApiProvider = true;
-        var orchestrator = CreateOrchestratorWithProviders(db, [provider], opts, lrcLibService: lrcLib);
-        var outcome = await orchestrator.ProcessSongAsync(song.Id);
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:00.00]Hello", "Hello", false));
+        var (outcome, updated) = await ProcessSpotifyMatchAsync(lrcLib);
 
         Assert.Equal(EnrichmentOutcome.Matched, outcome);
         Assert.Equal(1, lrcLib.CallCount);
 
-        var updated = await db.Songs.SingleAsync();
         Assert.Equal(EnrichmentStatus.Matched, updated.EnrichmentStatus);
         Assert.Equal(LyricsStatus.Fetched, updated.LyricsStatus);
         Assert.Equal("[00:00.00]Hello", updated.SyncedLyrics);
@@ -564,24 +548,9 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchedSong_InstrumentalLyrics_SetsInstrumentalState()
     {
-        await using var db = NewContext();
-        var song = AddPendingSong(db, artist: "Artist", title: "Title");
-        await db.SaveChangesAsync();
+        var lrcLib = LrcLibAnswering(new LyricsResult("ignored", "ignored", true));
+        var (_, updated) = await ProcessSpotifyMatchAsync(lrcLib);
 
-        var provider = new StubEnrichmentProvider("SpotifyAPI", 100,
-            canHandle: _ => true,
-            enrich: _ => Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
-                "Artist", "Artist", "Title", null, null,
-                null, null, "spotify-lyrics", null, null, "SpotifyAPI", 0.95, [], EnrichmentStatus.Matched))));
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("ignored", "ignored", true)));
-
-        var opts = CreateOptions();
-        opts.Value.EnableSpotifyApiProvider = true;
-        var orchestrator = CreateOrchestratorWithProviders(db, [provider], opts, lrcLibService: lrcLib);
-        await orchestrator.ProcessSongAsync(song.Id);
-
-        var updated = await db.Songs.SingleAsync();
         Assert.Equal(LyricsStatus.Instrumental, updated.LyricsStatus);
         Assert.True(updated.IsInstrumental);
         Assert.Null(updated.SyncedLyrics);
@@ -592,6 +561,18 @@ public class EnrichmentOrchestratorTests
     [Fact]
     public async Task ProcessSong_MatchedSong_LyricsFetchThrows_MarksLyricsFailedButKeepsMatch()
     {
+        var lrcLib = new StubLrcLibService(_ => throw new HttpRequestException("lrc failed"));
+        var (outcome, updated) = await ProcessSpotifyMatchAsync(lrcLib);
+
+        Assert.Equal(EnrichmentOutcome.Matched, outcome);
+        Assert.Equal(EnrichmentStatus.Matched, updated.EnrichmentStatus);
+        Assert.Equal(LyricsStatus.Failed, updated.LyricsStatus);
+        Assert.Equal(1, lrcLib.CallCount);
+    }
+
+    /// <summary>Enriches a song that Spotify matches, with LRCLIB answering as <paramref name="lrcLib"/> does.</summary>
+    private static async Task<(EnrichmentOutcome Outcome, SongMetadata Song)> ProcessSpotifyMatchAsync(ILrcLibService lrcLib)
+    {
         await using var db = NewContext();
         var song = AddPendingSong(db, artist: "Artist", title: "Title");
         await db.SaveChangesAsync();
@@ -601,18 +582,12 @@ public class EnrichmentOrchestratorTests
             enrich: _ => Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
                 "Artist", "Artist", "Title", null, null,
                 null, null, "spotify-lyrics", null, null, "SpotifyAPI", 0.95, [], EnrichmentStatus.Matched))));
-        var lrcLib = new StubLrcLibService(_ => throw new HttpRequestException("lrc failed"));
-
         var opts = CreateOptions();
         opts.Value.EnableSpotifyApiProvider = true;
         var orchestrator = CreateOrchestratorWithProviders(db, [provider], opts, lrcLibService: lrcLib);
-        var outcome = await orchestrator.ProcessSongAsync(song.Id);
 
-        Assert.Equal(EnrichmentOutcome.Matched, outcome);
-        var updated = await db.Songs.SingleAsync();
-        Assert.Equal(EnrichmentStatus.Matched, updated.EnrichmentStatus);
-        Assert.Equal(LyricsStatus.Failed, updated.LyricsStatus);
-        Assert.Equal(1, lrcLib.CallCount);
+        var outcome = await orchestrator.ProcessSongAsync(song.Id);
+        return (outcome, await db.Songs.SingleAsync());
     }
 
     // --- Lyrics re-check: LRCLIB gains lyrics over time, so improvable outcomes are asked again ---
@@ -629,8 +604,7 @@ public class EnrichmentOrchestratorTests
         await db.SaveChangesAsync();
 
         // Someone contributed an LRC since.
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Hello", "Hello", false, 99)));
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:00.00]Hello", "Hello", false, 99));
         var orchestrator = CreateOrchestratorWithProviders(db, [], lrcLibService: lrcLib);
 
         Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id));
@@ -713,7 +687,7 @@ public class EnrichmentOrchestratorTests
         song.LibraryBuildStatus = LibraryBuildStatus.Done;
         await db.SaveChangesAsync();
 
-        var lrcLib = new StubLrcLibService(_ => Task.FromResult<LyricsResult?>(null));
+        var lrcLib = LrcLibAnswering(null);
         var orchestrator = CreateOrchestratorWithProviders(db, [], lrcLibService: lrcLib);
 
         Assert.False(await orchestrator.RecheckLyricsForSongAsync(song.Id));
@@ -757,8 +731,7 @@ public class EnrichmentOrchestratorTests
         song.LyricsNextRecheckAfterUtc = DateTime.UtcNow.AddDays(5);
         await db.SaveChangesAsync();
 
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Hello", "Hello", false)));
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:00.00]Hello", "Hello", false));
         var orchestrator = CreateOrchestratorWithProviders(db, [], lrcLibService: lrcLib);
 
         Assert.False(await orchestrator.RecheckLyricsForSongAsync(song.Id));
@@ -779,8 +752,7 @@ public class EnrichmentOrchestratorTests
         song.ApplyLyricsResult("[00:00.00]Hello", "Hello", instrumental: false);
         await db.SaveChangesAsync();
 
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Other", "Other", false)));
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:00.00]Other", "Other", false));
         var orchestrator = CreateOrchestratorWithProviders(db, [], lrcLibService: lrcLib);
 
         Assert.False(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
@@ -798,8 +770,7 @@ public class EnrichmentOrchestratorTests
         song.MarkBuildDone("/dest/Some Song.mp3");
         await db.SaveChangesAsync();
 
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Hello", "Hello", false, 99)));
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:00.00]Hello", "Hello", false, 99));
         var orchestrator = CreateOrchestratorWithProviders(db, [], lrcLibService: lrcLib);
 
         Assert.True(await orchestrator.FetchLyricsForSongAsync(song.Id));
@@ -827,8 +798,7 @@ public class EnrichmentOrchestratorTests
 
         var opts = CreateOptions();
         opts.Value.StorageMode = StorageMode.Hosted;
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Hello", "Hello", false, 99)));
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:00.00]Hello", "Hello", false, 99));
         var orchestrator = CreateOrchestratorWithProviders(db, [], opts, lrcLibService: lrcLib);
 
         Assert.True(recheck
@@ -899,9 +869,9 @@ public class EnrichmentOrchestratorTests
         song.MarkLyricsNotFound();
         await db.SaveChangesAsync();
 
-        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(GeniusLyrics()));
+        var genius = GeniusAnswering(GeniusLyrics());
         var orchestrator = CreateOrchestratorWithProviders(
-            db, [], lrcLibService: new StubLrcLibService(_ => Task.FromResult<LyricsResult?>(null)), geniusService: genius);
+            db, [], lrcLibService: LrcLibAnswering(null), geniusService: genius);
 
         Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
 
@@ -920,9 +890,8 @@ public class EnrichmentOrchestratorTests
         song.ApplyLyricsResult(null, "Scheisse", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
         await db.SaveChangesAsync();
 
-        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(GeniusLyrics()));
-        var lrcLib = new StubLrcLibService(_ =>
-            Task.FromResult<LyricsResult?>(new LyricsResult("[00:01.00]Scheisse", "Scheisse", false, LrclibId: 9)));
+        var genius = GeniusAnswering(GeniusLyrics());
+        var lrcLib = LrcLibAnswering(new LyricsResult("[00:01.00]Scheisse", "Scheisse", false, LrclibId: 9));
         var orchestrator = CreateOrchestratorWithProviders(db, [], lrcLibService: lrcLib, geniusService: genius);
 
         Assert.True(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
@@ -944,9 +913,9 @@ public class EnrichmentOrchestratorTests
         song.ApplyLyricsResult(null, "Hello", false, lrclibId: 7);
         await db.SaveChangesAsync();
 
-        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(GeniusLyrics()));
+        var genius = GeniusAnswering(GeniusLyrics());
         var orchestrator = CreateOrchestratorWithProviders(
-            db, [], lrcLibService: new StubLrcLibService(_ => Task.FromResult<LyricsResult?>(null)), geniusService: genius);
+            db, [], lrcLibService: LrcLibAnswering(null), geniusService: genius);
 
         Assert.False(await orchestrator.RecheckLyricsForSongAsync(song.Id, force: true));
 
@@ -1599,10 +1568,13 @@ public class EnrichmentOrchestratorTests
     private static StubLrcLibService LrcLibAnswering(LyricsResult? answer) =>
         new(_ => Task.FromResult(answer));
 
-    private static StubAppleService AppleAnswering(LyricsResult? answer) =>
-        new(_ => Task.FromResult(answer));
+    private static StubLyricsProvider AppleAnswering(LyricsResult? answer) =>
+        new(ProviderModuleIds.LyricsAppleMusic, synced: true, answer);
 
-    private static async Task<(SongMetadata Song, StubAppleService Apple, StubGeniusService Genius)> FetchWith(
+    private static StubLyricsProvider GeniusAnswering(LyricsResult? answer) =>
+        new(ProviderModuleIds.LyricsGenius, synced: false, answer);
+
+    private static async Task<(SongMetadata Song, StubLyricsProvider Apple, StubLyricsProvider Genius)> FetchWith(
         LyricsResult? lrcLib, LyricsResult? apple, LyricsResult? genius = null, bool appleEnabled = true)
     {
         await using var db = NewContext();
@@ -1613,7 +1585,7 @@ public class EnrichmentOrchestratorTests
         var opts = CreateOptions();
         opts.Value.EnableAppleMusicLyrics = appleEnabled;
         var appleStub = AppleAnswering(apple);
-        var geniusStub = new StubGeniusService(_ => Task.FromResult(genius));
+        var geniusStub = GeniusAnswering(genius);
         var orchestrator = CreateOrchestratorWithProviders(
             db, [], opts, LrcLibAnswering(lrcLib), geniusStub, appleStub);
 
@@ -1717,7 +1689,7 @@ public class EnrichmentOrchestratorTests
         song.ApplyLyricsResult(null, "Scheisse", false, origin: LyricsOrigin.Genius, geniusSongId: 4242);
         await db.SaveChangesAsync();
 
-        var genius = new StubGeniusService(_ => Task.FromResult<LyricsResult?>(GeniusLyrics()));
+        var genius = GeniusAnswering(GeniusLyrics());
         var orchestrator = CreateOrchestratorWithProviders(
             db, [], lrcLibService: LrcLibAnswering(null), geniusService: genius,
             appleService: AppleAnswering(AppleLyrics(synced: false)));
@@ -2014,9 +1986,9 @@ public class EnrichmentOrchestratorTests
         var registry = CreateProviderRegistry(providerList, opts.Value);
         var lyricsFetcher = CreateLyricsFetcher(
             registry,
-            lrcLibService ?? new NoOpLrcLibService(),
-            appleService ?? new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
-            geniusService ?? new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)));
+            lrcLibService ?? LrcLibAnswering(null),
+            appleService ?? AppleAnswering(null),
+            geniusService ?? GeniusAnswering(null));
 
         return new EnrichmentOrchestrator(
             scopeFactory,
@@ -2076,37 +2048,16 @@ public class EnrichmentOrchestratorTests
             => handler(fingerprint);
     }
 
-    private sealed class NoOpLrcLibService : ILrcLibService
+    private sealed class StubLyricsProvider(string moduleId, bool synced, LyricsResult? answer) : ILyricsProvider
     {
-        public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
-            => Task.FromResult<LyricsResult?>(null);
-    }
-
-    private sealed class StubGeniusService(
-        Func<SongMetadata, Task<LyricsResult?>> handler) : ILyricsProvider
-    {
-        public string ModuleId => ProviderModuleIds.LyricsGenius;
-        public bool SupportsSyncedLyrics => false;
+        public string ModuleId => moduleId;
+        public bool SupportsSyncedLyrics => synced;
         public int CallCount { get; private set; }
 
         public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
         {
             CallCount++;
-            return handler(song);
-        }
-    }
-
-    private sealed class StubAppleService(
-        Func<SongMetadata, Task<LyricsResult?>> handler) : ILyricsProvider
-    {
-        public string ModuleId => ProviderModuleIds.LyricsAppleMusic;
-        public bool SupportsSyncedLyrics => true;
-        public int CallCount { get; private set; }
-
-        public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
-        {
-            CallCount++;
-            return handler(song);
+            return Task.FromResult(answer);
         }
     }
 

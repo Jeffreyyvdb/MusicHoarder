@@ -12,7 +12,6 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
-using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Download;
 
@@ -39,23 +38,10 @@ public class QualityAggregationPostgresTests
 
         var opts = Opts();
 
-        // Owner-scoped parity for GetOverview.
-        JsonObject pgOverview, memOverview;
-        await using (var pgDb = pg.NewContextFor(Owner))
-            pgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
-        await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(Owner)))
-            memOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
-
-        Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
+        await AssertOverviewParityAsync(pg, inMemOptions, Owner, opts);
 
         // Multi-tenant isolation: OtherUser sees only their own single graded song.
-        JsonObject otherPgOverview, otherMemOverview;
-        await using (var pgDb = pg.NewContextFor(OtherUser))
-            otherPgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
-        await using (var memDb = new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(OtherUser)))
-            otherMemOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
-
-        Assert.Equal(otherMemOverview.ToJsonString(WebJson), otherPgOverview.ToJsonString(WebJson));
+        var otherPgOverview = await AssertOverviewParityAsync(pg, inMemOptions, OtherUser, opts);
         Assert.Equal(1, otherPgOverview["library"]!["graded"]!.GetValue<int>());
     }
 
@@ -74,19 +60,7 @@ public class QualityAggregationPostgresTests
         {
             var opts = Opts(model: model);
 
-            JsonObject pgOverview, memOverview;
-            await using (var pgDb = pg.NewContext())
-            {
-                Assert.Null(pgDb.CurrentFilterUserId);
-                pgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
-            }
-            await using (var memDb = new MusicHoarderDbContext(inMemOptions))
-            {
-                Assert.Null(memDb.CurrentFilterUserId);
-                memOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
-            }
-
-            Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
+            var pgOverview = await AssertOverviewParityAsync(pg, inMemOptions, user: null, opts);
 
             // Unscoped totals include both Owner's and OtherUser's graded songs.
             Assert.Equal(7, pgOverview["library"]!["graded"]!.GetValue<int>());
@@ -483,6 +457,23 @@ public class QualityAggregationPostgresTests
             ApiKey = apiKey,
             AutoGradeAfterEnrichment = true,
         });
+
+    /// <summary>Both databases give the same overview; returns it. A null user reads unscoped.</summary>
+    private static async Task<JsonObject> AssertOverviewParityAsync(
+        PostgresTestDatabase pg, DbContextOptions<MusicHoarderDbContext> inMemOptions, CurrentUser? user, IOptionsMonitor<QualityGradingOptions> opts)
+    {
+        await using var pgDb = user is null ? pg.NewContext() : pg.NewContextFor(user);
+        await using var memDb = user is null
+            ? new MusicHoarderDbContext(inMemOptions)
+            : new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(user));
+        Assert.Equal(user?.Id, pgDb.CurrentFilterUserId);
+        Assert.Equal(user?.Id, memDb.CurrentFilterUserId);
+
+        var pgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
+        var memOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
+        Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
+        return pgOverview;
+    }
 
     private static JsonObject ToJsonObject(IResult result)
     {

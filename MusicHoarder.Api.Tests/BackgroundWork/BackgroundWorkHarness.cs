@@ -1,8 +1,5 @@
-using MusicHoarder.Api.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
@@ -10,9 +7,9 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Storage;
-using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Download;
 
@@ -158,6 +155,43 @@ internal sealed class BackgroundWorkHarness : IDisposable
     private sealed class DelegateDbContextFactory(Func<MusicHoarderDbContext> create) : IDbContextFactory<MusicHoarderDbContext>
     {
         public MusicHoarderDbContext CreateDbContext() => create();
+    }
+}
+
+/// <summary>An insight whose summary is whatever <paramref name="run"/> makes of the context it gets.</summary>
+internal sealed class DelegateInsight(
+    string id,
+    Func<MusicHoarderDbContext, CancellationToken, Task<BackgroundJobSummaryDto>> run) : IBackgroundJobInsight
+{
+    public string Id => id;
+
+    public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct) => run(db, ct);
+
+    public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>The most work that was ever running at once.</summary>
+internal sealed class InFlightPeak
+{
+    private readonly Lock _gate = new();
+    private int _running;
+
+    public int Peak { get; private set; }
+
+    public IDisposable Enter()
+    {
+        lock (_gate)
+            Peak = Math.Max(Peak, ++_running);
+        return new Work(this);
+    }
+
+    private sealed class Work(InFlightPeak owner) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner._gate)
+                owner._running--;
+        }
     }
 }
 

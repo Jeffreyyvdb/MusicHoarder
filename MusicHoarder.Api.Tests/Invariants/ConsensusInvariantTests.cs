@@ -93,28 +93,8 @@ public class ConsensusInvariantTests
         ProviderAttempts = attempts.ToList(),
     };
 
-    private static IEnumerable<AttemptSpec[]> AllCombinations(AttemptSpec[] alphabet, int n)
-    {
-        var idx = new int[n];
-        while (true)
-        {
-            yield return idx.Select(i => alphabet[i]).ToArray();
-            var k = n - 1;
-            while (k >= 0 && ++idx[k] == alphabet.Length) { idx[k] = 0; k--; }
-            if (k < 0) yield break;
-        }
-    }
-
-    private static IEnumerable<T[]> Permutations<T>(T[] items)
-    {
-        if (items.Length <= 1) { yield return items; yield break; }
-        for (var i = 0; i < items.Length; i++)
-        {
-            var rest = items.Where((_, j) => j != i).ToArray();
-            foreach (var p in Permutations(rest))
-                yield return [items[i], .. p];
-        }
-    }
+    private static IEnumerable<AttemptSpec[]> AllCombinations(AttemptSpec[] alphabet, int n) =>
+        InvariantKit.Sequences(alphabet, n).Where(combo => combo.Length == n);
 
     private static List<SongProviderAttempt> Attempts(AttemptSpec[] combo, DateTime now) =>
         combo.Select((spec, i) => ToAttempt(Providers[i], spec, now)).OfType<SongProviderAttempt>().ToList();
@@ -200,7 +180,7 @@ public class ConsensusInvariantTests
         foreach (var combo in AllCombinations(Alphabet, Providers.Length))
         {
             var attempts = Attempts(combo, now);
-            var statuses = Permutations(attempts.ToArray())
+            var statuses = InvariantKit.Permutations(attempts)
                 .Select(order => Song(order).ComputeSummaryStatus(AllEnabled))
                 .Distinct()
                 .ToList();

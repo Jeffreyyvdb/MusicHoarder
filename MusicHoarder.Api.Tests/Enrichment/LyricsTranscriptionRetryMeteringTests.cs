@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -23,32 +21,11 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
     [FfmpegFact]
     public async Task a_retried_upload_is_metered_once_per_upload()
     {
-        var audio = Path.Combine(_tmpDir.FullName, "clip.wav");
-        MakeSilence(audio, seconds: 2);
+        var audio = LyricsTranscriptionPromptTests.MakeSilence(_tmpDir);
 
         var provider = new FailsOnceProvider();
-        var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
-        {
-            BaseUrl = "http://stt.test/v1",
-            ApiKey = "test-key",
-            RequestsPerMinute = 100,
-        });
-        var transcriber = new LyricsTranscriptionService(
-            new HttpClient(provider),
-            null!,
-            new LlmLyricsAligner(
-                new HttpClient(provider),
-                new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
-                options,
-                NullLogger<LlmLyricsAligner>.Instance),
-            new LyricsTranscriptionRateLimiter(options, NullLogger<LyricsTranscriptionRateLimiter>.Instance),
-            options,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
-            NullLogger<LyricsTranscriptionService>.Instance);
-
-        await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-        var budget = TestBudget.Over(db, new LyricsTimingOptions());
+        var (transcriber, db, budget) = Wire(provider);
+        await using var _ = db;
 
         await budget.SpendAsync(
             TranscriptionPurpose.TimingProbe,
@@ -63,8 +40,7 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
     [FfmpegFact]
     public async Task a_retry_after_a_429_is_not_metered_again_since_the_provider_counted_nothing()
     {
-        var audio = Path.Combine(_tmpDir.FullName, "clip.wav");
-        MakeSilence(audio, seconds: 2);
+        var audio = LyricsTranscriptionPromptTests.MakeSilence(_tmpDir);
 
         var provider = new FailsOnceProvider(HttpStatusCode.TooManyRequests);
         var (transcriber, db, budget) = Wire(provider);
@@ -82,37 +58,9 @@ public sealed class LyricsTranscriptionRetryMeteringTests : IDisposable
 
     private static (LyricsTranscriptionService, MusicHoarderDbContext, TranscriptionAudioBudget) Wire(HttpMessageHandler provider)
     {
-        var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
-        {
-            BaseUrl = "http://stt.test/v1",
-            ApiKey = "test-key",
-            RequestsPerMinute = 100,
-        });
-        var transcriber = new LyricsTranscriptionService(
-            new HttpClient(provider),
-            null!,
-            new LlmLyricsAligner(
-                new HttpClient(provider),
-                new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions()),
-                options,
-                NullLogger<LlmLyricsAligner>.Instance),
-            new LyricsTranscriptionRateLimiter(options, NullLogger<LyricsTranscriptionRateLimiter>.Instance),
-            options,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
-            NullLogger<LyricsTranscriptionService>.Instance);
         var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-        return (transcriber, db, TestBudget.Over(db, new LyricsTimingOptions()));
-    }
-
-    private static void MakeSilence(string path, int seconds)
-    {
-        var psi = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
-        foreach (var arg in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", $"anullsrc=r=16000:cl=mono", "-t", seconds.ToString(), path })
-            psi.ArgumentList.Add(arg);
-        using var process = Process.Start(psi)!;
-        process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
+        return (LyricsTranscriptionPromptTests.Wire(provider), db, TestBudget.Over(db, new LyricsTimingOptions()));
     }
 
     private sealed class FailsOnceProvider(HttpStatusCode first = HttpStatusCode.InternalServerError) : HttpMessageHandler

@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
@@ -290,7 +289,7 @@ public class WishlistDownloadProcessorChainTests
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private static WishlistDownloadProcessor CreateProcessor(
+    internal static WishlistDownloadProcessor CreateProcessor(
         IDownloadProvider[] providers, string[] chain, string legacyName = "yt-dlp")
     {
         var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
@@ -303,19 +302,5 @@ public class WishlistDownloadProcessorChainTests
             DownloadConcurrency = 2,
         });
         return TestWishlistDownloadProcessor.Create(options, providers);
-    }
-
-    private sealed class NamedFakeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider
-    {
-        private int _calls;
-        public int Calls => _calls;
-
-        public string Name => name;
-
-        public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
-        {
-            Interlocked.Increment(ref _calls);
-            return Task.FromResult(fn(req));
-        }
     }
 }

@@ -1,15 +1,13 @@
-using MusicHoarder.Api.Providers;
-using MusicHoarder.Api.Tests.Download;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.CleanEdits;
 

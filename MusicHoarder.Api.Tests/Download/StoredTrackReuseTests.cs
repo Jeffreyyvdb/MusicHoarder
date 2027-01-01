@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
@@ -10,9 +8,9 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Wishlist;
 

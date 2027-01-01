@@ -1,5 +1,5 @@
 using System.Net;
-using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -10,11 +10,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
@@ -22,8 +19,8 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Settings.Instance;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
-using System.Reflection;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -666,10 +663,9 @@ public class ProviderRegistryTests
     [Fact]
     public void EnvExample_LeavesAllInstanceSettingsUnpinnedAndDocumentsComposeVariables()
     {
-        var repoRoot = FindRepoRoot();
-        var envExample = File.ReadAllText(Path.Combine(repoRoot, ".env.example"));
-        var selfHostingDoc = File.ReadAllText(Path.Combine(repoRoot, "docs", "SELF_HOSTING.md"));
-        var dockerCompose = File.ReadAllText(Path.Combine(repoRoot, "docker-compose.yml"));
+        var envExample = File.ReadAllText(RepoFiles.PathTo(".env.example"));
+        var selfHostingDoc = File.ReadAllText(RepoFiles.PathTo("docs/SELF_HOSTING.md"));
+        var dockerCompose = File.ReadAllText(RepoFiles.PathTo("docker-compose.yml"));
 
         var activeEnv = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var rawLine in envExample.Split('\n'))
@@ -709,18 +705,6 @@ public class ProviderRegistryTests
                 selfHostingDoc.Contains(variable, StringComparison.Ordinal),
                 $"docker-compose.yml variable {variable} is missing from docs/SELF_HOSTING.md.");
         }
-    }
-
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "docker-compose.yml")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new InvalidOperationException("Could not locate repository root containing docker-compose.yml.");
     }
 
     // --- helpers ---

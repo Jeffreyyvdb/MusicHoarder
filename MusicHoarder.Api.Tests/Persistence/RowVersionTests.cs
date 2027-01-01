@@ -1,14 +1,11 @@
 using System.Data.Common;
-using System.Text;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
-using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -151,10 +148,10 @@ public class RowVersionTests
         {
             await using var db = database.NewContextFor(caller, caller == Owner ? [statements] : []);
             // The default requests, and the ones that widen what each handler reads.
-            return await Written(await ListSongsCaller.Invoke(db, caller: caller))
-                + await Written(await ListSongsCaller.Invoke(db, includeDeleted: true, enrichmentStatus: "Matched", caller: caller))
-                + await Written(await AlbumsEndpoints.ListAlbums(db, TestLibraryScope.For(caller), CancellationToken.None))
-                + await Written(await AlbumsEndpoints.ListAlbums(
+            return await SongsListContractTests.Written(await ListSongsCaller.Invoke(db, caller: caller))
+                + await SongsListContractTests.Written(await ListSongsCaller.Invoke(db, includeDeleted: true, enrichmentStatus: "Matched", caller: caller))
+                + await SongsListContractTests.Written(await AlbumsEndpoints.ListAlbums(db, TestLibraryScope.For(caller), CancellationToken.None))
+                + await SongsListContractTests.Written(await AlbumsEndpoints.ListAlbums(
                     db, TestLibraryScope.For(caller), CancellationToken.None, builtOnly: false, unreleased: true));
         }
 
@@ -281,12 +278,12 @@ public class RowVersionTests
             if (held is not null)
                 http.Features.Set(new LibraryStampFeature($"stamp-{++requests}"));
             var scope = TestLibraryScope.For(Owner);
-            return await Written(await SongsEndpoints.ListSongs(
+            return await SongsListContractTests.Written(await SongsEndpoints.ListSongs(
                     db, scope,
                     new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
                     Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
                     CancellationToken.None, http: http, ownLibraries: held))
-                + await Written(await AlbumsEndpoints.ListAlbums(db, scope, CancellationToken.None, builtOnly: false, http: http, ownLibraries: held));
+                + await SongsListContractTests.Written(await AlbumsEndpoints.ListAlbums(db, scope, CancellationToken.None, builtOnly: false, http: http, ownLibraries: held));
         }
 
         async Task AssertSame(string write)
@@ -447,15 +444,6 @@ public class RowVersionTests
         LibraryBuildStatus = LibraryBuildStatus.Done,
         DestinationPath = $"/dest/{artist}/{album}/{Path.GetFileName(Path.GetDirectoryName(sourcePath))}/{title}.flac",
     };
-
-    private static async Task<string> Written(IResult result)
-    {
-        var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
-        using var stream = new MemoryStream();
-        http.Response.Body = stream;
-        await result.ExecuteAsync(http);
-        return Encoding.UTF8.GetString(stream.ToArray());
-    }
 
     /// <summary>A value of the column's type that differs from what the row holds.</summary>
     internal static string Different(string column, string type) => type switch

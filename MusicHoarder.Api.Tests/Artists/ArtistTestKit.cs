@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artists;
 using MusicHoarder.Api.Auth;
@@ -6,7 +5,6 @@ using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Deezer;
 
 namespace MusicHoarder.Api.Tests.Artists;
 
@@ -80,4 +78,9 @@ internal static class ArtistTestKit
             return Task.CompletedTask;
         }
     }
+
+    public static FollowedArtist DaftPunkFollow(Guid owner, string deezerArtistId, DateTime followedAt) => new()
+    {
+        OwnerUserId = owner, DeezerArtistId = deezerArtistId, Name = "Daft Punk", ArtistKey = "daft punk", FollowedAtUtc = followedAt,
+    };
 }

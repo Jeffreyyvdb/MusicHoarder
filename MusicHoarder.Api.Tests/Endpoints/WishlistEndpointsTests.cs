@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -20,8 +19,7 @@ public class WishlistEndpointsTests
     {
         await using var db = NewContext();
         var request = new AddWishlistSourceRequest(Type: "LikedSongs", SourceType: null, PlaylistId: null, DeezerPlaylistId: null, AutoSync: false);
-
-        var notConnected = await RouteHarness.SendAsync(
+        Task<RouteOutcome> AddSourceAsync(Func<Exception> failure) => RouteHarness.SendAsync(
             TestCurrentUserAccessor.OwnerUser,
             "POST",
             "/api/wishlist/sources",
@@ -29,39 +27,21 @@ public class WishlistEndpointsTests
             {
                 services.AddSingleton(db);
                 services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()));
-                services.AddSingleton<IWishlistService>(new ThrowingWishlistService(() => new SpotifyNotConnectedException()));
+                services.AddSingleton<IWishlistService>(new ThrowingWishlistService(failure));
             },
             body: request);
+
+        var notConnected = await AddSourceAsync(() => new SpotifyNotConnectedException());
 
         Assert.Equal(StatusCodes.Status401Unauthorized, notConnected.Status);
         Assert.Equal("spotify_not_connected", notConnected.Error);
 
-        var rateLimited = await RouteHarness.SendAsync(
-            TestCurrentUserAccessor.OwnerUser,
-            "POST",
-            "/api/wishlist/sources",
-            services =>
-            {
-                services.AddSingleton(db);
-                services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()));
-                services.AddSingleton<IWishlistService>(new ThrowingWishlistService(() => new SpotifyRateLimitException("rate limited")));
-            },
-            body: request);
+        var rateLimited = await AddSourceAsync(() => new SpotifyRateLimitException("rate limited"));
 
         Assert.Equal(StatusCodes.Status429TooManyRequests, rateLimited.Status);
         Assert.Equal("rate_limit_exceeded", rateLimited.Error);
 
-        var invalid = await RouteHarness.SendAsync(
-            TestCurrentUserAccessor.OwnerUser,
-            "POST",
-            "/api/wishlist/sources",
-            services =>
-            {
-                services.AddSingleton(db);
-                services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()));
-                services.AddSingleton<IWishlistService>(new ThrowingWishlistService(() => new InvalidOperationException("Playlist not found.")));
-            },
-            body: request);
+        var invalid = await AddSourceAsync(() => new InvalidOperationException("Playlist not found."));
 
         Assert.Equal(StatusCodes.Status400BadRequest, invalid.Status);
         Assert.Equal("Playlist not found.", invalid.Text("message"));

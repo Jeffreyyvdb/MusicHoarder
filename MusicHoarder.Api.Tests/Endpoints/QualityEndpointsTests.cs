@@ -1,6 +1,4 @@
-using MusicHoarder.Api.Tests.Download;
 using System.Reflection;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -12,7 +10,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
-using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -29,18 +27,22 @@ public class QualityEndpointsTests
         new MutableOptionsMonitor<QualityGradingOptions>(new QualityGradingOptions { Model = model });
 
     private static SongMetadata AddSong(
-        MusicHoarderDbContext db, int n, EnrichmentStatus status, string directory = "/root/music")
+        MusicHoarderDbContext db, int n, EnrichmentStatus status, string directory = "/root/music") =>
+        AddSongWithPath(db, $"{directory}/song{n}.mp3", $"Song {n}", status);
+
+    private static SongMetadata AddSongWithPath(
+        MusicHoarderDbContext db, string sourcePath, string title, EnrichmentStatus status = EnrichmentStatus.Matched)
     {
         var song = new SongMetadata
         {
             OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
-            SourcePath = $"{directory}/song{n}.mp3",
-            FileName = $"song{n}.mp3",
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
             Extension = ".mp3",
             FileSizeBytes = 1_000_000,
             LastModifiedUtc = DateTime.UtcNow,
             IndexedAtUtc = DateTime.UtcNow,
-            Title = $"Song {n}",
+            Title = title,
             Artist = "Artist",
             EnrichmentStatus = status,
         };
@@ -50,8 +52,9 @@ public class QualityEndpointsTests
     }
 
     private static void AddGrade(
-        MusicHoarderDbContext db, int songId, SongQualityVerdict verdict, int score, string statusAtGrade,
-        int? promptVersion = null, string? model = CurrentModel, DateTime? at = null, string? issuesJson = null)
+        MusicHoarderDbContext db, int songId, SongQualityVerdict verdict, int score, string? statusAtGrade,
+        int? promptVersion = null, string? model = CurrentModel, DateTime? at = null, string? issuesJson = null,
+        DateTime? dismissedAt = null)
     {
         db.SongQualityGrades.Add(new SongQualityGrade
         {
@@ -64,6 +67,7 @@ public class QualityEndpointsTests
             Model = model,
             IssuesJson = issuesJson,
             GradedAtUtc = at ?? DateTime.UtcNow,
+            DismissedAtUtc = dismissedAt,
         });
         db.SaveChanges();
     }
@@ -740,26 +744,6 @@ public class QualityEndpointsTests
         }
     }
 
-    private static SongMetadata AddSongWithPath(MusicHoarderDbContext db, string sourcePath, string title)
-    {
-        var song = new SongMetadata
-        {
-            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
-            SourcePath = sourcePath,
-            FileName = Path.GetFileName(sourcePath),
-            Extension = Path.GetExtension(sourcePath),
-            FileSizeBytes = 1_000_000,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            Title = title,
-            Artist = "Artist",
-            EnrichmentStatus = EnrichmentStatus.Matched,
-        };
-        db.Songs.Add(song);
-        db.SaveChanges();
-        return song;
-    }
-
     private static IQualityDossierFactory DossierFactory() =>
         new QualityDossierFactory(new StubDestinationResolver(), Opts());
 
@@ -806,19 +790,7 @@ public class QualityEndpointsTests
 
         // Dismissed Silent Questionable — still in silent & questionable, excluded from wrong-or-questionable
         var sSilentDismissed = AddSong(db, 5, EnrichmentStatus.Matched);
-        db.SongQualityGrades.Add(new SongQualityGrade
-        {
-            SongId = sSilentDismissed.Id,
-            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
-            Score = 50,
-            Verdict = SongQualityVerdict.Questionable,
-            EnrichmentStatusAtGrade = "Matched",
-            PromptVersion = QualityGradingPrompt.Version,
-            Model = CurrentModel,
-            GradedAtUtc = t,
-            DismissedAtUtc = t.AddHours(1),
-        });
-        db.SaveChanges();
+        AddGrade(db, sSilentDismissed.Id, SongQualityVerdict.Questionable, 50, "Matched", at: t, dismissedAt: t.AddHours(1));
 
         // Verified (Matched + Excellent)
         var sVerified = AddSong(db, 6, EnrichmentStatus.Matched);
@@ -908,18 +880,7 @@ public class QualityEndpointsTests
         AddGrade(db, sVerifiedUpper.Id, SongQualityVerdict.Excellent, 98, "MATCHED");
 
         var sNullStatus = AddSong(db, 5, EnrichmentStatus.Matched);
-        db.SongQualityGrades.Add(new SongQualityGrade
-        {
-            SongId = sNullStatus.Id,
-            OwnerUserId = Api.Auth.WellKnownUsers.OwnerId,
-            Score = 30,
-            Verdict = SongQualityVerdict.Wrong,
-            EnrichmentStatusAtGrade = null,
-            PromptVersion = QualityGradingPrompt.Version,
-            Model = CurrentModel,
-            GradedAtUtc = DateTime.UtcNow,
-        });
-        db.SaveChanges();
+        AddGrade(db, sNullStatus.Id, SongQualityVerdict.Wrong, 30, statusAtGrade: null);
 
         var flagged = Read<List<object>>(
             await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "flagged"), "items");

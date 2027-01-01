@@ -1,7 +1,4 @@
-using MusicHoarder.Api.Providers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
@@ -25,9 +22,9 @@ public class WishlistErrorAndSourcePickerTests
         db.WishlistItems.Add(MakePending("t1"));
         await db.SaveChangesAsync();
 
-        var spotiflac = new FakeProvider("spotiflac", _ => DownloadResult.ProviderUnavailable("spotiflac container down"));
-        var ytdlp = new FakeProvider("yt-dlp", _ => DownloadResult.Missing("no matching video found"));
-        var processor = CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
+        var spotiflac = new NamedFakeProvider("spotiflac", _ => DownloadResult.ProviderUnavailable("spotiflac container down"));
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Missing("no matching video found"));
+        var processor = WishlistDownloadProcessorChainTests.CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
 
         await processor.ProcessBatchAsync(db, Owner, CancellationToken.None);
 
@@ -57,17 +54,17 @@ public class WishlistErrorAndSourcePickerTests
         await db.SaveChangesAsync();
 
         var callOrder = new List<string>();
-        var spotiflac = new FakeProvider("spotiflac", _ =>
+        var spotiflac = new NamedFakeProvider("spotiflac", _ =>
         {
             callOrder.Add("spotiflac");
             return DownloadResult.Ok("/downloads/sp.flac");
         });
-        var ytdlp = new FakeProvider("yt-dlp", _ =>
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ =>
         {
             callOrder.Add("yt-dlp");
             return DownloadResult.Ok("/downloads/yt.opus");
         });
-        var processor = CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
+        var processor = WishlistDownloadProcessorChainTests.CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
 
         var (_, downloaded) = await processor.ProcessBatchAsync(db, Owner, CancellationToken.None);
 
@@ -135,10 +132,10 @@ public class WishlistErrorAndSourcePickerTests
         pending.SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
         db.WishlistItems.Add(pending);
         await db.SaveChangesAsync();
-        var processor = CreateProcessor(
+        var processor = WishlistDownloadProcessorChainTests.CreateProcessor(
             [
-                new FakeProvider("spotiflac", _ => DownloadResult.Missing("no match")),
-                new FakeProvider("yt-dlp", _ => DownloadResult.Missing("no match")),
+                new NamedFakeProvider("spotiflac", _ => DownloadResult.Missing("no match")),
+                new NamedFakeProvider("yt-dlp", _ => DownloadResult.Missing("no match")),
             ],
             ["spotiflac", "yt-dlp"]);
 
@@ -223,34 +220,4 @@ public class WishlistErrorAndSourcePickerTests
         CreatedAtUtc = DateTime.UtcNow,
         UpdatedAtUtc = DateTime.UtcNow,
     };
-
-    private static WishlistDownloadProcessor CreateProcessor(IDownloadProvider[] providers, string[] order)
-    {
-        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
-        {
-            SourceDirectory = "/src",
-            DestinationDirectory = "/dest",
-            DownloadDirectory = "/downloads",
-            DownloadProviders = order,
-            DownloadConcurrency = 2,
-        });
-        return new WishlistDownloadProcessor(
-            providers,
-            new DownloadProgressTracker(),
-            new FakeMusicVideoDownloader(),
-            new MusicVideoChannel(),
-            new FakeDownloadArtworkEmbedder(),
-            new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(),
-            options,
-            NullLogger<WishlistDownloadProcessor>.Instance,
-            TestProviderChains.Downloads(options.CurrentValue, providers));
-    }
-
-    private sealed class FakeProvider(string name, Func<DownloadRequest, DownloadResult> handler) : IDownloadProvider
-    {
-        public string Name => name;
-        public Task<DownloadResult> DownloadAsync(DownloadRequest request, CancellationToken ct)
-            => Task.FromResult(handler(request));
-    }
 }

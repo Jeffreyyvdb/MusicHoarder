@@ -4,21 +4,18 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Endpoints;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Tests.Chat;
 using MusicHoarder.Api.Tests.Endpoints;
-using MusicHoarder.Api.Tests.Enrichment;
 using MusicHoarder.Api.Tests.Persistence;
 using Npgsql;
 
@@ -143,16 +140,8 @@ public sealed class AccountEraserTests : IAsyncLifetime
     {
         await using (var db = _pg.NewContext())
         {
-            db.AudioAssets.Add(new AudioAsset
-            {
-                Sha256 = new string('a', 64), StoragePath = "/srv/store/a.flac", SizeBytes = 1, Container = "flac",
-                CreatedAtUtc = When, LastReferencedAtUtc = When,
-            });
-            db.WishlistItems.Add(new WishlistItem
-            {
-                OwnerUserId = Alice.Id, Title = "T", Artist = "A", Status = WishlistItemStatus.Downloading,
-                DownloadedFilePath = "/srv/store/a.flac", CreatedAtUtc = When, UpdatedAtUtc = When,
-            });
+            db.AudioAssets.Add(StoredFile());
+            db.WishlistItems.Add(Downloading(Alice.Id, "/srv/store/a.flac"));
             await db.SaveChangesAsync();
         }
 
@@ -167,16 +156,8 @@ public sealed class AccountEraserTests : IAsyncLifetime
     {
         await using (var db = _pg.NewContext())
         {
-            db.AudioAssets.Add(new AudioAsset
-            {
-                Sha256 = new string('a', 64), StoragePath = "/srv/store/a.flac", SizeBytes = 1, Container = "flac",
-                CreatedAtUtc = When, LastReferencedAtUtc = When,
-            });
-            db.WishlistItems.AddRange(new[] { Alice.Id, TestUsers.OwnerId }.Select(id => new WishlistItem
-            {
-                OwnerUserId = id, Title = "T", Artist = "A", Status = WishlistItemStatus.Downloading,
-                DownloadedFilePath = "/srv/store/a.flac", CreatedAtUtc = When, UpdatedAtUtc = When,
-            }));
+            db.AudioAssets.Add(StoredFile());
+            db.WishlistItems.AddRange(new[] { Alice.Id, TestUsers.OwnerId }.Select(id => Downloading(id, "/srv/store/a.flac")));
             await db.SaveChangesAsync();
         }
 
@@ -190,19 +171,12 @@ public sealed class AccountEraserTests : IAsyncLifetime
     public async Task A_download_that_finishes_while_the_deletion_runs_does_not_become_the_library_owners()
     {
         await using var worker = _pg.NewContext();
-        var item = new WishlistItem
-        {
-            OwnerUserId = Alice.Id, Title = "T", Artist = "A", Status = WishlistItemStatus.Downloading, CreatedAtUtc = When, UpdatedAtUtc = When,
-        };
+        var item = Downloading(Alice.Id, path: null);
         worker.WishlistItems.Add(item);
         await worker.SaveChangesAsync();
         await using var tx = await worker.Database.BeginTransactionAsync();
         item.DownloadedFilePath = "/srv/store/a.flac";
-        worker.AudioAssets.Add(new AudioAsset
-        {
-            Sha256 = new string('a', 64), StoragePath = "/srv/store/a.flac", SizeBytes = 1, Container = "flac",
-            CreatedAtUtc = When, LastReferencedAtUtc = When,
-        });
+        worker.AudioAssets.Add(StoredFile());
         await worker.SaveChangesAsync();
 
         var erasing = Task.Run(() => EraseAsync(Alice.Id));
@@ -220,17 +194,9 @@ public sealed class AccountEraserTests : IAsyncLifetime
     public async Task A_finished_download_leaves_what_a_worker_is_writing_to_the_stored_file_alone()
     {
         await using var worker = _pg.NewContext();
-        var asset = new AudioAsset
-        {
-            Sha256 = new string('a', 64), StoragePath = "/srv/store/a.flac", SizeBytes = 1, Container = "flac",
-            CreatedAtUtc = When, LastReferencedAtUtc = When,
-        };
+        var asset = StoredFile();
         worker.AudioAssets.Add(asset);
-        worker.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = Alice.Id, Title = "T", Artist = "A", Status = WishlistItemStatus.Downloading,
-            DownloadedFilePath = "/srv/store/a.flac", CreatedAtUtc = When, UpdatedAtUtc = When,
-        });
+        worker.WishlistItems.Add(Downloading(Alice.Id, "/srv/store/a.flac"));
         await worker.SaveChangesAsync();
         await using var tx = await worker.Database.BeginTransactionAsync();
         asset.LeftPaths = ["/srv/music/other.flac"];
@@ -909,4 +875,16 @@ public sealed class AccountEraserTests : IAsyncLifetime
             return result;
         }
     }
+
+    private static AudioAsset StoredFile() => new()
+    {
+        Sha256 = new string('a', 64), StoragePath = "/srv/store/a.flac", SizeBytes = 1, Container = "flac",
+        CreatedAtUtc = When, LastReferencedAtUtc = When,
+    };
+
+    private static WishlistItem Downloading(Guid owner, string? path) => new()
+    {
+        OwnerUserId = owner, Title = "T", Artist = "A", Status = WishlistItemStatus.Downloading,
+        DownloadedFilePath = path, CreatedAtUtc = When, UpdatedAtUtc = When,
+    };
 }

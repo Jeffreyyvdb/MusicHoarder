@@ -6,7 +6,6 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Audio;
@@ -33,7 +32,8 @@ public sealed class TranscodeCacheServiceTests : IDisposable
     private string WriteStubFfmpeg(string scriptBody)
     {
         var path = Path.Combine(_root.FullName, $"ffmpeg-{Guid.NewGuid():N}.sh");
-        File.WriteAllText(path, "#!/bin/sh\n" + scriptBody + "\n");
+        // The last argument is the output file.
+        File.WriteAllText(path, "#!/bin/sh\nfor last; do true; done\n" + scriptBody + "\n");
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return path;
@@ -146,10 +146,8 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         await File.WriteAllBytesAsync(source, new byte[1024]);
 
         var countFile = Path.Combine(_root.FullName, "invocations.txt");
-        // Last argument is the output file path.
         var ffmpeg = WriteStubFfmpeg(
             $"echo x >> '{countFile}'\n" +
-            "for last; do true; done\n" +
             "printf 'FAKE-AAC-STREAM-DATA-0123456789' > \"$last\"");
 
         var service = CreateService(ffmpeg);
@@ -176,7 +174,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         await File.WriteAllBytesAsync(source, new byte[2048]);
 
         var ffmpeg = WriteStubFfmpeg(
-            "for last; do true; done\n" +
             "printf '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' > \"$last\"");
         var service = CreateService(ffmpeg);
 
@@ -239,7 +236,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         var releaseFile = Path.Combine(_root.FullName, "release-long");
         var ffmpeg = WriteStubFfmpeg(
             $"while [ ! -f '{releaseFile}' ]; do sleep 0.05; done\n" +
-            "for last; do true; done\n" +
             "printf 'DONE' > \"$last\"");
         var service = CreateService(ffmpeg, maxWait: TimeSpan.FromMilliseconds(100));
 
@@ -267,7 +263,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         var ffmpeg = WriteStubFfmpeg(
             $"touch '{startedFile}'\n" +
             $"while [ ! -f '{releaseFile}' ]; do sleep 0.05; done\n" +
-            "for last; do true; done\n" +
             "printf 'DONE' > \"$last\"");
 
         var service = CreateService(ffmpeg, concurrency: 1, shareConcurrency: 1);
@@ -309,7 +304,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
 
         // Each transcoded file is 100 bytes; budget is 220 bytes (fits 2, evicts oldest on 3rd).
         var ffmpeg = WriteStubFfmpeg(
-            "for last; do true; done\n" +
             "dd if=/dev/zero of=\"$last\" bs=100 count=1 2>/dev/null");
         var service = CreateService(ffmpeg, maxBytes: 220);
 
@@ -341,7 +335,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         var allowEvictionToFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var ffmpeg = WriteStubFfmpeg(
-            "for last; do true; done\n" +
             "dd if=/dev/zero of=\"$last\" bs=100 count=1 2>/dev/null");
 
         // Single share slot and small budget so every transcode triggers eviction.
@@ -389,7 +382,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         var releasePass1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var ffmpeg = WriteStubFfmpeg(
-            "for last; do true; done\n" +
             "dd if=/dev/zero of=\"$last\" bs=100 count=1 2>/dev/null");
 
         // Budget fits 2 files (220 bytes); 3 files (300 bytes) must evict down to <= 220 bytes.
@@ -438,7 +430,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         await File.WriteAllBytesAsync(source, [1, 2, 3, 4]);
 
         var ffmpeg = WriteStubFfmpeg(
-            "for last; do true; done\n" +
             "printf 'FAKE-AAC-STREAM' > \"$last\"");
 
         var service = CreateService(ffmpeg);
@@ -527,7 +518,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         var releaseFile = Path.Combine(_root.FullName, "release");
         var ffmpeg = WriteStubFfmpeg(
             $"case \"$*\" in *held.flac*) touch '{startedFile}'; while [ ! -f '{releaseFile}' ]; do sleep 0.05; done;; esac\n" +
-            "for last; do true; done\n" +
             "printf 'OPUS-SHARED-DATA' > \"$last\"");
         var service = CreateService(ffmpeg, concurrency: 1, shareConcurrency: 1);
 
