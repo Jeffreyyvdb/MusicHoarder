@@ -348,9 +348,11 @@
     <GroupedList.Section
       headingLevel={2}
       header="Recent application logs"
-      footer={logs
-        ? `Showing ${logs.entries.length} of ${logs.totalMatched} matching entries (${logs.totalBuffered} buffered). Secrets and sign-in links are redacted.`
-        : 'Secrets, API keys, cookies, and sign-in links are scrubbed before logs are buffered.'}
+      footer={
+        logs
+          ? `Showing ${logs.entries.length} of ${logs.totalMatched} matching entries (${logs.totalBuffered} buffered). Secrets and sign-in links are redacted.`
+          : 'Secrets, API keys, cookies, and sign-in links are scrubbed before logs are buffered.'
+      }
     >
       <!-- Filter bar -->
       <div
@@ -431,8 +433,9 @@
                   </span>
                 </div>
                 {#if entry.exception}
-                  <pre
-                    class="text-destructive-text pl-6 text-xs whitespace-pre-wrap">{entry.exception}</pre>
+                  <pre class="text-destructive-text pl-6 text-xs whitespace-pre-wrap">{
+                    entry.exception
+                  }</pre>
                 {/if}
               </div>
             {/each}

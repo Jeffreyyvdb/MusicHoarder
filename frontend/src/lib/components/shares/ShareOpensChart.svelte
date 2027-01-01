@@ -61,11 +61,8 @@
       <p class="text-subheadline font-semibold tabular-nums md:text-sm">
         {countLabel(shown.views, 'open', 'opens')}
         <span class="text-muted-foreground font-normal">
-          · {countLabel(shown.visitors, 'visitor', 'visitors')} · {countLabel(
-            shown.plays,
-            'play',
-            'plays'
-          )}
+          · {countLabel(shown.visitors, 'visitor', 'visitors')} ·
+          {countLabel(shown.plays, 'play', 'plays')}
         </span>
       </p>
     {:else}
@@ -153,20 +150,24 @@
   </div>
 
   <table class="sr-only">
-    <caption>Opens, visitors and plays per day</caption>
+    <caption>
+      Opens, visitors and plays per day
+    </caption>
     <thead>
       <tr>
-        <th scope="col">Day</th><th scope="col">Opens</th><th scope="col">Visitors</th><th
-          scope="col"
-        >
-          Plays
-        </th>
+        <th scope="col">Day</th>
+        <th scope="col">Opens</th>
+        <th scope="col">Visitors</th>
+        <th scope="col">Plays</th>
       </tr>
     </thead>
     <tbody>
       {#each daily as d (d.date)}
         <tr>
-          <th scope="row">{dayLabel(d.date)}</th><td>{d.views}</td><td>{d.visitors}</td><td>
+          <th scope="row">{dayLabel(d.date)}</th>
+          <td>{d.views}</td>
+          <td>{d.visitors}</td>
+          <td>
             {d.plays}
           </td>
         </tr>

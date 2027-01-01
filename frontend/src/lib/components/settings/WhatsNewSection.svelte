@@ -88,9 +88,11 @@
 {/each}
 
 <GroupedList.Section
-  footer={releases.length === 0
-    ? 'This build was made without its history, so its changes can’t be listed here.'
-    : undefined}
+  footer={
+    releases.length === 0
+      ? 'This build was made without its history, so its changes can’t be listed here.'
+      : undefined
+  }
 >
   <GroupedList.Row
     href="{REPO_URL}/releases"

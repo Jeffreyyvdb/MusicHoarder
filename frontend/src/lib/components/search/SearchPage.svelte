@@ -352,9 +352,11 @@
         <EmptyState
           icon={Search}
           title={canSearchCatalog ? 'Find any song' : 'Search your library'}
-          hint={canSearchCatalog
-            ? 'Search what you have, and what you don’t have yet.'
-            : 'Songs, albums, artists and playlists.'}
+          hint={
+            canSearchCatalog
+              ? 'Search what you have, and what you don’t have yet.'
+              : 'Songs, albums, artists and playlists.'
+          }
         />
       {/if}
     {:else if link}
@@ -418,9 +420,11 @@
           icon={Search}
           title="No results for “{query}”"
           hint="Check the spelling, or try fewer words."
-          action={view === 'all'
-            ? { label: 'Clear search', icon: X, onclick: clearSearch }
-            : { label: 'Search everything', onclick: () => writeUrl(query, 'all') }}
+          action={
+            view === 'all'
+              ? { label: 'Clear search', icon: X, onclick: clearSearch }
+              : { label: 'Search everything', onclick: () => writeUrl(query, 'all') }
+          }
         />
       {/if}
     {/if}

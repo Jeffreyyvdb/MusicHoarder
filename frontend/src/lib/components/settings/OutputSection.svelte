@@ -231,7 +231,9 @@
   {/if}
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
-  {#if offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
+  {#if
+    offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined
+  }
     {#snippet musicVideosFooter()}
       <div class="flex flex-col gap-2">
         {#if videoAutoError}
@@ -274,10 +276,10 @@
         <span class="text-foreground">Reset enrichment data</span> keeps your scanned files and
         fingerprints, and clears enrichment results, provider attempts, lyrics, duplicate detection
         and library-build status for every song.
-        <span class="text-foreground">Purge all data</span> removes every song, provider attempt and cached
-        Spotify match, so the next run re-scans and re-fingerprints from source. Both delete the files
-        copied to the destination folder; source files are never touched — but a download whose staged
-        copy was released has no other copy. Make sure no job is running.
+        <span class="text-foreground">Purge all data</span> removes every song, provider attempt and
+        cached Spotify match, so the next run re-scans and re-fingerprints from source. Both delete
+        the files copied to the destination folder; source files are never touched — but a download
+        whose staged copy was released has no other copy. Make sure no job is running.
       </p>
     </div>
   {/snippet}

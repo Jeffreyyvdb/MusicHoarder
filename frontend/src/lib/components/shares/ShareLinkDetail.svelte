@@ -301,12 +301,20 @@
     <GroupedList.Section
       headingLevel={2}
       header="All time"
-      footer={share.lastViewedAtUtc
-        ? `Last opened ${formatRelativeTime(share.lastViewedAtUtc)}.`
-        : 'Nobody has opened it yet.'}
+      footer={
+        share.lastViewedAtUtc
+          ? `Last opened ${formatRelativeTime(share.lastViewedAtUtc)}.`
+          : 'Nobody has opened it yet.'
+      }
     >
       <dl class="divide-separator grid grid-cols-3 divide-x py-3">
-        {#each [{ label: 'Opens', value: share.views }, { label: 'Visitors', value: share.visitors }, { label: 'Plays', value: share.plays }] as fig (fig.label)}
+        {#each
+          [
+            { label: 'Opens', value: share.views },
+            { label: 'Visitors', value: share.visitors },
+            { label: 'Plays', value: share.plays }
+          ] as fig (fig.label)
+        }
           <div class="flex flex-col items-center gap-0.5 px-2">
             <dt class="text-footnote text-muted-foreground md:text-xs">{fig.label}</dt>
             <dd class="text-title-2 font-semibold md:text-2xl">{fig.value.toLocaleString()}</dd>

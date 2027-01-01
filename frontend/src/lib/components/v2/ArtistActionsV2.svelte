@@ -98,8 +98,10 @@
             {#each ALL_KINDS as kind (kind)}
               <DropdownMenu.CheckboxItem
                 bind:checked={() => follow.releaseKinds.includes(kind), (v) => toggleKind(kind, v)}
-                disabled={page.followSaving ||
-                  (follow.releaseKinds.length === 1 && follow.releaseKinds[0] === kind)}
+                disabled={
+                  page.followSaving ||
+                  (follow.releaseKinds.length === 1 && follow.releaseKinds[0] === kind)
+                }
                 closeOnSelect={false}
               >
                 {KIND_PLURAL[kind]}

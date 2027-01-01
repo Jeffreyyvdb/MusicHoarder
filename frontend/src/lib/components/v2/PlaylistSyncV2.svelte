@@ -342,9 +342,11 @@
     busy={regenerating}
     disabled={subscribedCount === 0}
   >
-    {#if regenerating}<Loader2 class="size-4 animate-spin" />{:else}<FileAudio
-        class="size-4"
-      />{/if}
+    {#if regenerating}
+      <Loader2 class="size-4 animate-spin" />
+    {:else}
+      <FileAudio class="size-4" />
+    {/if}
     <span class="text-nav-sm">Regenerate</span>
   </Button>
 {/snippet}
@@ -438,8 +440,8 @@
           {:else}
             <p class="font-medium">Spotify isn’t connected.</p>
             <p class="text-muted-foreground mt-1">
-              Connect it on the <a href="/spotify" class="mh-inline-link">Spotify</a> page to browse your
-              Liked Songs and playlists and choose which to sync.
+              Connect it on the <a href="/spotify" class="mh-inline-link">Spotify</a> page to browse
+              your Liked Songs and playlists and choose which to sync.
             </p>
           {/if}
         </div>

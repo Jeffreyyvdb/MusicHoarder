@@ -212,9 +212,9 @@
                       ></span>
                       <span class="truncate">
                         {row.sourceLabel}
-                      </span>{#if row.sourcePct != null}<span class="shrink-0 tabular-nums">
-                          {row.sourcePct}%
-                        </span>{/if}
+                      </span>{#if row.sourcePct != null}
+                        <span class="shrink-0 tabular-nums">{row.sourcePct}%</span>
+                      {/if}
                     </span>
                   {:else}
                     <span class="text-muted-foreground-dim">
@@ -296,9 +296,9 @@
                   style="background: {row.sourceColor}"
                   aria-hidden="true"
                 ></span>
-                {row.sourceLabel}{#if row.sourcePct != null}&nbsp;<span class="tabular-nums">
-                    {row.sourcePct}%
-                  </span>{/if}
+                {row.sourceLabel}{#if row.sourcePct != null}
+                  &nbsp;<span class="tabular-nums">{row.sourcePct}%</span>
+                {/if}
               </span>
             {/if}
           </div>

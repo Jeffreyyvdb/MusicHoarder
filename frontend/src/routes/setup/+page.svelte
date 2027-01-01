@@ -429,22 +429,26 @@
           {/if}
           <button
             type="button"
-            class={current
-              ? 'bg-primary/15 text-primary border-primary/40 flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors'
-              : completed
-                ? 'flex cursor-pointer items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-400 transition-colors'
-                : 'text-muted-foreground border-border/70 flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors'}
+            class={
+              current
+                ? 'bg-primary/15 text-primary border-primary/40 flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors'
+                : completed
+                  ? 'flex cursor-pointer items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-400 transition-colors'
+                  : 'text-muted-foreground border-border/70 flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors'
+            }
             onclick={() => {
               if (item.id < step) step = item.id;
             }}
             aria-current={current ? 'step' : undefined}
           >
             <span
-              class={current
-                ? 'bg-primary text-primary-foreground flex size-4 items-center justify-center rounded-full text-xs font-semibold'
-                : completed
-                  ? 'text-background flex size-4 items-center justify-center rounded-full bg-emerald-500 text-xs font-semibold'
-                  : 'bg-muted text-muted-foreground flex size-4 items-center justify-center rounded-full text-xs font-semibold'}
+              class={
+                current
+                  ? 'bg-primary text-primary-foreground flex size-4 items-center justify-center rounded-full text-xs font-semibold'
+                  : completed
+                    ? 'text-background flex size-4 items-center justify-center rounded-full bg-emerald-500 text-xs font-semibold'
+                    : 'bg-muted text-muted-foreground flex size-4 items-center justify-center rounded-full text-xs font-semibold'
+              }
             >
               {#if completed}
                 <Check class="size-2.5" aria-hidden="true" />
@@ -498,8 +502,8 @@
         >
           <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            A {preflight.activeJobs.scanRunning ? 'library scan' : 'library build'} is currently running.
-            Folder paths cannot be modified until that job finishes.
+            A {preflight.activeJobs.scanRunning ? 'library scan' : 'library build'} is currently
+            running. Folder paths cannot be modified until that job finishes.
           </span>
         </div>
       {/if}
@@ -525,9 +529,11 @@
         <div class="flex flex-col gap-4 lg:col-span-7">
           <!-- Source Directory Card -->
           <section
-            class={activeField === 'source'
-              ? 'bg-card border-primary/50 rounded-2xl border p-5 shadow-sm transition-colors'
-              : 'bg-card border-border rounded-2xl border p-5 transition-colors'}
+            class={
+              activeField === 'source'
+                ? 'bg-card border-primary/50 rounded-2xl border p-5 shadow-sm transition-colors'
+                : 'bg-card border-border rounded-2xl border p-5 transition-colors'
+            }
           >
             <div class="mb-3 flex items-start justify-between gap-3">
               <div>
@@ -581,9 +587,11 @@
               {:else}
                 {#each formatHealthPills(preflight?.source, false) as pill (pill.label)}
                   <span
-                    class={pill.ok
-                      ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
-                      : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
+                    class={
+                      pill.ok
+                        ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
+                        : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'
+                    }
                   >
                     {#if pill.ok}
                       <CheckCircle2 class="size-3" aria-hidden="true" />
@@ -593,12 +601,16 @@
                     {pill.label}
                   </span>
                 {/each}
-                {#if preflight?.source.sampleAudioCount !== null && preflight?.source.sampleAudioCount !== undefined}
+                {#if
+                  preflight?.source.sampleAudioCount !== null &&
+                  preflight?.source.sampleAudioCount !== undefined
+                }
                   <span class="text-muted-foreground rounded-full bg-white/5 px-2.5 py-0.5">
                     {preflight.source.sampleAudioCount.toLocaleString()}{preflight.source
                       .sampleAudioCountCapped
                       ? '+'
-                      : ''} audio files detected
+                      : ''}
+                    audio files detected
                   </span>
                 {/if}
               {/if}
@@ -607,9 +619,11 @@
 
           <!-- Destination Directory Card -->
           <section
-            class={activeField === 'destination'
-              ? 'bg-card border-primary/50 rounded-2xl border p-5 shadow-sm transition-colors'
-              : 'bg-card border-border rounded-2xl border p-5 transition-colors'}
+            class={
+              activeField === 'destination'
+                ? 'bg-card border-primary/50 rounded-2xl border p-5 shadow-sm transition-colors'
+                : 'bg-card border-border rounded-2xl border p-5 transition-colors'
+            }
           >
             <div class="mb-3 flex items-start justify-between gap-3">
               <div>
@@ -657,9 +671,11 @@
             <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
               {#each formatHealthPills(preflight?.destination, true) as pill (pill.label)}
                 <span
-                  class={pill.ok
-                    ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
-                    : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
+                  class={
+                    pill.ok
+                      ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
+                      : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'
+                  }
                 >
                   {#if pill.ok}
                     <CheckCircle2 class="size-3" aria-hidden="true" />
@@ -669,7 +685,10 @@
                   {pill.label}
                 </span>
               {/each}
-              {#if preflight?.destination.freeSpaceBytes !== null && preflight?.destination.freeSpaceBytes !== undefined}
+              {#if
+                preflight?.destination.freeSpaceBytes !== null &&
+                preflight?.destination.freeSpaceBytes !== undefined
+              }
                 <span class="text-muted-foreground rounded-full bg-white/5 px-2.5 py-0.5">
                   {formatFileSize(preflight.destination.freeSpaceBytes)} free
                 </span>
@@ -679,9 +698,11 @@
 
           <!-- Download Staging Directory Card -->
           <section
-            class={activeField === 'download'
-              ? 'bg-card border-primary/50 rounded-2xl border p-5 shadow-sm transition-colors'
-              : 'bg-card border-border rounded-2xl border p-5 transition-colors'}
+            class={
+              activeField === 'download'
+                ? 'bg-card border-primary/50 rounded-2xl border p-5 shadow-sm transition-colors'
+                : 'bg-card border-border rounded-2xl border p-5 transition-colors'
+            }
           >
             <div class="mb-3 flex items-start justify-between gap-3">
               <div>
@@ -731,9 +752,11 @@
             <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
               {#each formatHealthPills(preflight?.download, true) as pill (pill.label)}
                 <span
-                  class={pill.ok
-                    ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
-                    : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'}
+                  class={
+                    pill.ok
+                      ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400'
+                      : 'bg-destructive/15 text-destructive-text inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium'
+                  }
                 >
                   {#if pill.ok}
                     <CheckCircle2 class="size-3" aria-hidden="true" />
@@ -743,7 +766,10 @@
                   {pill.label}
                 </span>
               {/each}
-              {#if preflight?.download.freeSpaceBytes !== null && preflight?.download.freeSpaceBytes !== undefined}
+              {#if
+                preflight?.download.freeSpaceBytes !== null &&
+                preflight?.download.freeSpaceBytes !== undefined
+              }
                 <span class="text-muted-foreground rounded-full bg-white/5 px-2.5 py-0.5">
                   {formatFileSize(preflight.download.freeSpaceBytes)} free
                 </span>
@@ -817,9 +843,11 @@
               type="password"
               bind:value={acoustIdKey}
               disabled={acoustIdSetting?.source === 'environment'}
-              placeholder={acoustIdSetting?.hasValue
-                ? 'Saved — enter a new key to replace'
-                : 'Paste your AcoustID API key'}
+              placeholder={
+                acoustIdSetting?.hasValue
+                  ? 'Saved — enter a new key to replace'
+                  : 'Paste your AcoustID API key'
+              }
               class="font-mono text-xs"
             />
           </div>
@@ -875,9 +903,11 @@
                 id="setup-spotify-secret"
                 type="password"
                 bind:value={spotifyClientSecret}
-                placeholder={spotifySaved?.hasClientSecret
-                  ? 'Saved — enter to replace'
-                  : 'Spotify Client Secret'}
+                placeholder={
+                  spotifySaved?.hasClientSecret
+                    ? 'Saved — enter to replace'
+                    : 'Spotify Client Secret'
+                }
                 class="font-mono text-xs"
               />
             </div>
@@ -974,9 +1004,11 @@
                 type="password"
                 bind:value={gradingKey}
                 disabled={gradingKeySetting?.source === 'environment'}
-                placeholder={gradingKeySetting?.hasValue
-                  ? 'Saved — enter to replace'
-                  : 'OpenRouter / OpenAI API key'}
+                placeholder={
+                  gradingKeySetting?.hasValue
+                    ? 'Saved — enter to replace'
+                    : 'OpenRouter / OpenAI API key'
+                }
                 class="font-mono text-xs"
               />
             </div>
@@ -1039,7 +1071,10 @@
               <dd class="font-mono text-xs">{downloadPath}</dd>
             </div>
           </dl>
-          {#if preflight?.source.sampleAudioCount !== null && preflight?.source.sampleAudioCount !== undefined}
+          {#if
+            preflight?.source.sampleAudioCount !== null &&
+            preflight?.source.sampleAudioCount !== undefined
+          }
             <div
               class="mt-3 flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-400"
             >
@@ -1048,7 +1083,8 @@
                 Ready to index {preflight.source.sampleAudioCount.toLocaleString()}{preflight.source
                   .sampleAudioCountCapped
                   ? '+'
-                  : ''} audio files from <span class="font-mono">{sourcePath}</span>.
+                  : ''}
+                audio files from <span class="font-mono">{sourcePath}</span>.
               </span>
             </div>
           {/if}
@@ -1061,9 +1097,11 @@
               <li class="flex items-center justify-between py-2.5">
                 <span class="font-medium">{provider.name}</span>
                 <span
-                  class={provider.configured
-                    ? 'text-xs text-emerald-400'
-                    : 'text-muted-foreground text-xs'}
+                  class={
+                    provider.configured
+                      ? 'text-xs text-emerald-400'
+                      : 'text-muted-foreground text-xs'
+                  }
                 >
                   {provider.detail}
                 </span>

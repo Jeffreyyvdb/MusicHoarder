@@ -42,9 +42,11 @@
   {#if offlineStore.supported}
     <SwitchRow
       label="Offline mode"
-      sublabel={offlineSync.syncError
-        ? 'Couldn’t save your library. Check the available space on this phone.'
-        : 'Play only what is downloaded.'}
+      sublabel={
+        offlineSync.syncError
+          ? 'Couldn’t save your library. Check the available space on this phone.'
+          : 'Play only what is downloaded.'
+      }
       checked={offlineStore.active}
       busy={offlineSync.switching}
       onCheckedChange={(enabled) => void offlineSync.switchMode(enabled)}
@@ -88,9 +90,9 @@
           <p class="text-subheadline tabular-nums">
             <span class="text-foreground font-medium">{formatBytesShort(usedBytes)}</span>
             {#if capBytes !== null}
-              <span class="text-muted-foreground"> of {selectedCapLabel} used</span>
+              <span class="text-muted-foreground">of {selectedCapLabel} used</span>
             {:else}
-              <span class="text-muted-foreground"> used</span>
+              <span class="text-muted-foreground">used</span>
             {/if}
           </p>
           <span class="text-footnote text-muted-foreground tabular-nums">

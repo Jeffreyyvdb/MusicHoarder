@@ -442,7 +442,8 @@
 
 <svelte:head>
   <title>
-    {isSetupMode ? 'Create admin account' : data.switching ? 'Add an account' : 'Sign in'} · MusicHoarder
+    {isSetupMode ? 'Create admin account' : data.switching ? 'Add an account' : 'Sign in'} ·
+    MusicHoarder
   </title>
 </svelte:head>
 
@@ -489,7 +490,7 @@
 })}
   {@const errorId = `${id}-error`}
   <div class="flex flex-col gap-1.5">
-    <label for={id} class="text-subheadline text-muted-foreground md:text-sm"> Email </label>
+    <label for={id} class="text-subheadline text-muted-foreground md:text-sm">Email</label>
     <input
       {id}
       data-slot="input"
@@ -536,7 +537,7 @@
   {@const describedBy =
     [passwordError ? errorId : null, hintId].filter(Boolean).join(' ') || undefined}
   <div class="flex flex-col gap-1.5">
-    <label for={id} class="text-subheadline text-muted-foreground md:text-sm"> Password </label>
+    <label for={id} class="text-subheadline text-muted-foreground md:text-sm">Password</label>
     <div class="relative">
       <input
         {id}
@@ -754,8 +755,8 @@
           ? ''
           : ', or a passkey'}.
       {:else}
-        Sign in to your MusicHoarder library with an emailed link{data.inApp ? '' : ' or a passkey'} —
-        there are no passwords.
+        Sign in to your MusicHoarder library with an emailed link{data.inApp ? '' : ' or a passkey'}
+        — there are no passwords.
       {/if}
     </p>
 
@@ -768,8 +769,9 @@
           You stay signed in as
           <span class="font-semibold">
             {data.currentUser.displayName ?? data.currentUser.email}
-          </span> — the account you sign in with here becomes the active one, and you can switch back
-          any time.
+          </span>
+          — the account you sign in with here becomes the active one, and you can switch back any
+          time.
         </span>
       </div>
     {/if}
@@ -821,8 +823,8 @@
             </p>
             <p class="text-subheadline text-muted-foreground mt-1 md:text-xs">
               This server has no email service configured, so links are never emailed. If
-              <span class="text-foreground break-words">{email}</span> matches a known account, the link
-              was just written to the API logs. Find it with:
+              <span class="text-foreground break-words">{email}</span> matches a known account, the
+              link was just written to the API logs. Find it with:
             </p>
             <code
               class="bg-muted text-footnote mt-2.5 block rounded-lg px-3 py-2.5 font-mono break-words select-all md:text-xs"
@@ -835,8 +837,8 @@
           {:else}
             <p class="text-headline md:text-sm md:font-semibold">Check your email.</p>
             <p class="text-subheadline text-muted-foreground mt-1 md:text-xs">
-              If <span class="text-foreground break-words">{email}</span> matches a known account, a sign-in
-              link is on its way. Use it soon: it expires.
+              If <span class="text-foreground break-words">{email}</span> matches a known account, a
+              sign-in link is on its way. Use it soon: it expires.
             </p>
             {#if result.magicLinkUrl}
               <div class="bg-muted mt-2.5 rounded-lg px-3 py-2.5">

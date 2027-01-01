@@ -406,15 +406,17 @@
     footer="When a newer release is out, a banner across the app says so — this page is the reference copy of the same instructions."
   >
     <p class="text-subheadline px-4 py-3 md:text-sm">
-      Running <a
+      Running
+      <a
         href="https://github.com/ofkm/arcane"
         target="_blank"
         rel="noopener noreferrer"
         class="mh-inline-link mh-inline-link-touch"
       >
         Arcane
-      </a>? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label
-      to your compose stack to let it pull and redeploy new releases for you.
+      </a>? Add the
+      <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label to your
+      compose stack to let it pull and redeploy new releases for you.
     </p>
   </GroupedList.Section>
 {/snippet}

@@ -200,9 +200,8 @@
                 ></span>
               </span>
               <span class="text-footnote text-muted-foreground mt-1 tabular-nums md:text-xs">
-                {formatBytesShort(v.freeBytes)} free · {formatBytesShort(usage.usedBytes)} of {formatBytesShort(
-                  v.totalBytes
-                )} used
+                {formatBytesShort(v.freeBytes)} free · {formatBytesShort(usage.usedBytes)} of
+                {formatBytesShort(v.totalBytes)} used
               </span>
               <span
                 class="text-footnote text-muted-foreground truncate font-mono md:text-xs"
@@ -255,9 +254,11 @@
 
       <GroupedList.Section
         header="Where the library came from"
-        footer={origins.length > 0
-          ? `Of the ${formatFileSize(libraryBytes)} in your built library.`
-          : undefined}
+        footer={
+          origins.length > 0
+            ? `Of the ${formatFileSize(libraryBytes)} in your built library.`
+            : undefined
+        }
       >
         {#if origins.length === 0}
           <GroupedList.Row>
@@ -304,8 +305,8 @@
               <span class="text-foreground tabular-nums">
                 {formatFileSize(snap.duplicates.bytes)}
               </span>
-              across {formatCount(snap.duplicates.tracks, 'track')} flagged as duplicates, counting every
-              copy on disk.
+              across {formatCount(snap.duplicates.tracks, 'track')} flagged as duplicates, counting
+              every copy on disk.
             </p>
           </GroupedList.Row>
         {/if}
@@ -337,9 +338,8 @@
           <GroupedList.Row>
             <p>
               {sentence(rootLabel(r.key))}
-              <span class="font-mono text-[0.9em] break-all">{r.path}</span> was not measured: {whyNotMeasured(
-                r
-              )}.
+              <span class="font-mono text-[0.9em] break-all">{r.path}</span> was not measured:
+              {whyNotMeasured(r)}.
             </p>
           </GroupedList.Row>
         {/each}
@@ -347,10 +347,9 @@
           <p>
             Lyrics live in the database and are embedded in the audio tags — there are no lyric
             files{#if snap.lyrics.tracksWithLyrics > 0}
-              (about {formatFileSize(snap.lyrics.approxTextBytes)} of text over {formatCount(
-                snap.lyrics.tracksWithLyrics,
-                'track'
-              )}){/if}.
+              (about {formatFileSize(snap.lyrics.approxTextBytes)} of text over
+              {formatCount(snap.lyrics.tracksWithLyrics, 'track')})
+            {/if}.
           </p>
         </GroupedList.Row>
         <GroupedList.Row>
@@ -360,10 +359,10 @@
 
       <GroupedList.Section>
         {#snippet footer()}
-          Measured {formatRelativeTime(snap.computedAtUtc)} · took {fmtDuration(
-            snap.durationMs
-          )}{#if error}
-            · <span class="text-warning-text">last refresh failed</span>{/if}
+          Measured {formatRelativeTime(snap.computedAtUtc)} · took
+          {fmtDuration(snap.durationMs)}{#if error}
+            · <span class="text-warning-text">last refresh failed</span>
+          {/if}
         {/snippet}
         <GroupedList.Row onclick={() => storageUsage.refresh()} busy={computing}>
           <span class="text-body text-primary flex items-center gap-2 md:text-sm">

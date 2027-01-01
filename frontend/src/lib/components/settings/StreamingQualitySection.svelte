@@ -83,9 +83,11 @@
 <GroupedList.Section
   headingLevel={2}
   header="Transcoding"
-  footer={transcodingDisabled
-    ? 'Inactive while both cellular and Wi-Fi quality are set to Original.'
-    : undefined}
+  footer={
+    transcodingDisabled
+      ? 'Inactive while both cellular and Wi-Fi quality are set to Original.'
+      : undefined
+  }
 >
   <SwitchRow
     label="Skip transcoding for smaller files"
@@ -99,9 +101,11 @@
 <GroupedList.Section
   headingLevel={2}
   header="Network"
-  footer={networkKind === 'unknown'
-    ? 'This browser does not report whether you are on Wi-Fi or cellular. Turn on the override above to stream at your cellular bitrate.'
-    : 'Preferences are saved per device and apply to upcoming tracks in your queue.'}
+  footer={
+    networkKind === 'unknown'
+      ? 'This browser does not report whether you are on Wi-Fi or cellular. Turn on the override above to stream at your cellular bitrate.'
+      : 'Preferences are saved per device and apply to upcoming tracks in your queue.'
+  }
 >
   {#if networkKind !== 'unknown'}
     <GroupedList.Row
@@ -111,9 +115,11 @@
   {/if}
   <SwitchRow
     label="Use cellular quality on this device"
-    sublabel={networkKind === 'unknown'
-      ? 'Manual override when network type is unavailable'
-      : 'Force cellular bitrate even while on Wi-Fi'}
+    sublabel={
+      networkKind === 'unknown'
+        ? 'Manual override when network type is unavailable'
+        : 'Force cellular bitrate even while on Wi-Fi'
+    }
     checked={cellularOverride}
     onCheckedChange={(checked) => playbackQualityStore.setCellularOverride(checked)}
   />

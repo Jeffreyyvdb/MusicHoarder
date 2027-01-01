@@ -1206,9 +1206,11 @@
       previewSrc={streamUrl ?? getSongVideoStreamUrl(songId)}
       offsetS={offsetMs / 1000}
       {syncedLyrics}
-      lyrics={onToggleLyrics && (!housing || expanded)
-        ? { visible: lyricsVisible, availability: lyricsKey, toggle: onToggleLyrics }
-        : null}
+      lyrics={
+        onToggleLyrics && (!housing || expanded)
+          ? { visible: lyricsVisible, availability: lyricsKey, toggle: onToggleLyrics }
+          : null
+      }
       pip={pipSupported ? { active: pipActive, toggle: togglePip } : null}
       onToggleFullscreen={!housing || expanded ? toggleFullscreen : null}
       onTogglePlayback={togglePlayback}

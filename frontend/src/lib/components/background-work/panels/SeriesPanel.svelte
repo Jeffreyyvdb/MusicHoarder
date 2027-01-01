@@ -77,8 +77,10 @@
   <div class="min-h-[6.5rem] md:min-h-[4rem]" aria-hidden="true">
     {#if readout}
       <p class="text-footnote text-muted-foreground md:text-xs">
-        {readout.when}{#if readout.total}{' '}·
-          <span class="text-foreground font-semibold tabular-nums">{readout.total}</span> total{/if}
+        {readout.when}{#if readout.total}
+          {' '}·
+          <span class="text-foreground font-semibold tabular-nums">{readout.total}</span> total
+        {/if}
       </p>
       <ul class="mt-0.5 flex flex-col gap-0.5 md:flex-row md:flex-wrap md:gap-x-4">
         {#each readout.rows as row, i (row.key)}
@@ -207,9 +209,11 @@
           <span
             class="text-caption-2 text-muted-foreground absolute whitespace-nowrap tabular-nums"
             style:left="{centre(tick.index)}%"
-            style:transform={tick.index === ticks[0]?.index && centre(tick.index) < 12
-              ? 'translateX(-30%)'
-              : 'translateX(-50%)'}
+            style:transform={
+              tick.index === ticks[0]?.index && centre(tick.index) < 12
+                ? 'translateX(-30%)'
+                : 'translateX(-50%)'
+            }
           >
             {tick.label}
           </span>
@@ -239,7 +243,9 @@
 
   {#snippet table()}
     <table>
-      <caption>{panel.title}</caption>
+      <caption>
+        {panel.title}
+      </caption>
       <thead>
         <tr>
           <th scope="col">{panel.bucket === 'hour' ? 'Hour' : 'Day'}</th>

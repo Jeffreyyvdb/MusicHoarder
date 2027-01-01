@@ -628,7 +628,9 @@
 <!-- ── Pieces shared by both widths ───────────────────────────────────────────────── -->
 
 {#snippet statusDot(tone: 'warn' | 'info' | 'err' | 'ok')}
-  <span class={cn('size-2 shrink-0 rounded-full md:size-1.5', STATUS_DOT[tone])} aria-hidden="true"
+  <span
+    class={cn('size-2 shrink-0 rounded-full md:size-1.5', STATUS_DOT[tone])}
+    aria-hidden="true"
   ></span>
 {/snippet}
 
@@ -653,7 +655,7 @@
       >
         <div class="min-w-0 flex-1 truncate">
           <span class="font-semibold">{activeItem.album}</span>
-          <span class="text-muted-foreground"> · {activeItem.artist}</span>
+          <span class="text-muted-foreground">· {activeItem.artist}</span>
         </div>
         <span class="text-muted-foreground shrink-0 tabular-nums">{activeItem.count}</span>
       </div>
@@ -671,7 +673,7 @@
         >
           <div id="{listUid}-album-{item.groupIndex}" class="min-w-0 flex-1 truncate">
             <span class="font-semibold">{item.album}</span>
-            <span class="text-muted-foreground"> · {item.artist}</span>
+            <span class="text-muted-foreground">· {item.artist}</span>
           </div>
           <span class="text-muted-foreground shrink-0 tabular-nums">{item.count}</span>
         </div>
@@ -726,9 +728,7 @@
   >
     <CheckCheck /> Bulk approve…
   </DropdownMenu.Item>
-  <DropdownMenu.Item onSelect={() => void loadQueue()}>
-    <RefreshCw /> Refresh
-  </DropdownMenu.Item>
+  <DropdownMenu.Item onSelect={() => void loadQueue()}><RefreshCw /> Refresh</DropdownMenu.Item>
 {/snippet}
 
 {#snippet desktopActions()}
@@ -878,9 +878,11 @@
 
       <GroupedList.Section
         header="Candidates"
-        footer={canDecide
-          ? 'Pick a provider’s answer, or edit the tags below.'
-          : 'Look at every provider’s answer. The demo is read-only, so it cannot save a choice.'}
+        footer={
+          canDecide
+            ? 'Pick a provider’s answer, or edit the tags below.'
+            : 'Look at every provider’s answer. The demo is read-only, so it cannot save a choice.'
+        }
       >
         <CandidateGrid
           layout="rows"
@@ -943,10 +945,11 @@
         busy={actionLoading}
         data-queue-focus="accept"
       >
-        {#if actionLoading}<Loader2 class="size-5 animate-spin" />{:else}<Check
-            class="size-5"
-            strokeWidth={2.5}
-          />{/if}
+        {#if actionLoading}
+          <Loader2 class="size-5 animate-spin" />
+        {:else}
+          <Check class="size-5" strokeWidth={2.5} />
+        {/if}
         <span class="truncate">Accept</span>
       </Button>
     </InboxDecisionBar>
@@ -993,9 +996,11 @@
               </Tooltip.Root>
             </Tooltip.Provider>
           </div>
-          {#if original.subtitle}<div class="text-muted-foreground text-nav-sm truncate">
+          {#if original.subtitle}
+            <div class="text-muted-foreground text-nav-sm truncate">
               {original.subtitle}
-            </div>{/if}
+            </div>
+          {/if}
           {#if !isMember}
             <div class="text-muted-foreground-dim text-nav-xs truncate font-mono">
               {original.fileName}
@@ -1104,7 +1109,13 @@
             >
               <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
               <dl class="space-y-1.5">
-                {#each [['Accept', '⇧A'], ['Skip', 'S'], [rejectLabel, '⇧R']] as [label, key] (key)}
+                {#each
+                  [
+                    ['Accept', '⇧A'],
+                    ['Skip', 'S'],
+                    [rejectLabel, '⇧R']
+                  ] as [label, key] (key)
+                }
                   <div
                     class={cn(
                       'flex items-center justify-between gap-3',
@@ -1149,9 +1160,11 @@
             data-queue-focus="reject"
             class={cn('gap-1.5', !isMember && 'text-destructive-text hover:text-destructive-text')}
           >
-            {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<X
-                class="size-3.5"
-              />{/if}
+            {#if actionLoading}
+              <Loader2 class="size-3.5 animate-spin" />
+            {:else}
+              <X class="size-3.5" />
+            {/if}
             {rejectLabel}
           </Button>
           <Button
@@ -1169,10 +1182,11 @@
             data-queue-focus="accept"
             class="gap-1.5"
           >
-            {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<Check
-                class="size-3.5"
-                strokeWidth={2}
-              />{/if}
+            {#if actionLoading}
+              <Loader2 class="size-3.5 animate-spin" />
+            {:else}
+              <Check class="size-3.5" strokeWidth={2} />
+            {/if}
             Accept
           </Button>
         </div>

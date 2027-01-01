@@ -484,13 +484,15 @@
               <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
               <div
                 data-lyric-line={i}
-                data-lyric-state={theater && isTracking
-                  ? isActive
-                    ? 'active'
-                    : isPast
-                      ? 'past'
-                      : 'future'
-                  : undefined}
+                data-lyric-state={
+                  theater && isTracking
+                    ? isActive
+                      ? 'active'
+                      : isPast
+                        ? 'past'
+                        : 'future'
+                    : undefined
+                }
                 class={cn(
                   '-mx-1 flex gap-2 rounded-md px-1 transition-colors duration-300',
                   theater ? 'text-title-1 py-1.5 font-bold sm:py-2' : 'py-0.5',
@@ -518,18 +520,22 @@
                 data-lyric-untimed={timeMs == null || undefined}
                 role={seekable ? 'button' : undefined}
                 tabindex={seekable ? 0 : undefined}
-                aria-label={seekable && timeMs != null && !line.text
-                  ? `Instrumental, ${formatLrcTime(timeMs)}`
-                  : undefined}
+                aria-label={
+                  seekable && timeMs != null && !line.text
+                    ? `Instrumental, ${formatLrcTime(timeMs)}`
+                    : undefined
+                }
                 onclick={onSeek && timeMs != null ? () => seekToLine(timeMs) : undefined}
-                onkeydown={onSeek && timeMs != null
-                  ? (e: KeyboardEvent) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        seekToLine(timeMs);
+                onkeydown={
+                  onSeek && timeMs != null
+                    ? (e: KeyboardEvent) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          seekToLine(timeMs);
+                        }
                       }
-                    }
-                  : undefined}
+                    : undefined
+                }
               >
                 {#if !theater}
                   <span

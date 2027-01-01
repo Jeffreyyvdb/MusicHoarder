@@ -104,9 +104,11 @@
       <div
         role="status"
         aria-live="polite"
-        class={presentation === 'sheet'
-          ? 'text-muted-foreground text-subheadline flex min-h-40 items-center justify-center p-8'
-          : 'text-muted-foreground flex min-h-24 items-center justify-center px-3 py-6 text-sm'}
+        class={
+          presentation === 'sheet'
+            ? 'text-muted-foreground text-subheadline flex min-h-40 items-center justify-center p-8'
+            : 'text-muted-foreground flex min-h-24 items-center justify-center px-3 py-6 text-sm'
+        }
       >
         Loading account…
       </div>
@@ -199,9 +201,11 @@
             {...props}
             type="button"
             aria-label={label}
-            title={info.isChunkError
-              ? 'Account menu failed to load — click to retry or reload the app'
-              : 'Account menu failed to load — click to retry'}
+            title={
+              info.isChunkError
+                ? 'Account menu failed to load — click to retry or reload the app'
+                : 'Account menu failed to load — click to retry'
+            }
             onclick={(e) => {
               if (e.defaultPrevented) return;
               if (typeof props.onclick === 'function') {

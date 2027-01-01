@@ -76,9 +76,11 @@
   <div class="flex flex-col gap-4 px-4 pt-1 pb-2">
     <div class="bg-card flex items-start gap-3 rounded-xl p-4">
       <div
-        class={fits
-          ? 'bg-primary/12 text-primary mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
-          : 'bg-warning/15 text-warning-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'}
+        class={
+          fits
+            ? 'bg-primary/12 text-primary mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
+            : 'bg-warning/15 text-warning-text mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full'
+        }
       >
         {#if fits}
           <HardDrive class="size-[18px]" />
@@ -87,9 +89,7 @@
         {/if}
       </div>
       <div class="min-w-0">
-        <h3 class="text-headline text-foreground tabular-nums">
-          About {formatBytesShort(bytes)}
-        </h3>
+        <h3 class="text-headline text-foreground tabular-nums">About {formatBytesShort(bytes)}</h3>
         <p class="text-footnote text-muted-foreground mt-1 leading-relaxed tabular-nums">
           {formatSongCount(plan.songs.length)} to download over Wi-Fi.
           {#if freeBytes !== null}

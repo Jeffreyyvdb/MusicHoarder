@@ -789,9 +789,11 @@
             icon={PROVENANCE_ICON[provenanceGroup.reason]}
             label={provenanceGroup.label}
             value={provenanceTrack?.atUtc ? formatDate(provenanceTrack.atUtc) : undefined}
-            title={provenanceTrack?.atUtc
-              ? `${provenanceTrack.atLabel} ${formatDate(provenanceTrack.atUtc)}`
-              : undefined}
+            title={
+              provenanceTrack?.atUtc
+                ? `${provenanceTrack.atLabel} ${formatDate(provenanceTrack.atUtc)}`
+                : undefined
+            }
           />
           {#each fill?.seeds ?? [] as seed (seed.songId)}
             <GroupedList.Row
@@ -815,18 +817,17 @@
       <GroupedList.Section header="File">{@render rows(fileRows)}</GroupedList.Section>
       {#if song.destinationPath || song.sourcePath || isOwner}
         <GroupedList.Section header="Library">
-          {#if song.destinationPath}{@render copyRow(
+          {#if song.destinationPath}
+            {@render copyRow(
               'Destination path',
               song.destinationPath,
               song.destinationPath,
               'Copy Destination path'
-            )}{/if}
-          {#if song.sourcePath}{@render copyRow(
-              'Source path',
-              song.sourcePath,
-              song.sourcePath,
-              'Copy Source path'
-            )}{/if}
+            )}
+          {/if}
+          {#if song.sourcePath}
+            {@render copyRow('Source path', song.sourcePath, song.sourcePath, 'Copy Source path')}
+          {/if}
           {#if isOwner}
             <GroupedList.Row
               onclick={() => (editOpen = true)}
@@ -884,15 +885,17 @@
       </GroupedList.Section>
 
       <GroupedList.Section
-        header={attemptRows.length
-          ? `${attemptRows.length} provider ${attemptRows.length === 1 ? 'attempt' : 'attempts'}`
-          : 'Provider attempts'}
+        header={
+          attemptRows.length
+            ? `${attemptRows.length} provider ${attemptRows.length === 1 ? 'attempt' : 'attempts'}`
+            : 'Provider attempts'
+        }
       >
         {#if detailLoading}
           <GroupedList.Row label="Loading provider attempts…">
-            {#snippet trailing()}<Loader2
-                class="text-muted-foreground size-4 animate-spin"
-              />{/snippet}
+            {#snippet trailing()}
+              <Loader2 class="text-muted-foreground size-4 animate-spin" />
+            {/snippet}
           </GroupedList.Row>
         {:else if detailError}
           <LoadErrorState
@@ -908,12 +911,16 @@
         {:else}
           {#each attemptRows as row (row.key)}
             <GroupedList.Row
-              label={row.matched
-                ? `${row.title || '(untitled)'}${row.artist ? ` — ${row.artist}` : ''}`
-                : (row.error ?? attemptWord(row.status))}
-              sublabel={row.matched
-                ? `${row.source}${row.album ? ` · ${row.album}${row.year ? `, ${row.year}` : ''}` : ''}`
-                : row.source}
+              label={
+                row.matched
+                  ? `${row.title || '(untitled)'}${row.artist ? ` — ${row.artist}` : ''}`
+                  : (row.error ?? attemptWord(row.status))
+              }
+              sublabel={
+                row.matched
+                  ? `${row.source}${row.album ? ` · ${row.album}${row.year ? `, ${row.year}` : ''}` : ''}`
+                  : row.source
+              }
             >
               {#snippet leading()}
                 <span
@@ -995,10 +1002,9 @@
             {songQuality?.graded ? 'Re-grade' : 'Grade now'}
           </span>
           {#snippet trailing()}
-            {#if gradeBusy}<Loader2
-                class="text-muted-foreground size-4 animate-spin"
-                aria-hidden="true"
-              />{/if}
+            {#if gradeBusy}
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+            {/if}
           {/snippet}
         </GroupedList.Row>
         <GroupedList.Row onclick={handleCopyDossier} icon={copied ? Check : Copy}>
@@ -1015,11 +1021,13 @@
       </GroupedList.Section>
 
       <GroupedList.Section
-        footer={soulseekConfigured
-          ? (upgradeError ??
-            upgradeTerminalNote ??
-            'Find better quality searches Soulseek for a higher-quality copy and swaps it in place.')
-          : undefined}
+        footer={
+          soulseekConfigured
+            ? (upgradeError ??
+              upgradeTerminalNote ??
+              'Find better quality searches Soulseek for a higher-quality copy and swaps it in place.')
+            : undefined
+        }
       >
         <GroupedList.Row
           onclick={handleEnrichNow}
@@ -1077,13 +1085,15 @@
         <GroupedList.Row
           onclick={() => (confirmResetOpen = true)}
           busy={resetState === 'loading'}
-          label={resetState === 'loading'
-            ? 'Resetting…'
-            : resetState === 'success'
-              ? 'Metadata reset'
-              : resetState === 'error'
-                ? 'Reset failed'
-                : 'Reset metadata'}
+          label={
+            resetState === 'loading'
+              ? 'Resetting…'
+              : resetState === 'success'
+                ? 'Metadata reset'
+                : resetState === 'error'
+                  ? 'Reset failed'
+                  : 'Reset metadata'
+          }
           destructive={resetState !== 'success'}
         >
           {#snippet trailing()}

@@ -1012,9 +1012,11 @@
       disabled={downloadingNow}
       title="Put every failed or not-found item back in the queue so the next download retries it"
     >
-      {#if retryingFailed}<Loader2 class="size-4 animate-spin" />{:else}<RotateCw
-          class="size-4"
-        />{/if}
+      {#if retryingFailed}
+        <Loader2 class="size-4 animate-spin" />
+      {:else}
+        <RotateCw class="size-4" />
+      {/if}
       <span class="text-nav-sm">Retry failed</span>
     </Button>
     {#if admin}
@@ -1026,9 +1028,11 @@
         disabled={downloadDisabled}
         title={downloadsDisabledTitle}
       >
-        {#if triggering || downloadingNow}<Loader2 class="size-4 animate-spin" />{:else}<Download
-            class="size-4"
-          />{/if}
+        {#if triggering || downloadingNow}
+          <Loader2 class="size-4 animate-spin" />
+        {:else}
+          <Download class="size-4" />
+        {/if}
         <!-- Sized for a three-digit "Downloading 000…" from the start: the run's status arrives
              after the page, and the label growing then pushed Retry failed and the title aside. -->
         <span class="text-nav-sm inline-grid text-center tabular-nums">
@@ -1230,20 +1234,26 @@
           <EmptyState
             icon={Heart}
             title="No wishlist items yet"
-            hint={canRequest
-              ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
-              : 'Requested tracks and followed playlists show up here.'}
-            action={canRequest
-              ? {
-                  label: 'Add from link',
-                  icon: Link2,
-                  variant: 'default',
-                  onclick: () => addLinkDialog.open()
-                }
-              : undefined}
-            secondaryActions={canRequest
-              ? [{ label: 'Import a list', icon: FileUp, onclick: () => importListDialog.open() }]
-              : []}
+            hint={
+              canRequest
+                ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
+                : 'Requested tracks and followed playlists show up here.'
+            }
+            action={
+              canRequest
+                ? {
+                    label: 'Add from link',
+                    icon: Link2,
+                    variant: 'default',
+                    onclick: () => addLinkDialog.open()
+                  }
+                : undefined
+            }
+            secondaryActions={
+              canRequest
+                ? [{ label: 'Import a list', icon: FileUp, onclick: () => importListDialog.open() }]
+                : []
+            }
           />
         {/if}
       </div>
@@ -1358,10 +1368,11 @@
               <!-- The More menu's "Check albums now", beside the switch it belongs to. -->
               <GroupedList.Row busy={completionRunning} onclick={onRunCompletionNow}>
                 <span class="text-body text-primary flex items-center gap-2">
-                  {#if completionRunning}<Loader2
-                      class="size-4 animate-spin"
-                      aria-hidden="true"
-                    />{:else}<Disc3 class="size-4" aria-hidden="true" />{/if}
+                  {#if completionRunning}
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                  {:else}
+                    <Disc3 class="size-4" aria-hidden="true" />
+                  {/if}
                   Check albums now
                 </span>
               </GroupedList.Row>
@@ -1505,11 +1516,13 @@
             class="bg-muted text-muted-foreground flex size-10 items-center justify-center rounded-sm"
             aria-hidden="true"
           >
-            {#if source.sourceType === 'LikedSongs'}<Heart
-                class="size-5"
-              />{:else if source.provider === 'youtube'}<ListVideo class="size-5" />{:else}<Music
-                class="size-5"
-              />{/if}
+            {#if source.sourceType === 'LikedSongs'}
+              <Heart class="size-5" />
+            {:else if source.provider === 'youtube'}
+              <ListVideo class="size-5" />
+            {:else}
+              <Music class="size-5" />
+            {/if}
           </span>
         {/if}
       {/snippet}
@@ -1553,10 +1566,15 @@
   >
     {#if item.status === 'Downloaded' && item.downloadedSongId != null}
       <CircleCheck class="text-primary size-4" aria-hidden="true" />
-    {:else if item.status === 'Downloading' || (item.status === 'Downloaded' && item.downloadedSongId == null)}
+    {:else if
+      item.status === 'Downloading' ||
+      (item.status === 'Downloaded' && item.downloadedSongId == null)
+    }
       <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
     {:else}
-      <span class="size-2 shrink-0 rounded-full {statusDotClass(item.status)}" aria-hidden="true"
+      <span
+        class="size-2 shrink-0 rounded-full {statusDotClass(item.status)}"
+        aria-hidden="true"
       ></span>
     {/if}
     {statusWord(item)}<span aria-hidden="true">&nbsp;·</span>
@@ -1630,7 +1648,7 @@
               {@const why = describeDownloadError(item.lastError)}
               <p class="text-footnote mt-0.5 md:text-xs">
                 <span class="text-destructive-text">{why.summary}</span>
-                {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
+                {#if why.next}<span class="text-muted-foreground">{why.next}</span>{/if}
               </p>
             {/if}
             {#if item.providerAttempts && item.providerAttempts.length > 0}
@@ -1657,7 +1675,8 @@
                   Details
                 </summary>
                 <pre
-                  class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+                  class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap"
+                  >{item.lastError}</pre>
               </details>
             {/if}
           {:else if item.lastError}
@@ -1667,15 +1686,15 @@
         {#if item.status === 'Failed'}
           <div class="text-footnote text-muted-foreground mt-0.5 truncate md:text-xs">
             {#if item.nextAttemptAtUtc}
-              Retries automatically {formatRelativeFuture(
-                item.nextAttemptAtUtc
-              )}{item.attemptCount > 0
+              Retries automatically
+              {formatRelativeFuture(item.nextAttemptAtUtc)}{item.attemptCount > 0
                 ? ` · ${item.attemptCount} attempt${item.attemptCount === 1 ? '' : 's'} so far`
                 : ''}
             {:else}
               No more automatic retries{item.attemptCount > 0
                 ? ` after ${item.attemptCount} attempt${item.attemptCount === 1 ? '' : 's'}`
-                : ''} — press Retry to try again
+                : ''}
+              — press Retry to try again
             {/if}
           </div>
         {/if}
@@ -1758,9 +1777,11 @@
         <Badge
           glass={false}
           class="{statusBadgeClass(item.status)} gap-1.5"
-          title={item.status === 'Downloaded' && songId == null
-            ? 'Downloaded — being added to your library'
-            : undefined}
+          title={
+            item.status === 'Downloaded' && songId == null
+              ? 'Downloaded — being added to your library'
+              : undefined
+          }
         >
           <span class="size-1.5 shrink-0 rounded-full {statusDotClass(item.status)}"></span>
           {statusWord(item)}

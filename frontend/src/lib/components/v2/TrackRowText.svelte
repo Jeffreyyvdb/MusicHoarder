@@ -44,7 +44,7 @@
 
 <span class="flex min-w-0 flex-1 flex-col">
   <span class={cn('text-body truncate md:text-sm', loaded && 'text-primary')}>
-    {#if loaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
+    {#if loaded}<span class="sr-only">Now playing,</span>{/if}{titleOf(song)}
   </span>
   <span class="text-subheadline text-muted-foreground flex min-w-0 items-center gap-1.5 md:text-xs">
     {#if needsReview}
