@@ -498,7 +498,7 @@ public sealed class MemberRequestTests
     {
         await using var db = NewContext(MemberUser);
         var result = await ImportEndpoints.ImportTrack(
-            new ImportTrackRequest(null, "Private Track", "Artist", null, null, null, null, null, VideoUrl, null),
+            new ImportTrackRequest("Private Track", "Artist", null, null, null, null, null, VideoUrl, null),
             db, new TestCurrentUserAccessor(MemberUser), new JobManager(), new FakeDeezerCatalogService(),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
             {
@@ -607,7 +607,7 @@ public sealed class MemberRequestTests
         MusicHoarderDbContext db, CurrentUser caller, JobManager jobs, bool? downloadMusicVideo = null,
         string? coverUrl = null, string? spotifyTrackId = null) =>
         ImportEndpoints.ImportTrack(
-            new ImportTrackRequest(Source: null, Title: "Around the World", Artist: "Daft Punk", Album: "Homework",
+            new ImportTrackRequest(Title: "Around the World", Artist: "Daft Punk", Album: "Homework",
                 DurationMs: 200_000, CoverUrl: coverUrl, SpotifyTrackId: spotifyTrackId, Isrc: null,
                 SourceUrl: spotifyTrackId is null ? VideoUrl : null, DownloadMusicVideo: downloadMusicVideo),
             db, new TestCurrentUserAccessor(caller), jobs, new FakeDeezerCatalogService(),

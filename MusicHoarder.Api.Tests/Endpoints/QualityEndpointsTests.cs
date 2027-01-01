@@ -186,26 +186,26 @@ public class QualityEndpointsTests
     }
 
     [Fact]
-    public async Task GetOverview_RanksWrongThenQuestionableFirst_EvenBehindManyUngradeable()
+    public async Task GetSongs_RanksWrongThenQuestionableFirst_EvenBehindManyUngradeable()
     {
-        // Regression: Ungradeable is 0 in the enum, so ordering by the number filled all 50
-        // worst-offender slots with it and the Inbox's AI-flagged queue read 0.
+        // Regression: Ungradeable is 0 in the enum, so ordering by the number filled the
+        // first page with it.
         using var db = NewContext();
         var n = AddGraded(db, 1, 60, SongQualityVerdict.Ungradeable, 0);
         n = AddGraded(db, n, 3, SongQualityVerdict.Wrong, 30, scoreStep: -10);        // 30, 20, 10
         n = AddGraded(db, n, 2, SongQualityVerdict.Questionable, 50, scoreStep: -5);  // 50, 45
         AddGraded(db, n, 5, SongQualityVerdict.Good, 80);
 
-        var result = await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None);
+        var result = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, take: 50);
 
-        var worst = Read<List<object>>(result, "worstOffenders");
+        var worst = Read<List<object>>(result, "items");
         Assert.Equal(50, worst.Count);
         Assert.Equal(
             ["Wrong", "Wrong", "Wrong", "Questionable", "Questionable", "Good", "Good", "Good", "Good", "Good"],
             worst.Take(10).Select(r => Prop<string>(r, "verdict")));
         Assert.Equal([10, 20, 30, 45, 50], worst.Take(5).Select(r => Prop<int>(r, "score")));
         Assert.All(worst.Skip(10), r => Assert.Equal("Ungradeable", Prop<string>(r, "verdict")));
-        Assert.Equal(5, Read<int>(result, "aiFlaggedCount"));
+        Assert.Equal(5, Read<int>(await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None), "aiFlaggedCount"));
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public class QualityEndpointsTests
         var result = await QualityEndpoints.GetSongs(
             db, Opts(), CancellationToken.None, category: "wrong-or-questionable");
 
-        // All 70 — not capped at the overview's 50 — and the same figure the overview reports.
+        // All 70 — and the same figure the overview reports.
         Assert.Equal(70, Read<int>(result, "total"));
         var items = Read<List<object>>(result, "items");
         Assert.Equal(70, items.Count);

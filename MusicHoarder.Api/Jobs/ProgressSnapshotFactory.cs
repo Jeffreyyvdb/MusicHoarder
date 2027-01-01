@@ -15,7 +15,7 @@ public static class ProgressSnapshotFactory
     /// pages that read them are open to every account.
     /// </summary>
     public static ProgressSnapshot Idle { get; } = new(
-        "Idle", null, null, null, true, 0, 0, 0, 0, 0, 0, 0, IdleStep, IdleStep, IdleStep, IdleStep, 0, IdleStep);
+        "Idle", true, 0, 0, 0, 0, 0, 0, 0, IdleStep, IdleStep, IdleStep, IdleStep, 0, IdleStep);
 
     public static ProgressSnapshot Create(
         JobManager jobManager,
@@ -65,9 +65,6 @@ public static class ProgressSnapshotFactory
 
         return new ProgressSnapshot(
             statusLabel,
-            null,
-            null,
-            null,
             !anyRunning,
             discovered,
             scanned,

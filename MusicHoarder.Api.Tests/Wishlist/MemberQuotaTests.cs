@@ -534,7 +534,7 @@ public sealed class MemberQuotaTests
         var deezer = new FakeDeezerCatalogService();
         deezer.TracksById[deezerId] = new DeezerCatalogTrack(deezerId, "Harder, Better, Faster, Stronger", "Daft Punk", "Discovery", 2001, 4, 224_000, "GBDUW0000059");
         return ImportEndpoints.ImportTrack(
-            new ImportTrackRequest(Source: null, Title: null, Artist: null, Album: null, DurationMs: null, CoverUrl: null,
+            new ImportTrackRequest(Title: null, Artist: null, Album: null, DurationMs: null, CoverUrl: null,
                 SpotifyTrackId: null, Isrc: null, SourceUrl: null, DeezerTrackId: deezerId),
             db, new TestCurrentUserAccessor(caller), new JobManager(), deezer,
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions

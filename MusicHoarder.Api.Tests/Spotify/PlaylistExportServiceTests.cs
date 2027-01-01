@@ -868,12 +868,6 @@ public class PlaylistExportServiceTests
             return await inner.UpsertMatchesForTracksAsync(tracks, source, preloadedIndex, ct);
         }
 
-        public Task<SpotifyComparisonResponse> CompareAsync(int offset = 0, int limit = 50, ComparisonMatchStatus? matchStatus = null, CancellationToken ct = default) =>
-            inner.CompareAsync(offset, limit, matchStatus, ct);
-
-        public Task<SpotifyComparisonSummaryResponse> GetSummaryAsync(CancellationToken ct = default) =>
-            inner.GetSummaryAsync(ct);
-
         public Task<IReadOnlyList<SpotifyTrackItem>> AttachLibraryMatchesAsync(IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct = default) =>
             inner.AttachLibraryMatchesAsync(tracks, ct);
 

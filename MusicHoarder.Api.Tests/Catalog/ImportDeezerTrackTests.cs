@@ -30,7 +30,7 @@ public class ImportDeezerTrackTests
 
     private static ImportTrackRequest Body(string? deezerId, string? title = null, string? artist = null, string? album = null,
         string? isrc = null, int? durationMs = null, string? coverUrl = null, string? spotify = null) =>
-        new(Source: null, Title: title, Artist: artist, Album: album, DurationMs: durationMs, CoverUrl: coverUrl,
+        new(Title: title, Artist: artist, Album: album, DurationMs: durationMs, CoverUrl: coverUrl,
             SpotifyTrackId: spotify, Isrc: isrc, SourceUrl: null, DeezerTrackId: deezerId);
 
     [Fact]

@@ -91,7 +91,7 @@ public class NonAdminInstanceStateTests
         var overview = (await Get(Caller("admin"), "/overview")).Body;
         Assert.Contains(SourceDir, overview);
         Assert.Contains(DestDir, overview);
-        Assert.Contains(":7654", overview);
+        Assert.Contains("\"status\":\"running\"", overview);
         Assert.Contains(SourceDir, (await Get(Caller("admin"), "/library/directory-tree")).Body);
         Assert.Contains(":7654", (await Get(Caller("admin"), "/api/enrichment/status")).Body);
         Assert.Contains(":7654", (await Get(Caller("admin"), "/api/enrichment/progress")).Body);

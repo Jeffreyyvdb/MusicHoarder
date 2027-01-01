@@ -153,14 +153,19 @@ public static class QualityEndpoints
             .ToListAsync(ct);
     }
 
-    private record WorstOffenderResponse
+    private sealed record SongRowResponse
     {
-        public WorstOffenderResponse(GradeRowDto r) =>
+        public SongRowResponse(GradeRowDto r, string currentModel)
+        {
             (SongId, FileName, SourcePath, Artist, Title, Album, Score, Verdict, Summary,
                 Issues, EnrichmentStatusAtGrade, DestinationPathPreview, GradedAtUtc) =
             (r.SongId, r.FileName, r.SourcePath, r.Artist, r.Title, r.Album, r.Score,
                 r.Verdict.ToString(), r.Summary, GradingIssueJson.Parse(r.IssuesJson),
                 r.EnrichmentStatusAtGrade, r.DestinationPathPreview, r.GradedAtUtc);
+            DismissedAtUtc = r.DismissedAtUtc;
+            Bucket = QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict).Name();
+            IsOutdated = GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel);
+        }
 
         public int SongId { get; }
         public string FileName { get; }
@@ -175,25 +180,12 @@ public static class QualityEndpoints
         public string? EnrichmentStatusAtGrade { get; }
         public string? DestinationPathPreview { get; }
         public DateTime GradedAtUtc { get; }
-    }
-
-    private sealed record SongRowResponse : WorstOffenderResponse
-    {
-        public SongRowResponse(GradeRowDto r, string currentModel) : base(r)
-        {
-            DismissedAtUtc = r.DismissedAtUtc;
-            Bucket = QualityBuckets.Classify(r.EnrichmentStatusAtGrade, r.Verdict).Name();
-            IsOutdated = GradeFreshness.IsSongGradeOutdated(r.PromptVersion, r.Model, currentModel);
-        }
-
         public DateTime? DismissedAtUtc { get; }
         public string Bucket { get; }
         public bool IsOutdated { get; }
     }
 
-    private static object ToWorstOffender(GradeRowDto r) => new WorstOffenderResponse(r);
-
-    // The worst-offender shape plus the workbench bucket, for the AI-quality master list.
+    // A graded song plus its workbench bucket, for the AI-quality master list.
     private static object ToSongRow(GradeRowDto r, string currentModel) => new SongRowResponse(r, currentModel);
 
     private static (string Category, int Offset, int PageSize) NormalizeSongsPaging(
@@ -460,9 +452,6 @@ public static class QualityEndpoints
             .CountAsync(ct));
         if (dbFactory is null)
             await gradeableRead;
-        var worstRead = OnOwnContext(own => BuildSongsPageQuery(own, "all", skip: 0, take: 50).ToListAsync(ct));
-        if (dbFactory is null)
-            await worstRead;
 
         QualityAggregate agg;
         int flagged, silent, verified, outdatedCount, gradeableGradedCount, aiFlaggedCount;
@@ -532,7 +521,6 @@ public static class QualityEndpoints
             verifiedCleanCount = verified,
             outdatedCount,
             aiFlaggedCount,
-            worstOffenders = (await worstRead).Select(ToWorstOffender).ToList(),
         });
     }
 

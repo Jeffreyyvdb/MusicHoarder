@@ -192,7 +192,6 @@ export function createAddFromUrlController(deps: AddFromUrlControllerDeps) {
     deps.setError(null);
     try {
       const res = await deps.importTrack({
-        source: r.source,
         title: trimmedTitle,
         artist: deps.getArtist().trim(),
         album: deps.getAlbum().trim() || undefined,
