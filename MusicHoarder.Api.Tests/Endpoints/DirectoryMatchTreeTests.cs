@@ -163,26 +163,6 @@ public class DirectoryMatchTreeTests
     }
 
     [Fact]
-    public void SourceRootFor_starts_the_demo_account_at_its_own_media_folder()
-    {
-        var options = new MusicEnricherOptions { SourceDirectory = "/root/music", DemoMediaDirectory = "/root/music-demo" };
-
-        var demoRoot = DashboardEndpoints.SourceRootFor(TestCurrentUserAccessor.DemoUser, options);
-        var tree = DashboardEndpoints.BuildMatchTree(
-            [Row("/root/music-demo/Frank Ocean/channel ORANGE/Bad Religion.flac", EnrichmentStatus.Matched)], demoRoot);
-
-        Assert.Equal("Frank Ocean", tree.Children.Single().Path);
-        Assert.Equal(
-            "/root/music-demo/Frank Ocean",
-            EnrichmentEndpoints.ResolveFolderPrefix(demoRoot, tree.Children.Single().Path));
-        Assert.Equal("/root/music", DashboardEndpoints.SourceRootFor(TestCurrentUserAccessor.OwnerUser, options));
-        Assert.Equal("/root/music", DashboardEndpoints.SourceRootFor(TestCurrentUserAccessor.FriendUser, options));
-        Assert.Equal(
-            "/root/music",
-            DashboardEndpoints.SourceRootFor(TestCurrentUserAccessor.DemoUser, new MusicEnricherOptions { SourceDirectory = "/root/music" }));
-    }
-
-    [Fact]
     public async Task GetDirectoryFiles_ReturnsOnlyDirectChildren_AcrossRootNestedAndSpecialCharacterPaths()
     {
         var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -222,7 +202,7 @@ public class DirectoryMatchTreeTests
         await using var db = new MusicHoarderDbContext(dbOptions, owner);
 
         // Subfolder without trailing slash: excludes nested "Donda/nested.mp3", sibling "Kanye West/sibling.mp3", and deleted rows.
-        var kanyePayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("Kanye", db, opts, owner));
+        var kanyePayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("Kanye", db, opts));
         Assert.Equal("Kanye", kanyePayload["Path"]?.GetValue<string>());
         Assert.Equal(2, kanyePayload["Count"]?.GetValue<int>());
         var kanyeFiles = kanyePayload["Files"]!.AsArray();
@@ -232,11 +212,11 @@ public class DirectoryMatchTreeTests
         Assert.Equal(0.91, kanyeFiles[0]!["MatchConfidence"]?.GetValue<double>());
 
         // Trailing slash on path produces identical direct-child matches.
-        var kanyeSlashPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("Kanye/", db, opts, owner));
+        var kanyeSlashPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("Kanye/", db, opts));
         Assert.Equal(2, kanyeSlashPayload["Count"]?.GetValue<int>());
 
         // Root folder (path = null and path = "") returns only direct files under /music.
-        var rootNullPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles(null, db, opts, owner));
+        var rootNullPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles(null, db, opts));
         Assert.Equal(string.Empty, rootNullPayload["Path"]?.GetValue<string>());
         Assert.Equal(2, rootNullPayload["Count"]?.GetValue<int>());
         Assert.Equal(
@@ -246,13 +226,13 @@ public class DirectoryMatchTreeTests
         Assert.Equal("/dest/root_b.mp3", rootNullPayload["Files"]![1]!["DestinationPath"]?.GetValue<string>());
 
         // Special characters (% and _) must not act as wildcards.
-        var specialPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("100%_hits", db, opts, owner));
+        var specialPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("100%_hits", db, opts));
         Assert.Equal(1, specialPayload["Count"]?.GetValue<int>());
         Assert.Equal("direct.flac", specialPayload["Files"]![0]!["FileName"]?.GetValue<string>());
 
         // Empty-prefix root query returns only bare filenames with no slash.
         var emptyOpts = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "" });
-        var bareRootPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, emptyOpts, owner));
+        var bareRootPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, emptyOpts));
         Assert.Equal(1, bareRootPayload["Count"]?.GetValue<int>());
         Assert.Equal("bare_file.mp3", bareRootPayload["Files"]![0]!["FileName"]?.GetValue<string>());
     }

@@ -140,7 +140,7 @@ public sealed class ChatService(
             .Where(m => lastIds.Contains(m.Id))
             .ToListAsync(ct);
         var projected = (await ProjectAsync(me, lastMessages, ct)).ToDictionary(m => m.ConversationId);
-        var unread = await UnreadCountsAsync(me.Id, ids, ct);
+        var unread = await UnreadCountsAsync(db, me.Id, ids, ct);
 
         var peopleIds = conversations.SelectMany(c => c.Participants.Select(p => p.UserId)).Where(id => id != me.Id).Distinct().ToList();
         var people = await db.Users.AsNoTracking().Where(u => peopleIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct);
@@ -168,14 +168,17 @@ public sealed class ChatService(
     }
 
     /// <summary>Unread messages per conversation: others' messages the viewer can see, after their read mark.</summary>
-    private async Task<Dictionary<Guid, int>> UnreadCountsAsync(Guid me, IReadOnlyList<Guid> conversationIds, CancellationToken ct)
+    /// <param name="conversationIds">The conversations to count, or null for all of them.</param>
+    internal static async Task<Dictionary<Guid, int>> UnreadCountsAsync(
+        MusicHoarderDbContext db, Guid me, IReadOnlyList<Guid>? conversationIds, CancellationToken ct)
     {
         var query =
-            from m in VisibleMessages(me)
+            from m in VisibleMessages(db, me)
             join p in db.ChatParticipants.AsNoTracking() on m.ConversationId equals p.ConversationId
             where p.UserId == me && m.SenderUserId != me && (p.LastReadAtUtc == null || m.CreatedAtUtc > p.LastReadAtUtc)
             select m.ConversationId;
-        query = query.Where(id => conversationIds.Contains(id));
+        if (conversationIds is not null)
+            query = query.Where(id => conversationIds.Contains(id));
 
         return await query
             .GroupBy(id => id)

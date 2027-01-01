@@ -30,8 +30,7 @@ public static class DashboardEndpoints
 
     private static async Task<IResult> GetDirectoryTree(
         MusicHoarderDbContext db,
-        IOptionsMonitor<MusicEnricherOptions> options,
-        ICurrentUserAccessor currentUser)
+        IOptionsMonitor<MusicEnricherOptions> options)
     {
         var rows = await db.Songs
             .Where(s => s.DeletedAtUtc == null)
@@ -47,9 +46,8 @@ public static class DashboardEndpoints
 
         var root = BuildMatchTree(
             rows.Select(r => new MatchTreeRow(r.SourcePath, r.EnrichmentStatus, r.LibraryBuildStatus, r.FileSizeBytes)),
-            SourceRootFor(currentUser.User, options.CurrentValue),
-            expectedLow,
-            rootLabel: currentUser.User?.IsAdmin == true ? null : "/");
+            options.CurrentValue.SourceDirectory,
+            expectedLow);
 
         return Results.Ok(root.ToDto());
     }
@@ -94,11 +92,10 @@ public static class DashboardEndpoints
     internal static async Task<IResult> GetDirectoryFiles(
         string? path,
         MusicHoarderDbContext db,
-        IOptionsMonitor<MusicEnricherOptions> options,
-        ICurrentUserAccessor currentUser)
+        IOptionsMonitor<MusicEnricherOptions> options)
     {
         var prefix = EnrichmentEndpoints.ResolveFolderPrefix(
-            SourceRootFor(currentUser.User, options.CurrentValue), path ?? string.Empty);
+            options.CurrentValue.SourceDirectory, path ?? string.Empty);
         var prefixSlash = prefix.Length == 0 ? string.Empty : prefix + "/";
 
         // Filter directly to the folder's immediate children in SQL so PostgreSQL uses the
@@ -182,12 +179,11 @@ public static class DashboardEndpoints
     internal static DirectoryMatchNode BuildMatchTree(
         IEnumerable<MatchTreeRow> rows,
         string? sourceDirectory,
-        IReadOnlySet<string>? expectedLowPaths = null,
-        string? rootLabel = null)
+        IReadOnlySet<string>? expectedLowPaths = null)
     {
         var sourceRoot = NormalizePath(sourceDirectory);
         var root = new DirectoryMatchNode(
-            rootLabel ?? (string.IsNullOrEmpty(sourceDirectory) ? "/" : sourceDirectory),
+            string.IsNullOrEmpty(sourceDirectory) ? "/" : sourceDirectory,
             string.Empty);
 
         foreach (var row in rows)
@@ -220,15 +216,6 @@ public static class DashboardEndpoints
         foreach (var child in node.Children)
             ApplyExpectedLow(child, paths);
     }
-
-    /// <summary>
-    /// The folder a caller's source paths are shown relative to. The demo account's files live in
-    /// their own folder, outside the library's, so its tree and its folder lookups start there.
-    /// </summary>
-    internal static string SourceRootFor(CurrentUser? user, MusicEnricherOptions options) =>
-        user?.IsDemo == true && !string.IsNullOrWhiteSpace(options.DemoMediaDirectory)
-            ? options.DemoMediaDirectory
-            : options.SourceDirectory;
 
     private static string NormalizePath(string? path)
         => (path ?? string.Empty).Replace('\\', '/').TrimEnd('/');
@@ -526,66 +513,57 @@ public static class DashboardEndpoints
         public int Tracks { get; init; }
     }
 
-    private static readonly string BuiltTopAndDistinctSqlScoped = BuildBuiltTopAndDistinctSql(filterByOwner: true);
-    private static readonly string BuiltTopAndDistinctSqlUnscoped = BuildBuiltTopAndDistinctSql(filterByOwner: false);
-
-    private static string BuildBuiltTopAndDistinctSql(bool filterByOwner)
-    {
-        var ownerPredicate = filterByOwner
-            ? "\n      AND \"OwnerUserId\" = @ownerId"
-            : "";
-
-        return $"""
-            WITH built AS (
-                SELECT
-                    BTRIM(COALESCE("AlbumArtist", "Artist", ''), E' \t\r\n') AS artist_raw,
-                    BTRIM(COALESCE("Album", ''), E' \t\r\n') AS album_raw
-                FROM "Songs"
-                WHERE "DeletedAtUtc" IS NULL{ownerPredicate}
-                  AND "LibraryBuildStatus" = @doneStatus
-                  AND ("DestinationPath" IS NOT NULL OR "AudioAssetId" IS NOT NULL)
-            ),
-            artist_groups AS (
-                SELECT
-                    LOWER(artist_raw) AS k,
-                    MIN(artist_raw COLLATE "C") AS name,
-                    COUNT(*)::int AS tracks
-                FROM built
-                WHERE artist_raw <> ''
-                GROUP BY LOWER(artist_raw)
-            ),
-            album_groups AS (
-                SELECT
-                    LOWER(album_raw) AS ak,
-                    LOWER(artist_raw) AS ark,
-                    MIN(album_raw COLLATE "C") AS album,
-                    MIN(artist_raw COLLATE "C") AS artist,
-                    COUNT(*)::int AS tracks
-                FROM built
-                WHERE album_raw <> ''
-                GROUP BY LOWER(album_raw), LOWER(artist_raw)
-            )
-            (
-                SELECT 'artist' AS "Kind", name AS "Name", '' AS "Artist", tracks AS "Tracks"
-                FROM artist_groups
-                ORDER BY tracks DESC, k COLLATE "C" ASC
-                LIMIT 8
-            )
-            UNION ALL
-            (
-                SELECT 'album' AS "Kind", album AS "Name", artist AS "Artist", tracks AS "Tracks"
-                FROM album_groups
-                ORDER BY tracks DESC, ak COLLATE "C" ASC, ark COLLATE "C" ASC
-                LIMIT 8
-            )
-            UNION ALL
-            SELECT 'distinct_artists' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+    private const string BuiltTopAndDistinctSql = """
+        WITH built AS (
+            SELECT
+                BTRIM(COALESCE("AlbumArtist", "Artist", ''), E' \t\r\n') AS artist_raw,
+                BTRIM(COALESCE("Album", ''), E' \t\r\n') AS album_raw
+            FROM "Songs"
+            WHERE "DeletedAtUtc" IS NULL
+              AND "OwnerUserId" = @ownerId
+              AND "LibraryBuildStatus" = @doneStatus
+              AND ("DestinationPath" IS NOT NULL OR "AudioAssetId" IS NOT NULL)
+        ),
+        artist_groups AS (
+            SELECT
+                LOWER(artist_raw) AS k,
+                MIN(artist_raw COLLATE "C") AS name,
+                COUNT(*)::int AS tracks
+            FROM built
+            WHERE artist_raw <> ''
+            GROUP BY LOWER(artist_raw)
+        ),
+        album_groups AS (
+            SELECT
+                LOWER(album_raw) AS ak,
+                LOWER(artist_raw) AS ark,
+                MIN(album_raw COLLATE "C") AS album,
+                MIN(artist_raw COLLATE "C") AS artist,
+                COUNT(*)::int AS tracks
+            FROM built
+            WHERE album_raw <> ''
+            GROUP BY LOWER(album_raw), LOWER(artist_raw)
+        )
+        (
+            SELECT 'artist' AS "Kind", name AS "Name", '' AS "Artist", tracks AS "Tracks"
             FROM artist_groups
-            UNION ALL
-            SELECT 'distinct_albums' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+            ORDER BY tracks DESC, k COLLATE "C" ASC
+            LIMIT 8
+        )
+        UNION ALL
+        (
+            SELECT 'album' AS "Kind", album AS "Name", artist AS "Artist", tracks AS "Tracks"
             FROM album_groups
-            """;
-    }
+            ORDER BY tracks DESC, ak COLLATE "C" ASC, ark COLLATE "C" ASC
+            LIMIT 8
+        )
+        UNION ALL
+        SELECT 'distinct_artists' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+        FROM artist_groups
+        UNION ALL
+        SELECT 'distinct_albums' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+        FROM album_groups
+        """;
 
     private static async Task<(IReadOnlyList<InsightsTopArtist> TopArtists, IReadOnlyList<InsightsTopAlbum> TopAlbums, int DistinctArtists, int DistinctAlbums)> QueryBuiltTopAndDistinctAsync(
         MusicHoarderDbContext db,
@@ -594,30 +572,14 @@ public static class DashboardEndpoints
         if (db.Database.IsRelational())
         {
             const int doneStatus = (int)LibraryBuildStatus.Done;
-            var ownerId = db.CurrentFilterUserId;
-
-            string sql;
-            object[] parameters;
-            if (ownerId is { } filterOwnerId)
-            {
-                sql = BuiltTopAndDistinctSqlScoped;
-                parameters =
-                [
-                    new NpgsqlParameter<int>("doneStatus", doneStatus),
-                    new NpgsqlParameter<Guid>("ownerId", filterOwnerId),
-                ];
-            }
-            else
-            {
-                sql = BuiltTopAndDistinctSqlUnscoped;
-                parameters =
-                [
-                    new NpgsqlParameter<int>("doneStatus", doneStatus),
-                ];
-            }
+            var ownerId = db.CurrentFilterUserId
+                ?? throw new InvalidOperationException("Insights are read for one signed-in account.");
 
             var rows = await db.Database
-                .SqlQueryRaw<InsightsTopRow>(sql, parameters)
+                .SqlQueryRaw<InsightsTopRow>(
+                    BuiltTopAndDistinctSql,
+                    new NpgsqlParameter<int>("doneStatus", doneStatus),
+                    new NpgsqlParameter<Guid>("ownerId", ownerId))
                 .ToListAsync();
 
             var topArtists = new List<InsightsTopArtist>(8);

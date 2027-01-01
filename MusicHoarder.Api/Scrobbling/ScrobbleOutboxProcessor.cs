@@ -49,20 +49,13 @@ public sealed class ScrobbleOutboxProcessor(
         if (settings is null || !settings.SendNowPlaying || !settings.HasAnyProvider)
             return;
 
-        if (settings.IsLastFmConnected && settings.IsListenBrainzConnected)
-        {
-            await Task.WhenAll(
-                SendLastFmNowPlayingAsync(item, settings.LastFmSessionKey!, ct),
-                SendListenBrainzNowPlayingAsync(item, settings.EffectiveListenBrainzBaseUrl, settings.ListenBrainzToken!, ct));
-        }
-        else if (settings.IsLastFmConnected)
-        {
-            await SendLastFmNowPlayingAsync(item, settings.LastFmSessionKey!, ct);
-        }
-        else if (settings.IsListenBrainzConnected)
-        {
-            await SendListenBrainzNowPlayingAsync(item, settings.EffectiveListenBrainzBaseUrl, settings.ListenBrainzToken!, ct);
-        }
+        await Task.WhenAll(
+            settings.IsLastFmConnected
+                ? SendLastFmNowPlayingAsync(item, settings.LastFmSessionKey!, ct)
+                : Task.CompletedTask,
+            settings.IsListenBrainzConnected
+                ? SendListenBrainzNowPlayingAsync(item, settings.EffectiveListenBrainzBaseUrl, settings.ListenBrainzToken!, ct)
+                : Task.CompletedTask);
     }
 
     private async Task SendLastFmNowPlayingAsync(NowPlayingWorkItem item, string sessionKey, CancellationToken ct)

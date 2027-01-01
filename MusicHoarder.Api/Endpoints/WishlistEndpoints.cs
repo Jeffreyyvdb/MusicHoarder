@@ -386,16 +386,7 @@ public static class WishlistEndpoints
                 // background loop ticks hourly, so without this, turning the feature on looks broken
                 // for up to an hour. Returning the outcome also lets the UI explain a zero result,
                 // which is a perfectly normal one (every album complete, or all of them compilations).
-                var result = await sweep.SweepAsync(ct);
-                return Results.Ok(new
-                {
-                    albumsExamined = result.AlbumsExamined,
-                    tracksQueued = result.TracksQueued,
-                    albumsFilled = result.AlbumsFilled,
-                    albumsSkipped = result.AlbumsSkipped,
-                    albumsAlreadyComplete = result.AlbumsAlreadyComplete,
-                    idleReason = result.IdleReason,
-                });
+                return Results.Ok(await sweep.SweepAsync(ct));
             })
             .WithName("RunAlbumCompletion")
             .WithSummary("Run one album-completion pass now and report what it queued, skipped, or why it did nothing.")

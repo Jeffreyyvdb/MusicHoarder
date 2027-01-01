@@ -1305,24 +1305,14 @@ public class WishlistDownloadProcessor(
             var items = claimed.Where(w => stillFetching.GetValueOrDefault(w.Id) == path).ToList();
             if (items.Count == 0)
                 continue;
-            if (!exists)
-            {
-                foreach (var item in items)
-                {
-                    item.DownloadedFilePath = null;
-                    item.DownloadedSourceId = null;
-                    item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
-                }
-                continue;
-            }
-
             if (read is null)
             {
+                var error = exists ? "The downloaded file could not be read." : "The download could not be moved into place.";
                 foreach (var item in items)
                 {
                     item.DownloadedFilePath = null;
                     item.DownloadedSourceId = null;
-                    item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
+                    item.MarkFailed(error, opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, now);
                 }
                 continue;
             }

@@ -98,7 +98,7 @@ public sealed class ChatPushService(
 
         foreach (var recipient in recipients.Where(r => reachable.Contains(r.UserId)))
         {
-            var unread = await UnreadAsync(db, recipient.UserId, ct);
+            var unread = await ChatService.UnreadCountsAsync(db, recipient.UserId, conversationIds: null, ct);
             var inThisChat = unread.GetValueOrDefault(message.ConversationId);
             await dispatcher.SendAsync(
                 new PushNotification(
@@ -166,18 +166,4 @@ public sealed class ChatPushService(
         var flat = text.ReplaceLineEndings(" ").Trim();
         return flat.Length <= MaxBodyLength ? flat : flat[..(MaxBodyLength - 1)].TrimEnd() + "…";
     }
-
-    /// <summary>The recipient's unread messages per conversation, as the app counts them.</summary>
-    private static async Task<Dictionary<Guid, int>> UnreadAsync(MusicHoarderDbContext db, Guid userId, CancellationToken ct) =>
-        await (
-                from m in db.ChatMessages.IgnoreQueryFilters()
-                join p in db.ChatParticipants on m.ConversationId equals p.ConversationId
-                where p.UserId == userId
-                    && m.SenderUserId != userId
-                    && (m.VisibleToUserId == null || m.VisibleToUserId == userId)
-                    && (p.LastReadAtUtc == null || m.CreatedAtUtc > p.LastReadAtUtc)
-                select m.ConversationId)
-            .GroupBy(id => id)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Key, g => g.Count, ct);
 }

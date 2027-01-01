@@ -31,21 +31,13 @@ public sealed record M3uParseOutcome(
     public static M3uParseOutcome Failure(string message) => new(null, message);
 }
 
-public interface IM3uPlaylistParser
-{
-    /// <summary>
-    /// Validates and parses an <c>.m3u</c> or <c>.m3u8</c> stream without touching disk paths.
-    /// Rejects binary payloads, empty playlists, oversized streams (&gt; 5 MB), and playlists with
-    /// more than 2,000 entries.
-    /// </summary>
-    Task<M3uParseOutcome> ParseAsync(Stream stream, CancellationToken ct = default);
-}
-
 /// <summary>
 /// Parses Extended-M3U (<c>#EXTM3U</c> / <c>#EXTINF</c>) and plain path-list <c>.m3u</c>/<c>.m3u8</c>
 /// streams. Pure string parsing — never resolves or reads file paths on the server's disk.
+/// Rejects binary payloads, empty playlists, oversized streams (&gt; 5 MB), and playlists with
+/// more than 2,000 entries.
 /// </summary>
-public sealed class M3uPlaylistParser : IM3uPlaylistParser
+public sealed class M3uPlaylistParser
 {
     public const int MaxFileSizeBytes = 5 * 1024 * 1024;
     public const int MaxEntries = 2000;

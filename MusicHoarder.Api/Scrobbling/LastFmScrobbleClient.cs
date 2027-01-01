@@ -50,21 +50,12 @@ public sealed class LastFmScrobbleClient(
             ["token"] = token.Trim(),
         };
 
-        var query = BuildSignedQueryString(parameters, opts.ApiSecret.Trim());
-        var url = $"{opts.ApiBaseUrl}?{query}";
+        var (doc, error) = await GetSignedAsync(opts, parameters, ct);
+        if (doc is null)
+            return new LastFmSessionResult(false, null, null, error);
 
-        try
+        using (doc)
         {
-            using var response = await httpClient.GetAsync(url, ct);
-            var body = await response.Content.ReadAsStringAsync(ct);
-
-            if (TryParseLastFmError(body, out var errorCode, out var errorMessage))
-                return new LastFmSessionResult(false, null, null, $"Last.fm error {errorCode}: {errorMessage}");
-
-            if (!response.IsSuccessStatusCode)
-                return new LastFmSessionResult(false, null, null, $"Last.fm returned HTTP {(int)response.StatusCode}.");
-
-            using var doc = JsonDocument.Parse(body);
             if (!doc.RootElement.TryGetProperty("session", out var session))
                 return new LastFmSessionResult(false, null, null, "Last.fm did not return a session.");
 
@@ -74,10 +65,6 @@ public sealed class LastFmScrobbleClient(
                 return new LastFmSessionResult(false, null, null, "Last.fm returned an empty session key.");
 
             return new LastFmSessionResult(true, key, name, null);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-        {
-            return new LastFmSessionResult(false, null, null, $"Could not reach Last.fm: {ex.Message}");
         }
     }
 
@@ -94,21 +81,12 @@ public sealed class LastFmScrobbleClient(
             ["sk"] = sessionKey,
         };
 
-        var query = BuildSignedQueryString(parameters, opts.ApiSecret.Trim());
-        var url = $"{opts.ApiBaseUrl}?{query}";
+        var (doc, error) = await GetSignedAsync(opts, parameters, ct);
+        if (doc is null)
+            return new ScrobbleConnectionTestResult(false, null, error);
 
-        try
+        using (doc)
         {
-            using var response = await httpClient.GetAsync(url, ct);
-            var body = await response.Content.ReadAsStringAsync(ct);
-
-            if (TryParseLastFmError(body, out var errorCode, out var errorMessage))
-                return new ScrobbleConnectionTestResult(false, null, $"Last.fm error {errorCode}: {errorMessage}");
-
-            if (!response.IsSuccessStatusCode)
-                return new ScrobbleConnectionTestResult(false, null, $"Last.fm returned HTTP {(int)response.StatusCode}.");
-
-            using var doc = JsonDocument.Parse(body);
             string? username = null;
             if (doc.RootElement.TryGetProperty("user", out var userEl)
                 && userEl.TryGetProperty("name", out var nameEl))
@@ -118,9 +96,29 @@ public sealed class LastFmScrobbleClient(
 
             return new ScrobbleConnectionTestResult(true, username, null);
         }
+    }
+
+    /// <summary>One signed GET: the parsed answer, which the caller disposes, or what went wrong.</summary>
+    private async Task<(JsonDocument? Doc, string? Error)> GetSignedAsync(
+        LastFmOptions opts, Dictionary<string, string> parameters, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await httpClient.GetAsync(
+                $"{opts.ApiBaseUrl}?{BuildSignedQueryString(parameters, opts.ApiSecret.Trim())}", ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+
+            if (TryParseLastFmError(body, out var errorCode, out var errorMessage))
+                return (null, $"Last.fm error {errorCode}: {errorMessage}");
+
+            if (!response.IsSuccessStatusCode)
+                return (null, $"Last.fm returned HTTP {(int)response.StatusCode}.");
+
+            return (JsonDocument.Parse(body), null);
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return new ScrobbleConnectionTestResult(false, null, $"Could not reach Last.fm: {ex.Message}");
+            return (null, $"Could not reach Last.fm: {ex.Message}");
         }
     }
 

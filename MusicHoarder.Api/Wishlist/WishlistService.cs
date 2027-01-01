@@ -90,7 +90,8 @@ public class WishlistService(
         var deezerPlaylistId = type == WishlistSourceType.DeezerPlaylist ? playlistId : null;
         var youTubePlaylistId = type == WishlistSourceType.YouTubePlaylist ? playlistId?.Trim() : null;
 
-        var (name, imageUrl) = await ResolveSourceMetadataAsync(ownerId, type, playlistId, ct);
+        var (name, imageUrl) = await ResolveSourceMetadataAsync(
+            ownerId, type, playlistId!, ct); // checked above for every type but LikedSongs, which reads none
 
         var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
         using var admission = await MemberQuotas.AdmitSourcesAsync(db, options.Value, holder, ct);
@@ -1170,7 +1171,7 @@ public class WishlistService(
     }
 
     private async Task<(string Name, string? ImageUrl)> ResolveSourceMetadataAsync(
-        Guid ownerId, WishlistSourceType type, string? playlistId, CancellationToken ct)
+        Guid ownerId, WishlistSourceType type, string playlistId, CancellationToken ct)
     {
         if (type == WishlistSourceType.LikedSongs)
             return ("Liked Songs", null);
@@ -1178,29 +1179,25 @@ public class WishlistService(
         if (type == WishlistSourceType.YouTubePlaylist)
         {
             // First page only: the name, cover and count, not every video.
-            var outcome = string.IsNullOrWhiteSpace(playlistId)
-                ? null
-                : await youTubePlaylists.ReadAsync(playlistId, maxEntries: 1, ownerId, ct);
-            return outcome?.Playlist is { } youTube
+            var outcome = await youTubePlaylists.ReadAsync(playlistId, maxEntries: 1, ownerId, ct);
+            return outcome.Playlist is { } youTube
                 ? (youTube.Title, youTube.ThumbnailUrl)
-                : (playlistId ?? "Playlist", null);
+                : (playlistId, null);
         }
 
         if (type == WishlistSourceType.SpotifyArchivePlaylist)
         {
-            var archived = await spotifyArchive.FindAsync(playlistId ?? "", ct);
+            var archived = await spotifyArchive.FindAsync(playlistId, ct);
             return archived is null
-                ? (playlistId ?? "Playlist", null)
+                ? (playlistId, null)
                 : (archived.Name, await spotifyArchive.GetCoverUrlAsync(archived.Id, ct));
         }
 
         if (type == WishlistSourceType.DeezerPlaylist)
         {
-            var deezerPlaylist = string.IsNullOrWhiteSpace(playlistId)
-                ? null
-                : await deezer.GetPlaylistAsync(playlistId, ct);
+            var deezerPlaylist = await deezer.GetPlaylistAsync(playlistId, ct);
             return deezerPlaylist is null
-                ? (playlistId ?? "Playlist", null)
+                ? (playlistId, null)
                 : (deezerPlaylist.Title, deezerPlaylist.CoverUrl);
         }
 
@@ -1211,13 +1208,10 @@ public class WishlistService(
         if (match is not null)
             return (match.Name, match.ImageUrl);
 
-        if (!string.IsNullOrWhiteSpace(playlistId))
-        {
-            var lookup = await spotifyApi.GetPlaylistAsync(playlistId, ct);
-            if (lookup.Found && lookup.Playlist is not null)
-                return (lookup.Playlist.Name, lookup.Playlist.ImageUrl);
-        }
+        var lookup = await spotifyApi.GetPlaylistAsync(playlistId, ct);
+        if (lookup.Found && lookup.Playlist is not null)
+            return (lookup.Playlist.Name, lookup.Playlist.ImageUrl);
 
-        return (playlistId ?? "Playlist", null);
+        return (playlistId, null);
     }
 }

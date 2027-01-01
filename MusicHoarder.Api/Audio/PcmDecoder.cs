@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Common;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 
@@ -368,7 +369,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
     }
 
     /// <summary>ffmpeg's stdout, less the pre-roll; disposing it stops ffmpeg.</summary>
-    private sealed class DecoderStream(Process process, long prerollBytes, string path, ILogger logger, DecodeSlot slot) : Stream
+    private sealed class DecoderStream(Process process, long prerollBytes, string path, ILogger logger, DecodeSlot slot) : ForwardOnlyReadStream
     {
         private readonly Stream output = process.StandardOutput.BaseStream;
         // Drained all along: a full stderr pipe would stall ffmpeg.
@@ -434,15 +435,5 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
                 slot.Dispose();
             }
         }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

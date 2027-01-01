@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Persistence;
@@ -41,6 +42,22 @@ public static class SmartPlaylistEvaluator
 {
     public const int DefaultSampleLimit = 25;
 
+    /// <summary>One of the owner's own songs, read with the listening columns on the song itself.</summary>
+    private static readonly Expression<Func<SongMetadata, SmartTrackRow>> OwnSongRow = s => new SmartTrackRow(
+        s.Id,
+        s.Title ?? s.FileName,
+        s.Artist ?? s.AlbumArtist,
+        s.Album,
+        s.Genre,
+        s.Year,
+        s.DurationSeconds ?? s.DurationMs / 1000,
+        s.AcquiredAtUtc,
+        s.IndexedAtUtc,
+        s.LikedAtUtc,
+        s.PlayCount,
+        s.LastPlayedAtUtc,
+        s.Rating);
+
     /// <summary>
     /// Loads the caller's entire playable library snapshot once (owned non-deleted, non-duplicate
     /// songs plus granted slices merged with the caller's own <see cref="UserSongState"/>). Reused
@@ -55,20 +72,7 @@ public static class SmartPlaylistEvaluator
         var self = scope.Slices.First(s => s.IsSelf);
         var ownRows = await scope.SongsFor(db, self)
             .Where(s => !s.IsDuplicate)
-            .Select(s => new SmartTrackRow(
-                s.Id,
-                s.Title ?? s.FileName,
-                s.Artist ?? s.AlbumArtist,
-                s.Album,
-                s.Genre,
-                s.Year,
-                s.DurationSeconds ?? s.DurationMs / 1000,
-                s.AcquiredAtUtc,
-                s.IndexedAtUtc,
-                s.LikedAtUtc,
-                s.PlayCount,
-                s.LastPlayedAtUtc,
-                s.Rating))
+            .Select(OwnSongRow)
             .ToListAsync(ct);
 
         if (scope.GrantedSlices.Count == 0)
@@ -130,20 +134,7 @@ public static class SmartPlaylistEvaluator
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && !s.IsDuplicate)
-            .Select(s => new SmartTrackRow(
-                s.Id,
-                s.Title ?? s.FileName,
-                s.Artist ?? s.AlbumArtist,
-                s.Album,
-                s.Genre,
-                s.Year,
-                s.DurationSeconds ?? s.DurationMs / 1000,
-                s.AcquiredAtUtc,
-                s.IndexedAtUtc,
-                s.LikedAtUtc,
-                s.PlayCount,
-                s.LastPlayedAtUtc,
-                s.Rating))
+            .Select(OwnSongRow)
             .ToListAsync(ct);
     }
 

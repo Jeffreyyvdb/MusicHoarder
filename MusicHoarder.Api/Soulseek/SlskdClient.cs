@@ -230,32 +230,24 @@ public sealed class SlskdClient(
     private static List<SlskdTransfer> FlattenTransfers(JsonElement root)
     {
         var transfers = new List<SlskdTransfer>();
-        // GET for one username returns an object; the all-downloads form returns an array of them.
-        var groups = root.ValueKind == JsonValueKind.Array
-            ? root.EnumerateArray().ToList()
-            : [root];
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("directories", out var dirs) || dirs.ValueKind != JsonValueKind.Array)
+            return transfers;
 
-        foreach (var group in groups)
+        foreach (var dir in dirs.EnumerateArray())
         {
-            if (group.ValueKind != JsonValueKind.Object)
+            if (!dir.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array)
                 continue;
-            if (!group.TryGetProperty("directories", out var dirs) || dirs.ValueKind != JsonValueKind.Array)
-                continue;
-            foreach (var dir in dirs.EnumerateArray())
+            foreach (var f in files.EnumerateArray())
             {
-                if (!dir.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array)
+                var id = f.StringOrNull("id");
+                var filename = f.StringOrNull("filename");
+                if (id is null || filename is null)
                     continue;
-                foreach (var f in files.EnumerateArray())
-                {
-                    var id = f.StringOrNull("id");
-                    var filename = f.StringOrNull("filename");
-                    if (id is null || filename is null)
-                        continue;
-                    transfers.Add(new SlskdTransfer(
-                        id,
-                        filename,
-                        f.StringOrNull("state")));
-                }
+                transfers.Add(new SlskdTransfer(
+                    id,
+                    filename,
+                    f.StringOrNull("state")));
             }
         }
         return transfers;
