@@ -440,7 +440,8 @@ public sealed class PublishWhileFetchingTests : IDisposable
             [provider], new DownloadProgressTracker(), new FakeMusicVideoDownloader(), new MusicVideoChannel(),
             new FakeDownloadArtworkEmbedder(),
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(), options, NullLogger<WishlistDownloadProcessor>.Instance)
+            TestDownloadedSongRows.Create(), options, NullLogger<WishlistDownloadProcessor>.Instance,
+            TestProviderChains.Downloads(options.CurrentValue, [provider]))
         {
             CommitInterval = interval ?? TimeSpan.FromSeconds(30),
         };

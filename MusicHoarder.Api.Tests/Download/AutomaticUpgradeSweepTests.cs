@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Audio;
@@ -137,36 +136,21 @@ public class AutomaticUpgradeSweepTests
 
     private static AutomaticUpgradeSweep CreateSweep(
         MusicHoarderDbContext db, QualityUpgradeChannel channel,
-        bool enabled = true, bool providerConfigured = true, int batchSize = 50) =>
-        CreateSweep(
-            db, channel, chain: ["fake"],
-            providers: [new FakeUpgradeProvider("fake", providerConfigured)],
-            downloadProviders: [],
-            enabled: enabled, batchSize: batchSize);
-
-    private static AutomaticUpgradeSweep CreateSweep(
-        MusicHoarderDbContext db,
-        QualityUpgradeChannel channel,
-        string[] chain,
-        IUpgradeProvider[] providers,
-        IDownloadProvider[] downloadProviders,
-        bool enabled = true,
-        int batchSize = 50,
-        ILogger<AutomaticUpgradeSweep>? logger = null)
+        bool enabled = true, bool providerConfigured = true, int batchSize = 50)
     {
+        IUpgradeProvider[] providers = [new FakeUpgradeProvider("fake", providerConfigured)];
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",
-            DownloadProviders = chain,
             EnableAutomaticQualityUpgrades = enabled,
             QualityUpgradeCooldownDays = 30,
             QualityUpgradeDeferredRetryHours = 6,
             QualityUpgradeBatchSize = batchSize,
         });
         return new AutomaticUpgradeSweep(
-            db, providers, downloadProviders, channel, new OwnerLookupService(), options,
-            logger ?? NullLogger<AutomaticUpgradeSweep>.Instance);
+            db, providers, channel, new OwnerLookupService(), options,
+            NullLogger<AutomaticUpgradeSweep>.Instance, TestProviderChains.Upgrades(providers));
     }
 
     private static SongMetadata Song(

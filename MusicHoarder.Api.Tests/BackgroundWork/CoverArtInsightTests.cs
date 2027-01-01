@@ -125,12 +125,10 @@ public class CoverArtInsightTests
     [InlineData(true, true, false, false)]
     [InlineData(true, false, false, true)]
     [InlineData(false, true, true, false)]
-    public async Task With_a_registry_a_cover_archive_cover_waits_for_spotify_only_when_the_sweep_would_replace_it(
+    public async Task A_cover_archive_cover_waits_for_spotify_only_when_the_sweep_would_replace_it(
         bool spotifyOn, bool archiveOn, bool spotifyFirst, bool waits)
     {
         using var h = Library();
-        // The option says the opposite, so only the registry can explain the outcome.
-        h.Enricher.EnableSpotifyCovers = !waits;
         var registry = new StaticProviderRegistry()
             .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, spotifyFirst ? 100 : 300, spotifyOn)
             .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200, archiveOn);

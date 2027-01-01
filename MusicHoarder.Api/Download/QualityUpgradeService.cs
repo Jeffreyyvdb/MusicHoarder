@@ -25,13 +25,12 @@ namespace MusicHoarder.Api.Download;
 public class QualityUpgradeService(
     MusicHoarderDbContext db,
     IEnumerable<IUpgradeProvider> upgradeProviders,
-    IEnumerable<IDownloadProvider> downloadProviders,
     JobManager jobManager,
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<MusicEnricherOptions> enricherOptions,
     IExplicitEditionVerifier explicitVerifier,
     ILogger<QualityUpgradeService> logger,
-    IProviderRegistry? providerRegistry = null)
+    IProviderRegistry providerRegistry)
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -93,11 +92,10 @@ public class QualityUpgradeService(
         // Providers in configured order that could actually beat the target (e.g. the lossless sidecar
         // opts out once the target is already lossless or lacks a released streaming identity).
         var hasStreamingIdentity = UpgradeEligibility.HasStreamingIdentity(song);
-        var orderedUpgraders = (await UpgradeProviders.InOrderAsync(
-                upgradeProviders, downloadProviders, enricherOptions.CurrentValue, providerRegistry, logger, ct))
+        var orderedUpgraders = (await UpgradeProviders.InOrderAsync(upgradeProviders, providerRegistry, ct))
             .Where(p => rejectClean is not null || !p.OnlyReplacesCleanEdits)
             .ToList();
-        if (providerRegistry is not null && orderedUpgraders.Count == 0)
+        if (orderedUpgraders.Count == 0)
             return false;
 
         var capableProviders = orderedUpgraders

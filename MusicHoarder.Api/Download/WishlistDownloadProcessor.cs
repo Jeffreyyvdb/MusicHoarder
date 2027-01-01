@@ -29,7 +29,7 @@ public class WishlistDownloadProcessor(
     DownloadedSongRows songRows,
     IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<WishlistDownloadProcessor> logger,
-    IProviderRegistry? providerRegistry = null,
+    IProviderRegistry providerRegistry,
     StoredTrackReuse? storedTracks = null,
     RequestedTrackIdentity? trackIdentity = null)
 {
@@ -172,8 +172,7 @@ public class WishlistDownloadProcessor(
             return (owned.Count, 0);
         }
 
-        var musicVideoEnabled = providerRegistry is null
-            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
+        var musicVideoEnabled = await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
 
         // Surface in-flight work: persist Downloading before the (slow) fetch so the UI's Downloading
         // tab/badge reflects what's actually running, instead of items jumping straight to a terminal
@@ -1614,32 +1613,12 @@ public class WishlistDownloadProcessor(
     }
 
     /// <summary>
-    /// Resolves the ordered, enabled download provider chain. When <see cref="IProviderRegistry"/> is
-    /// present, runtime toggles and admin-reordered fallback priority are authoritative (and an empty
-    /// chain stays empty so disabling all providers pauses downloads rather than falling back to yt-dlp).
+    /// Resolves the ordered, enabled download provider chain. Runtime toggles and admin-reordered fallback
+    /// priority are authoritative, and an empty chain stays empty, so disabling all providers pauses downloads.
     /// </summary>
-    public async Task<IReadOnlyList<IDownloadProvider>> ResolveProvidersAsync(CancellationToken ct = default)
-    {
-        if (providerRegistry is not null)
-        {
-            return await providerRegistry
-                .GetEnabledAsync(ProviderCategory.Download, downloadProviders, p => ProviderModuleIds.ForDownloadProvider(p.Name), ct)
-                .ConfigureAwait(false);
-        }
-
-        return ResolveProviders();
-    }
-
-    public IReadOnlyList<IDownloadProvider> ResolveProviders()
-    {
-        var resolved = DownloadProviderChain.Resolve(
-            DownloadProviderChain.Names(options.CurrentValue), downloadProviders, p => p.Name, logger);
-        // An empty/unknown chain still needs something to run: fall back to the first registered
-        // provider (historically yt-dlp).
-        if (resolved.Count == 0)
-            resolved.Add(downloadProviders.First());
-        return resolved;
-    }
+    public Task<IReadOnlyList<IDownloadProvider>> ResolveProvidersAsync(CancellationToken ct = default) =>
+        providerRegistry.GetEnabledAsync(
+            ProviderCategory.Download, downloadProviders, p => ProviderModuleIds.ForDownloadProvider(p.Name), ct);
 
     /// <summary>Normalize to forward slashes to match how the scanner stores <see cref="SongMetadata.SourcePath"/>.</summary>
     private static string NormalizePath(string path) => path.Replace('\\', '/');

@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 
@@ -42,16 +41,14 @@ public static class CoverArtSweepRules
 
     /// <summary>
     /// Existing Cover Art Archive covers are replaced with Spotify's when Spotify covers are on and either
-    /// the archive is off or Spotify outranks it. Without a registry, the option decides.
+    /// the archive is off or Spotify outranks it.
     /// </summary>
     public static async Task<bool> SpotifyReplacesArchiveCoversAsync(
-        IProviderRegistry? providerRegistry, MusicEnricherOptions options, CancellationToken ct)
-        => providerRegistry is not null
-            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
-                && (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverArtArchive, ct)
-                    || await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverSpotify, ct)
-                        < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct))
-            : options.EnableSpotifyCovers;
+        IProviderRegistry providerRegistry, CancellationToken ct)
+        => await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
+            && (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverArtArchive, ct)
+                || await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverSpotify, ct)
+                    < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct));
 
     /// <summary>Folders whose newest cover write came from the Cover Art Archive, the ones Spotify may replace.</summary>
     public static HashSet<string> CoverArtArchiveFolders(IEnumerable<CoverWriteRecord> writes)

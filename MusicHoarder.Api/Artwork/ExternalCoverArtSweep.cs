@@ -18,7 +18,7 @@ internal sealed class ExternalCoverArtSweep(
     IAlbumCoverWriter coverWriter,
     IFileSystem fileSystem,
     MusicEnricherOptions options,
-    IProviderRegistry? providerRegistry)
+    IProviderRegistry providerRegistry)
 {
     /// <summary>How a pass records its outcome: the cover it replaces, and its two kinds of miss.</summary>
     private sealed record Pass(string? OldValue, AlbumCoverFetchStatus Failed, AlbumCoverFetchStatus NotFound)
@@ -70,7 +70,7 @@ internal sealed class ExternalCoverArtSweep(
             written += await FetchMissingAsync(missing, cooldowns, runId, ct);
         }
 
-        var spotifyUpgradesEnabled = await CoverArtSweepRules.SpotifyReplacesArchiveCoversAsync(providerRegistry, options, ct);
+        var spotifyUpgradesEnabled = await CoverArtSweepRules.SpotifyReplacesArchiveCoversAsync(providerRegistry, ct);
         var remainingBudget = options.ExternalCoverArtSweepBatchSize - attempted;
         if (spotifyUpgradesEnabled && remainingBudget > 0 && covered.Count > 0)
             written += await UpgradeArchiveCoversAsync(covered, remainingBudget, now, runId, ct);

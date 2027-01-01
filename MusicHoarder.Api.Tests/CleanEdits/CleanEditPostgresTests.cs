@@ -1,3 +1,5 @@
+using MusicHoarder.Api.Tests.Download;
+using MusicHoarder.Api.Providers;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,7 +69,7 @@ public sealed class CleanEditPostgresTests : IDisposable
 
         await using var caller = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var list = Assert.IsType<Ok<CleanEditEndpoints.CleanEditListDto>>(
-            await CleanEditEndpoints.List(caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None)).Value!;
+            await CleanEditEndpoints.List(caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), new StaticProviderRegistry(), null, null, CancellationToken.None)).Value!;
         Assert.Equal(1, list.Counts["cleanMaster"]);
         Assert.Equal(1, list.Counts["noReference"]);
         Assert.Equal(2, list.Eligible);

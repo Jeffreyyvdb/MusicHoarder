@@ -382,11 +382,8 @@ public static class ServiceCollectionExtensions
             SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
             sp.GetRequiredService<IOptionsMonitor<StreamingFlacOptions>>(),
             sp.GetRequiredService<ILogger<StreamingFlacSidecarClient>>()));
-        // yt-dlp stays first: ResolveProviders falls back to the first registered provider when the
-        // configured chain resolves to nothing, and that fallback has always been yt-dlp. Each
-        // provider registers its single instance under BOTH interfaces so the download chain and the
-        // upgrade chain share one object. yt-dlp comes last among the upgrade providers for the same
-        // fallback: its audio is lossy, so it only replaces clean edits.
+        // Each provider registers its single instance under BOTH interfaces so the download chain and the
+        // upgrade chain share one object. yt-dlp's audio is lossy, so it only replaces clean edits.
         services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
         // The check sends exactly the cookies it was given: a pooled handler's CookieContainer would
         // add what YouTube set on an earlier check, for an earlier jar.

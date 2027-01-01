@@ -19,7 +19,7 @@ public sealed class MusicVideoDownloadsInsight(
     StorageUsageSnapshotStore storage,
     BackgroundWorkStatus status,
     TimeProvider time,
-    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
+    IProviderRegistry providerRegistry) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
     private const long Gib = 1024L * 1024 * 1024;
@@ -59,8 +59,7 @@ public sealed class MusicVideoDownloadsInsight(
             .Select(v => new { v.FetchedAtUtc, v.Pick })
             .ToListAsync(ct)).Select(v => (v.FetchedAtUtc, v.Pick)).ToList();
 
-        var providerEnabled = providerRegistry is null
-            || await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
+        var providerEnabled = await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct);
         var automatic = (await runtimeSettings.GetAsync(ct)).AutoDownloadMusicVideos;
         var free = disk.AvailableBytes(MusicVideoDownloader.ResolveVideoDirectory(opts));
         long? clips = storage.Get().Snapshot?.Categories.FirstOrDefault(c => c.Key == CategoryKeys.Videos)?.Bytes;

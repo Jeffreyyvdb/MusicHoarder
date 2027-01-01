@@ -662,28 +662,9 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200, archiveOn);
 
         var writer = new ScriptedCoverWriter();
-        // The option says the opposite, so only the registry can explain the outcome.
-        await RunSweepAsync(db, fs, writer, o => o.EnableSpotifyCovers = !upgrades, registry);
+        await RunSweepAsync(db, fs, writer, registry: registry);
 
         Assert.Equal(upgrades ? 1 : 0, writer.ReplaceCalls.Count);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task WithoutARegistryTheOptionDecidesWhetherSpotifyReplacesArchiveCovers(bool enabled)
-    {
-        var fs = Fs("/dest/A/Caa");
-        fs.AddFile("/dest/A/Caa/cover.jpg", new MockFileData("caa"));
-        await using var db = NewContext();
-        db.Songs.Add(Song(1, "/dest/A/Caa/01.mp3", hasCoverArt: true));
-        db.LibraryWriteEvents.Add(CoverEvent("/dest/A/Caa", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
-        await db.SaveChangesAsync();
-
-        var writer = new ScriptedCoverWriter();
-        await RunSweepAsync(db, fs, writer, o => o.EnableSpotifyCovers = enabled);
-
-        Assert.Equal(enabled ? 1 : 0, writer.ReplaceCalls.Count);
     }
 
     [Fact]
@@ -768,8 +749,10 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         var service = new ExternalCoverArtSweepBackgroundService(
             new FixedScopeFactory(db, fs, resolver, writer),
             Microsoft.Extensions.Options.Options.Create(options),
-            NullLogger<ExternalCoverArtSweepBackgroundService>.Instance,
-            providerRegistry: registry);
+            registry ?? new StaticProviderRegistry()
+                .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, 100)
+                .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200),
+            NullLogger<ExternalCoverArtSweepBackgroundService>.Instance);
 
         return await service.RunSweepAsync(ct);
     }

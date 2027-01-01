@@ -855,8 +855,10 @@ public sealed class StoredTrackReuseTests : IDisposable
     {
         var registry = TestAudioAssets.Registry(options);
         var rows = TestDownloadedSongRows.Create();
+        IDownloadProvider[] providers =
+            [new CountingProvider(_downloads, failFirst), new CountingProvider(_downloads, false, "other", "silence.opus")];
         var processor = new WishlistDownloadProcessor(
-            [new CountingProvider(_downloads, failFirst), new CountingProvider(_downloads, false, "other", "silence.opus")],
+            providers,
             new DownloadProgressTracker(),
             new FakeMusicVideoDownloader(),
             new MusicVideoChannel(),
@@ -865,6 +867,7 @@ public sealed class StoredTrackReuseTests : IDisposable
             rows,
             options,
             NullLogger<WishlistDownloadProcessor>.Instance,
+            TestProviderChains.Downloads(options.CurrentValue, providers),
             storedTracks: new StoredTrackReuse(registry, rows, _enrichment, options, NullLogger<StoredTrackReuse>.Instance));
         var owners = await DownloadOwners.EligibleAsync(db, options.Value.StorageMode, default);
         return await processor.ProcessRoundAsync(db, owners, 0, default);

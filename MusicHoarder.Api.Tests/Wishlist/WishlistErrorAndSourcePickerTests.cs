@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -242,7 +243,8 @@ public class WishlistErrorAndSourcePickerTests
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
             TestDownloadedSongRows.Create(),
             options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+            NullLogger<WishlistDownloadProcessor>.Instance,
+            TestProviderChains.Downloads(options.CurrentValue, providers));
     }
 
     private sealed class FakeProvider(string name, Func<DownloadRequest, DownloadResult> handler) : IDownloadProvider

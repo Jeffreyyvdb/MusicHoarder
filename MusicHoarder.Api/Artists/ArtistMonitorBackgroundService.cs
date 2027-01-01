@@ -15,8 +15,8 @@ public sealed class ArtistMonitorBackgroundService(
     IServiceScopeFactory scopes,
     IOptionsMonitor<MusicEnricherOptions> options,
     ILogger<ArtistMonitorBackgroundService> logger,
-    BackgroundWorkStatus? status = null,
-    IProviderRegistry? providerRegistry = null) : BackgroundService
+    IProviderRegistry providerRegistry,
+    BackgroundWorkStatus? status = null) : BackgroundService
 {
     internal const string Source = "artist-monitor";
 
@@ -33,15 +33,14 @@ public sealed class ArtistMonitorBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.ArtistDiscography);
+            var observedChange = providerRegistry.ObserveChanges(ProviderCategory.ArtistDiscography);
             var minutes = Math.Clamp(options.CurrentValue.ArtistMonitorSweepIntervalMinutes, 1, 1440);
             var interval = TimeSpan.FromMinutes(minutes);
 
             var next = DateTime.UtcNow + interval;
             try
             {
-                if (providerRegistry is not null
-                    && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, stoppingToken))
+                if (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.ArtistDiscographyDeezer, stoppingToken))
                 {
                     status?.Idle(BackgroundJobIds.AlbumFillAndFollows, next, false, Source);
                 }
@@ -64,10 +63,9 @@ public sealed class ArtistMonitorBackgroundService(
                 status?.Failing(BackgroundJobIds.AlbumFillAndFollows, ex, next, Source);
             }
 
-            var waited = providerRegistry is not null
-                ? await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange)
-                : await BackgroundDelay.DelayAsync(interval, stoppingToken);
-            if (!waited) return;
+            if (!await providerRegistry.WaitForChangeOrDelayAsync(
+                    ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange))
+                return;
         }
     }
 }

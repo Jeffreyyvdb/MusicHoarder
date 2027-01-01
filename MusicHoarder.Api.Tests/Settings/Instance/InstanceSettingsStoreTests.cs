@@ -95,15 +95,15 @@ public class InstanceSettingsStoreTests
         await h.Store.LoadAsync();
 
         Assert.IsType<SaveResult.Saved>(await h.Save(Navidrome("http://navidrome:4533", "admin", "pw")));
-        Assert.True(h.Options<NavidromeOptions>().IsConfigured);
+        Assert.True(h.Options<NavidromeOptions>().HasConnection);
 
         var one = await h.Save(("Navidrome:Password", null));
         Assert.IsType<SaveResult.Rejected>(one);
-        Assert.True(h.Options<NavidromeOptions>().IsConfigured);
+        Assert.True(h.Options<NavidromeOptions>().HasConnection);
         Assert.Equal(3, h.Rows().Count);
 
         Assert.IsType<SaveResult.Saved>(await h.Save(Navidrome(null, null, null)));
-        Assert.False(h.Options<NavidromeOptions>().IsConfigured);
+        Assert.False(h.Options<NavidromeOptions>().HasConnection);
         Assert.Empty(h.Rows());
     }
 
@@ -117,7 +117,7 @@ public class InstanceSettingsStoreTests
 
         Assert.IsType<SaveResult.Saved>(result);
         var options = h.Options<NavidromeOptions>();
-        Assert.True(options.IsConfigured);
+        Assert.True(options.HasConnection);
         Assert.Equal("http://navidrome:4533", options.BaseUrl);
     }
 
@@ -191,7 +191,7 @@ public class InstanceSettingsStoreTests
 
         Assert.IsType<SaveResult.Saved>(result);
         Assert.Empty(h.Store.Current.Problems);
-        Assert.True(h.Options<NavidromeOptions>().IsConfigured);
+        Assert.True(h.Options<NavidromeOptions>().HasConnection);
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public class InstanceSettingsStoreTests
 
         var problem = Assert.Single(h.Store.Current.Problems);
         Assert.Equal(NavidromeKeys.Order(), problem.Keys.Order());
-        Assert.False(h.Options<NavidromeOptions>().IsConfigured);
+        Assert.False(h.Options<NavidromeOptions>().HasConnection);
     }
 
     [Fact]
@@ -472,7 +472,7 @@ public class InstanceSettingsStoreTests
         // Reading NavidromeOptions (same pipeline as ValidateOnStart) must not throw, and sync is off.
         var nav = h.Options<NavidromeOptions>();
         Assert.False(nav.Enabled);
-        Assert.False(nav.IsConfigured);
+        Assert.False(nav.HasConnection);
 
         var problem = Assert.Single(h.Store.Current.Problems);
         Assert.Equal(["Navidrome:Password"], problem.Keys);
@@ -486,7 +486,7 @@ public class InstanceSettingsStoreTests
         Assert.Empty(h.Store.Current.Problems);
         var recovered = h.Options<NavidromeOptions>();
         Assert.True(recovered.Enabled);
-        Assert.True(recovered.IsConfigured);
+        Assert.True(recovered.HasConnection);
         Assert.Equal("fresh-pw", recovered.Password);
     }
 }
