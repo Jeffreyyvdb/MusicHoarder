@@ -3,8 +3,8 @@ namespace MusicHoarder.Api.Persistence;
 /// <summary>
 /// Singleton row holding the subset of <see cref="Options.MusicEnricherOptions"/> (and
 /// <see cref="Options.QualityGradingOptions"/>) values that can be tweaked at runtime from the
-/// Settings UI. Any field left null falls back to the bound configuration value, so user-secrets /
-/// appsettings.json continue to act as defaults.
+/// Settings UI. Any field left null falls back to the bound configuration value: an environment
+/// variable or user secret when there is one, else the default in the options class.
 /// </summary>
 public class RuntimeSettings
 {
