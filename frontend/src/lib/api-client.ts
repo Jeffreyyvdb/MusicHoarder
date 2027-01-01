@@ -464,10 +464,6 @@ export interface CanonicalTrack {
   trackNumber: number;
   title: string | null;
   durationMs: number | null;
-  musicBrainzRecordingId: string | null;
-  /** Provider names that corroborate this track (e.g. ["MusicBrainzWeb","Deezer"]). */
-  corroboratingProviders: string[];
-  corroborationCount: number;
   /** True when not every winning-cluster provider backs this track (bonus / disputed). */
   isContested: boolean;
   /** The owned ApiSong.id matched to this canonical track, or null if missing. */
@@ -489,8 +485,6 @@ export interface AlbumTracklist {
   album: string | null;
   year: number | null;
   coverArtUrl: string | null;
-  /** Consensus track count among the agreeing providers. */
-  resolvedTrackCount: number;
   /** True when the providers disagree on the album's length. */
   trackCountContested: boolean;
   /** Canonical tracks the user owns. */
@@ -576,9 +570,6 @@ export interface AlbumTimelineApiEvent {
   /** Confidence / grade score chip (0–100). */
   pct?: number | null;
   description: string;
-  /** Rollup counts: e.g. tracks matched / total tracks in the album. */
-  matchedCount?: number | null;
-  totalCount?: number | null;
 }
 
 export interface AlbumTimelineResponse {
@@ -651,8 +642,7 @@ export interface ProvenanceGroup {
 }
 
 /**
- * How a set of songs got into the library. The text is the server's, as in the History feed, so the
- * two clients explain it the same way. Empty for songs you do not own (a grantor's are never
+ * How a set of songs got into the library. The text is the server's, as in the History feed. Empty for songs you do not own (a grantor's are never
  * explained — their pipeline is theirs).
  */
 export interface SongProvenance {
@@ -1062,8 +1052,6 @@ export async function resetEnrichmentBatch(
 export interface StuckCounts {
   quarantined: number;
   failedEnrichment: number;
-  needsReview: number;
-  total: number;
 }
 
 export async function fetchStuckCounts(): Promise<StuckCounts> {
@@ -2804,8 +2792,6 @@ export interface ImportResolveResult {
 }
 
 export interface ImportTrackPayload {
-  /** Omitted for a Deezer catalog track, which names itself with `deezerTrackId`. */
-  source?: ImportSource;
   /** A Deezer track id from the catalog search; the server fills and validates the rest. */
   deezerTrackId?: string | null;
   title: string;
@@ -4114,22 +4100,6 @@ export interface QualityRollupView {
   topIssues: { code: string; count: number }[];
 }
 
-export interface QualityWorstOffender {
-  songId: number;
-  fileName: string;
-  sourcePath: string;
-  artist?: string | null;
-  title?: string | null;
-  album?: string | null;
-  score: number;
-  verdict: QualityVerdict;
-  summary?: string | null;
-  issues: QualityIssue[];
-  enrichmentStatusAtGrade?: string | null;
-  destinationPathPreview?: string | null;
-  gradedAtUtc: string;
-}
-
 export interface QualityOverview {
   gradeableTotal: number;
   /** Of those, how many have a grade. */
@@ -4150,11 +4120,6 @@ export interface QualityOverview {
    * exactly what the queue lists.
    */
   aiFlaggedCount: number;
-  /**
-   * The 50 worst grades (Wrong, Questionable, Good, Excellent, then Ungradeable). A sample, not a
-   * queue: the AI flagged queue is the "wrong-or-questionable" category, paged in full.
-   */
-  worstOffenders: QualityWorstOffender[];
 }
 
 /** Which workbench bucket a graded song falls into (mirrors the backend classifier). */
@@ -4659,13 +4624,7 @@ export async function searchCatalogArtists(
 }
 
 /** What the monitor decided about a release of a followed artist. */
-export type FollowedReleaseDecision =
-  | 'queued'
-  | 'owned'
-  | 'noticed'
-  | 'skipped-old'
-  | 'failed'
-  | 'baseline';
+export type FollowedReleaseDecision = 'queued' | 'owned' | 'noticed';
 
 export interface FollowedRelease {
   id: number;

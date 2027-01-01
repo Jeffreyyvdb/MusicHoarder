@@ -2,14 +2,6 @@ namespace MusicHoarder.Api.Spotify;
 
 public interface ISpotifyLibraryComparisonService
 {
-    Task<SpotifyComparisonResponse> CompareAsync(
-        int offset = 0,
-        int limit = 50,
-        ComparisonMatchStatus? matchStatus = null,
-        CancellationToken ct = default);
-
-    Task<SpotifyComparisonSummaryResponse> GetSummaryAsync(CancellationToken ct = default);
-
     /// <summary>
     /// Loads a reusable snapshot of the owner's library tracks for matching across multiple batches in one run.
     /// </summary>
@@ -50,28 +42,3 @@ public record ComparisonMatchedTrack(
     string? Title,
     string? Artist,
     string EnrichmentStatus);
-
-public record SpotifyComparisonItem(
-    string SpotifyId,
-    string Title,
-    string Artist,
-    string Album,
-    string? AlbumArt,
-    int DurationMs,
-    DateTime AddedAt,
-    ComparisonMatchStatus MatchStatus,
-    ComparisonMatchedTrack? MatchedTrack,
-    double? MatchConfidence,
-    bool IsInWishlist = false);
-
-public record SpotifyComparisonResponse(
-    int Total,
-    int Offset,
-    int Limit,
-    IReadOnlyList<SpotifyComparisonItem> Items);
-
-public record SpotifyComparisonSummaryResponse(
-    int Total,
-    int InLibrary,
-    int PossibleMatch,
-    int NotInLibrary);

@@ -348,7 +348,7 @@ public class ImportTrackRequeueTests
     private static ImportTrackRequest Body(
         string? spotifyId = null, string? sourceUrl = null, string? deezerId = null, string? isrc = null,
         int? durationMs = null, string? coverUrl = null, bool? musicVideo = null) =>
-        new(Source: null, Title: "New", Artist: "New Artist", Album: "New Album", DurationMs: durationMs, CoverUrl: coverUrl,
+        new(Title: "New", Artist: "New Artist", Album: "New Album", DurationMs: durationMs, CoverUrl: coverUrl,
             SpotifyTrackId: spotifyId, Isrc: isrc, SourceUrl: sourceUrl, DownloadMusicVideo: musicVideo, DeezerTrackId: deezerId);
 
     private static Task<IResult> Import(MusicHoarderDbContext db, ImportTrackRequest body, string? deezerIsrc = DeezerIsrc)

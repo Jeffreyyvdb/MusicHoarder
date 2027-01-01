@@ -567,7 +567,6 @@ public sealed record ImportResolveResponse(
     string? SourceUrl);
 
 public sealed record ImportTrackRequest(
-    string? Source,
     string? Title,
     string? Artist,
     string? Album,

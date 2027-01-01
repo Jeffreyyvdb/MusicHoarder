@@ -10,9 +10,6 @@ public record StepSnapshot(string Status, bool IsPaused);
 
 public record ProgressSnapshot(
     string Status,
-    Guid? JobId,
-    DateTime? StartedAt,
-    DateTime? CompletedAt,
     bool IsComplete,
     int Discovered,
     int Scanned,

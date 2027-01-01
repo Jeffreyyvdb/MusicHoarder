@@ -53,11 +53,9 @@ public sealed record ProvenanceSeed(
     string AtLabel,
     bool IsDeleted);
 
-/// <summary>What album completion was completing, when it queued the tracks, and what it started from.</summary>
+/// <summary>What album completion was completing, and what it started from.</summary>
 public sealed record ProvenanceFill(
     string? Album,
-    string? Artist,
-    DateTime? QueuedAtUtc,
     IReadOnlyList<ProvenanceSeed> Seeds,
     int SeedCount);
 
@@ -92,10 +90,6 @@ public sealed record SongProvenanceResponse(
 /// searched for (<see cref="CanonicalAlbumMatch"/>), "CHIRAQ" filled in "20 Éxitos Bailables". Such a
 /// fill is recognizable from its row alone — the title it describes is not the title it is keyed
 /// under — and says so, naming the owned songs from the album it was mistaken for.
-/// </para>
-/// <para>
-/// The text is composed here rather than in each client for the reason the History feed does it:
-/// two clients render it, and the explanation must not drift between them.
 /// </para>
 /// </summary>
 public static class SongProvenanceService
@@ -305,7 +299,7 @@ public static class SongProvenanceService
         var albums = await db.CanonicalAlbums
             .AsNoTracking()
             .Where(a => albumIds.Contains(a.Id))
-            .Select(a => new { a.Id, a.ArtistKey, a.AlbumKey, a.DisplayTitle, a.DisplayArtist })
+            .Select(a => new { a.Id, a.ArtistKey, a.AlbumKey, a.DisplayTitle })
             .ToListAsync(ct);
         var albumById = albums.ToDictionary(a => a.Id);
         var mistaken = albums
@@ -403,7 +397,6 @@ public static class SongProvenanceService
                 .ThenBy(s => s.Song.AcquiredAtUtc ?? s.Song.IndexedAtUtc)
                 .ThenBy(s => s.Song.Id)
                 .ToList();
-            var queuedAt = group.Min(f => itemBySong[f.Song.Id].CreatedAtUtc);
 
             groups.Add(new ProvenanceGroup(
                 nameof(ProvenanceReason.AlbumFill),
@@ -412,8 +405,6 @@ public static class SongProvenanceService
                 Tracks(group),
                 new ProvenanceFill(
                     album.DisplayTitle,
-                    album.DisplayArtist,
-                    queuedAt,
                     ordered.Take(MaxSeeds).Select(ToSeed).ToList(),
                     ordered.Count)));
         }

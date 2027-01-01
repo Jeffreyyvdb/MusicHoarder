@@ -68,12 +68,9 @@ public static class EnrichmentEndpoints
                 IOptionsMonitor<MusicEnricherOptions> options,
                 CancellationToken ct) =>
             {
-                // Matched tracks that stall before they reach the destination library, and never recover on
-                // their own — visible nowhere else in the UI. "Quarantined" = failed the build too many
-                // times (needs a manual re-build); "lyricsHeld" = build-ready but waiting on the
-                // lyrics-before-build gate (clears itself once lyrics resolve or the wait times out).
-                var opts = options.CurrentValue;
-                var max = opts.MaxLibraryBuildAttempts;
+                // Tracks that stall before they reach the destination library, and never recover on their
+                // own. "Quarantined" = matched, but failed the build too many times (needs a manual re-build).
+                var max = options.CurrentValue.MaxLibraryBuildAttempts;
 
                 var quarantined = await db.Songs
                     .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
@@ -82,23 +79,15 @@ public static class EnrichmentEndpoints
                     .Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Failed && s.LibraryBuildAttempts >= max)
                     .CountAsync(ct);
 
-                // Held only by the lyrics gate = (build-ready ignoring the gate) − (build-ready with the gate).
-                var hosted = opts.StorageMode == StorageMode.Hosted;
-                var cutoff = LibraryBuildQuery.LyricsWaitCutoff(opts);
-                var lyricsHeld = cutoff is null
-                    ? 0
-                    : await LibraryBuildQuery.BuildCandidates(db.Songs, lyricsWaitCutoff: null, max, upgradeRequests: db.UpgradeRequests, hostedStorage: hosted).CountAsync(ct)
-                      - await LibraryBuildQuery.BuildCandidates(db.Songs, cutoff, max, upgradeRequests: db.UpgradeRequests, hostedStorage: hosted).CountAsync(ct);
-
                 var failedEnrichment = await db.Songs
                     .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
                     .ExcludingDemoTenant()
                     .CountAsync(s => s.EnrichmentStatus == EnrichmentStatus.Failed, ct);
 
-                return Results.Ok(new { quarantined, lyricsHeld, failedEnrichment });
+                return Results.Ok(new { quarantined, failedEnrichment });
             })
             .WithName("GetStuckCounts")
-            .WithSummary("Counts of Matched tracks stuck before the destination library: build-quarantined and lyrics-held.")
+            .WithSummary("Counts of tracks that need a person: build-quarantined and failed enrichment.")
             .RequireAdmin();
 
         group.MapGet("/stuck/items", GetStuckItems)

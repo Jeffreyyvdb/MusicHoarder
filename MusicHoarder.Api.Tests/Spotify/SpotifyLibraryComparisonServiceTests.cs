@@ -18,10 +18,10 @@ namespace MusicHoarder.Api.Tests.Spotify;
 
 public class SpotifyLibraryComparisonServiceTests
 {
-    #region CompareAsync integration tests
+    #region AttachLibraryMatchesAsync tests
 
     [Fact]
-    public async Task CompareAsync_ReturnsAnnotatedLikedSongs()
+    public async Task AttachLibraryMatches_ReturnsAnnotatedLikedSongs()
     {
         await using var db = NewContext();
         SeedTracks(db,
@@ -39,55 +39,22 @@ public class SpotifyLibraryComparisonServiceTests
         var stubApi = new StubSpotifyApiService(likedSongs);
         var service = CreateService(db, stubApi);
 
-        var result = await service.CompareAsync(0, 50);
+        var items = await service.AttachLibraryMatchesAsync(likedSongs.Items);
 
-        Assert.Equal(3, result.Total);
-        Assert.Equal(3, result.Items.Count);
+        Assert.Equal(3, items.Count);
 
-        Assert.Equal(ComparisonMatchStatus.InLibrary, result.Items[0].MatchStatus);
-        Assert.Equal(1.0, result.Items[0].MatchConfidence);
+        Assert.Equal(nameof(ComparisonMatchStatus.InLibrary), items[0].LibraryMatch!.MatchStatus);
+        Assert.Equal(1.0, items[0].LibraryMatch!.MatchConfidence);
 
-        Assert.Equal(ComparisonMatchStatus.InLibrary, result.Items[1].MatchStatus);
-        Assert.Equal(0.95, result.Items[1].MatchConfidence);
+        Assert.Equal(nameof(ComparisonMatchStatus.InLibrary), items[1].LibraryMatch!.MatchStatus);
+        Assert.Equal(0.95, items[1].LibraryMatch!.MatchConfidence);
 
-        Assert.Equal(ComparisonMatchStatus.NotInLibrary, result.Items[2].MatchStatus);
-        Assert.Null(result.Items[2].MatchedTrack);
+        Assert.Equal(nameof(ComparisonMatchStatus.NotInLibrary), items[2].LibraryMatch!.MatchStatus);
+        Assert.Null(items[2].LibraryMatch!.MatchedSongId);
     }
 
     [Fact]
-    public async Task CompareAsync_WithMatchStatusFilter_ReturnsPagedSubset()
-    {
-        await using var db = NewContext();
-
-        db.SpotifyTrackLibraryMatches.AddRange(
-            LikedMatch("spotify:1", ComparisonMatchStatus.InLibrary),
-            LikedMatch("no-id", ComparisonMatchStatus.InLibrary),
-            LikedMatch("no-id-2", ComparisonMatchStatus.NotInLibrary));
-        await db.SaveChangesAsync();
-
-        var liked = new SpotifyLikedSongsResponse(0, 0, 50, []);
-        var stubApi = new StubSpotifyApiService(liked);
-        var service = CreateService(db, stubApi);
-
-        var inLibraryPage = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
-        Assert.Equal(2, inLibraryPage.Total);
-        Assert.Equal(2, inLibraryPage.Items.Count);
-        Assert.All(inLibraryPage.Items, i => Assert.Equal(ComparisonMatchStatus.InLibrary, i.MatchStatus));
-
-        var notInPage = await service.CompareAsync(0, 50, ComparisonMatchStatus.NotInLibrary);
-        Assert.Equal(1, notInPage.Total);
-        Assert.Single(notInPage.Items);
-        Assert.Equal(ComparisonMatchStatus.NotInLibrary, notInPage.Items[0].MatchStatus);
-
-        var paged = await service.CompareAsync(1, 1, ComparisonMatchStatus.InLibrary);
-        Assert.Equal(2, paged.Total);
-        Assert.Single(paged.Items);
-        Assert.Equal(1, paged.Offset);
-        Assert.Equal(1, paged.Limit);
-    }
-
-    [Fact]
-    public async Task CompareAsync_FlagsTracksOnTheWishlist()
+    public async Task AttachLibraryMatches_FlagsTracksOnTheWishlist()
     {
         await using var db = NewContext();
         SeedTracks(db, ("spotify:1", "Artist 1", "Title 1")); // one track is also in the library
@@ -102,26 +69,11 @@ public class SpotifyLibraryComparisonServiceTests
 
         var service = CreateService(db, new StubSpotifyApiService(likedSongs));
 
-        var result = await service.CompareAsync(0, 50);
-        var byId = result.Items.ToDictionary(i => i.SpotifyId);
+        var byId = (await service.AttachLibraryMatchesAsync(likedSongs.Items)).ToDictionary(i => i.SpotifyId);
 
         Assert.True(byId["spotify:1"].IsInWishlist);     // in library AND on the wishlist
         Assert.True(byId["spotify:wish"].IsInWishlist);  // not in library but on the wishlist
         Assert.False(byId["spotify:none"].IsInWishlist); // neither
-    }
-
-    [Fact]
-    public async Task CompareAsync_WithMatchStatusFilter_FlagsWishlistedTracks()
-    {
-        await using var db = NewContext();
-        db.SpotifyTrackLibraryMatches.Add(LikedMatch("spotify:1", ComparisonMatchStatus.InLibrary));
-        SeedWishlist(db, "spotify:1");
-
-        var service = CreateService(db, new StubSpotifyApiService(new SpotifyLikedSongsResponse(0, 0, 50, [])));
-
-        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
-
-        Assert.True(page.Items.Single().IsInWishlist);
     }
 
     #endregion
@@ -129,7 +81,7 @@ public class SpotifyLibraryComparisonServiceTests
     #region Edge cases
 
     [Fact]
-    public async Task CompareAsync_ExcludesDeletedTracks()
+    public async Task AttachLibraryMatches_ExcludesDeletedTracks()
     {
         await using var db = NewContext();
         db.Songs.Add(new SongMetadata
@@ -156,9 +108,9 @@ public class SpotifyLibraryComparisonServiceTests
         var stubApi = new StubSpotifyApiService(likedSongs);
         var service = CreateService(db, stubApi);
 
-        var result = await service.CompareAsync(0, 50);
+        var items = await service.AttachLibraryMatchesAsync(likedSongs.Items);
 
-        Assert.Equal(ComparisonMatchStatus.NotInLibrary, result.Items[0].MatchStatus);
+        Assert.Equal(nameof(ComparisonMatchStatus.NotInLibrary), items[0].LibraryMatch!.MatchStatus);
     }
 
     #endregion
@@ -363,7 +315,7 @@ public class SpotifyLibraryComparisonServiceTests
     #region Liked-songs rows track what is liked now
 
     [Fact]
-    public async Task CompareAsync_WithMatchStatusFilter_LeavesOutPlaylistTracksThatWereOnlyBrowsed()
+    public async Task AttachLibraryMatches_LeavesOutOfTheLikedRowsPlaylistTracksThatWereOnlyBrowsed()
     {
         await using var db = NewContext();
         SeedTracks(db, ("sp:liked", "Artist", "Liked"), ("sp:browsed", "Artist", "Browsed"));
@@ -374,10 +326,9 @@ public class SpotifyLibraryComparisonServiceTests
         // Opening a playlist caches a match for each of its tracks.
         await service.AttachLibraryMatchesAsync([LikedAt("sp:browsed", "Artist", "Browsed", Day(2))]);
 
-        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
+        var liked = await LikedIdsAsync(db, ComparisonMatchStatus.InLibrary);
 
-        Assert.Equal(1, page.Total);
-        Assert.Equal(["sp:liked"], page.Items.Select(i => i.SpotifyId));
+        Assert.Equal(["sp:liked"], liked);
     }
 
     [PostgresFact]
@@ -394,14 +345,13 @@ public class SpotifyLibraryComparisonServiceTests
             LikedAt("sp:unliked", "Artist", "Unliked", Day(2))));
         var service = CreateService(db, api);
         await service.SyncLikedSongsMatchesAsync();
-        Assert.Equal(2, (await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary)).Total);
+        Assert.Equal(2, (await LikedIdsAsync(db, ComparisonMatchStatus.InLibrary)).Count);
 
         api.LikedSongs = Feed(LikedAt("sp:kept", "Artist", "Kept", Day(1)));
         await service.SyncLikedSongsMatchesAsync();
 
-        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
-        Assert.Equal(["sp:kept"], page.Items.Select(i => i.SpotifyId));
-        Assert.Equal(1, page.Total);
+        var liked = await LikedIdsAsync(db, ComparisonMatchStatus.InLibrary);
+        Assert.Equal(["sp:kept"], liked);
         var saveDates = await SpotifySaveDates.LoadAsync(db, default);
         Assert.Equal(Day(1), saveDates.SaveDateFor(keptId, "sp:kept", null));
         Assert.Null(saveDates.SaveDateFor(unlikedId, "sp:unliked", null));
@@ -421,7 +371,7 @@ public class SpotifyLibraryComparisonServiceTests
         api.FailAtOffset = 50;
         await Assert.ThrowsAsync<HttpRequestException>(() => service.SyncLikedSongsMatchesAsync());
 
-        Assert.Equal(60, (await service.CompareAsync(0, 50, ComparisonMatchStatus.NotInLibrary)).Total);
+        Assert.Equal(60, (await LikedIdsAsync(db, ComparisonMatchStatus.NotInLibrary)).Count);
         var saveDates = await SpotifySaveDates.LoadAsync(db, default);
         Assert.Equal(Day(0), saveDates.SaveDateFor(0, "sp:0", null));
     }
@@ -443,8 +393,8 @@ public class SpotifyLibraryComparisonServiceTests
         };
         await service.SyncLikedSongsMatchesAsync();
 
-        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.NotInLibrary);
-        Assert.Equal(60, page.Total);
+        var liked = await LikedIdsAsync(db, ComparisonMatchStatus.NotInLibrary);
+        Assert.Equal(60, liked.Count);
     }
 
     [Fact]
@@ -467,8 +417,8 @@ public class SpotifyLibraryComparisonServiceTests
         };
         await service.SyncLikedSongsMatchesAsync();
 
-        var page = await service.CompareAsync(0, 100, ComparisonMatchStatus.NotInLibrary);
-        Assert.Contains("sp:x", page.Items.Select(i => i.SpotifyId));
+        var liked = await LikedIdsAsync(db, ComparisonMatchStatus.NotInLibrary);
+        Assert.Contains("sp:x", liked);
         var saveDates = await SpotifySaveDates.LoadAsync(db, default);
         Assert.Equal(Day(100), saveDates.SaveDateFor(0, "sp:x", null));
     }
@@ -490,8 +440,8 @@ public class SpotifyLibraryComparisonServiceTests
             LikedAt(Unavailable, "Artist", "Gone", Day(3)));
         await service.SyncLikedSongsMatchesAsync();
 
-        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
-        Assert.Equal(["sp:kept"], page.Items.Select(i => i.SpotifyId));
+        var liked = await LikedIdsAsync(db, ComparisonMatchStatus.InLibrary);
+        Assert.Equal(["sp:kept"], liked);
     }
 
     [Fact]
@@ -534,7 +484,7 @@ public class SpotifyLibraryComparisonServiceTests
         api.ContainsFails = true;
         await Assert.ThrowsAsync<HttpRequestException>(() => service.SyncLikedSongsMatchesAsync());
 
-        Assert.Equal(2, (await service.CompareAsync(0, 50, ComparisonMatchStatus.NotInLibrary)).Total);
+        Assert.Equal(2, (await LikedIdsAsync(db, ComparisonMatchStatus.NotInLibrary)).Count);
         var saveDates = await SpotifySaveDates.LoadAsync(db, default);
         Assert.Equal(Day(2), saveDates.SaveDateFor(0, "sp:unliked", null));
     }
@@ -553,8 +503,8 @@ public class SpotifyLibraryComparisonServiceTests
         await service.UpsertMatchesForTracksAsync(
             [LikedAt("sp:liked", "Artist", "Liked", Day(30))], SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex: null);
 
-        var page = await service.CompareAsync(0, 50, ComparisonMatchStatus.InLibrary);
-        Assert.Equal(["sp:liked"], page.Items.Select(i => i.SpotifyId));
+        var liked = await LikedIdsAsync(db, ComparisonMatchStatus.InLibrary);
+        Assert.Equal(["sp:liked"], liked);
         var saveDates = await SpotifySaveDates.LoadAsync(db, default);
         Assert.Equal(Day(1), saveDates.SaveDateFor(songId, "sp:liked", null));
     }
@@ -630,6 +580,15 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.Equal(matchedCount, navidrome.Calls.Count);
         Assert.Equal(matchedCount, trackSync.Calls.Count);
     }
+
+    /// <summary>The tracks the sweep holds as liked now with this status, as Spotify ids.</summary>
+    private static Task<List<string>> LikedIdsAsync(MusicHoarderDbContext db, ComparisonMatchStatus status) =>
+        db.SpotifyTrackLibraryMatches.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.OwnerUserId == MusicHoarder.Api.Auth.WellKnownUsers.OwnerId
+                && m.Source == SpotifyLibraryComparisonService.SourceLikedSync
+                && m.MatchStatus == (int)status)
+            .Select(m => m.SpotifyTrackId)
+            .ToListAsync();
 
     private static DateTime Day(int n) => new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(n);
 
@@ -801,15 +760,6 @@ public class SpotifyLibraryComparisonServiceTests
 
         public Task RemoveAsync(IReadOnlyList<string> trackIds, CancellationToken ct = default) => throw new NotSupportedException();
     }
-
-    private static SpotifyTrackLibraryMatch LikedMatch(string id, ComparisonMatchStatus status) => new()
-    {
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        SpotifyTrackId = id,
-        MatchStatus = (int)status,
-        Source = SpotifyLibraryComparisonService.SourceLikedSync,
-        UpdatedAtUtc = DateTime.UtcNow,
-    };
 
     #endregion
 }

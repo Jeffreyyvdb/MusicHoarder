@@ -757,9 +757,6 @@ public static class AlbumsEndpoints
                 trackNumber = t.TrackNumber,
                 title = t.Title,
                 durationMs = t.DurationMs,
-                musicBrainzRecordingId = t.MusicBrainzRecordingId,
-                corroboratingProviders = SplitProviders(t.CorroboratingProviders),
-                corroborationCount = t.CorroborationCount,
                 isContested = t.IsContested,
                 ownedSongId = matches.TryGetValue(t.Id, out var songId) ? songId : (int?)null,
             })
@@ -772,7 +769,6 @@ public static class AlbumsEndpoints
             album = canonical.DisplayTitle,
             year = canonical.Year,
             coverArtUrl = canonical.CoverArtUrl,
-            resolvedTrackCount = canonical.ResolvedTrackCount,
             trackCountContested = canonical.TrackCountContested,
             ownedCount = tracks.Count(t => t.ownedSongId is not null),
             totalCount = tracks.Count,
@@ -793,7 +789,6 @@ public static class AlbumsEndpoints
         }
         else
         {
-            var historyCount = await db.CanonicalAlbumQualityGrades.CountAsync(g => g.CanonicalAlbumId == canonical.Id, ct);
             gradePayload = new
             {
                 graded = true,
@@ -809,7 +804,6 @@ public static class AlbumsEndpoints
                 durationMs = grade.DurationMs,
                 gradedAtUtc = grade.GradedAtUtc,
                 isOutdated = GradeFreshness.IsAlbumGradeOutdated(grade.PromptVersion, grade.Model, gradingOptions.CurrentValue.Model),
-                historyCount,
             };
         }
 
@@ -920,11 +914,7 @@ public static class AlbumsEndpoints
                 Tint: "neutral",
                 Provider: null,
                 Pct: null,
-                Description: $"Discovered {Plural(trackCount, "track")} in source",
-                MatchedCount: null,
-                TotalCount: trackCount,
-                FirstAtUtc: members.Min(m => m.IndexedAtUtc),
-                LastAtUtc: members.Max(m => m.IndexedAtUtc)),
+                Description: $"Discovered {Plural(trackCount, "track")} in source"),
         };
 
         // One rollup event per enrichment provider that touched any member track.
@@ -944,11 +934,7 @@ public static class AlbumsEndpoints
                 Tint: matched == trackCount ? "ok" : matched > 0 ? "warn" : "neutral",
                 Provider: group.Key.ToString(),
                 Pct: null,
-                Description: $"Matched {matched} of {Plural(trackCount, "track")}",
-                MatchedCount: matched,
-                TotalCount: trackCount,
-                FirstAtUtc: group.Min(a => a.AttemptedAtUtc),
-                LastAtUtc: group.Max(a => a.AttemptedAtUtc)));
+                Description: $"Matched {matched} of {Plural(trackCount, "track")}"));
         }
 
         // Canonical album resolution — NotFound/Failed are provenance too, so no Fetched filter.
@@ -966,17 +952,13 @@ public static class AlbumsEndpoints
                     Tint: canonical.TrackCountContested ? "warn" : "ok",
                     Provider: null,
                     Pct: null,
-                    Description: DescribeCanonical(canonical),
-                    MatchedCount: null,
-                    TotalCount: canonical.ResolvedTrackCount,
-                    FirstAtUtc: null,
-                    LastAtUtc: null),
+                    Description: DescribeCanonical(canonical)),
                 CanonicalAlbumStatus.Failed => new AlbumTimelineEvent(
                     "canonical", fetchedAt, "CANONICAL", "err", null, null,
-                    "Canonical album fetch failed", null, null, null, null),
+                    "Canonical album fetch failed"),
                 _ => new AlbumTimelineEvent(
                     "canonical", fetchedAt, "CANONICAL", "neutral", null, null,
-                    "No matching album found on any provider", null, null, null, null),
+                    "No matching album found on any provider"),
             });
 
             // Every grade row is one event (re-grades insert new rows, so this is the grade history).
@@ -1001,11 +983,7 @@ public static class AlbumsEndpoints
                     Pct: grade.Score,
                     Description: string.IsNullOrWhiteSpace(grade.Summary)
                         ? $"Match graded {grade.Verdict}"
-                        : $"Match graded {grade.Verdict} — {grade.Summary}",
-                    MatchedCount: null,
-                    TotalCount: null,
-                    FirstAtUtc: null,
-                    LastAtUtc: null));
+                        : $"Match graded {grade.Verdict} — {grade.Summary}"));
             }
         }
 
@@ -1020,11 +998,7 @@ public static class AlbumsEndpoints
                 Tint: "ok",
                 Provider: null,
                 Pct: null,
-                Description: $"{approved.Count} of {Plural(trackCount, "track")} manually approved",
-                MatchedCount: approved.Count,
-                TotalCount: trackCount,
-                FirstAtUtc: approved.Min(m => m.ManuallyApprovedAtUtc!.Value),
-                LastAtUtc: approved.Max(m => m.ManuallyApprovedAtUtc!.Value)));
+                Description: $"{approved.Count} of {Plural(trackCount, "track")} manually approved"));
         }
 
         // First build. Write events only capture changed fields, so a clean first build can have
@@ -1039,11 +1013,7 @@ public static class AlbumsEndpoints
                 Tint: "ok",
                 Provider: null,
                 Pct: null,
-                Description: $"{built.Count} of {Plural(trackCount, "track")} written to destination",
-                MatchedCount: built.Count,
-                TotalCount: trackCount,
-                FirstAtUtc: built.Min(m => m.LibraryBuiltAtUtc!.Value),
-                LastAtUtc: built.Max(m => m.LibraryBuiltAtUtc!.Value)));
+                Description: $"{built.Count} of {Plural(trackCount, "track")} written to destination"));
         }
 
         // Destination writes (re-tags, consolidations, renames, covers), filtered by member ids +
@@ -1078,11 +1048,7 @@ public static class AlbumsEndpoints
                     Tint: tint,
                     Provider: null,
                     Pct: null,
-                    Description: summary.Headline,
-                    MatchedCount: summary.TrackCount,
-                    TotalCount: trackCount,
-                    FirstAtUtc: summary.Changes.Min(c => c.WrittenAtUtc),
-                    LastAtUtc: summary.LatestWrittenAtUtc));
+                    Description: summary.Headline));
             }
         }
 
@@ -1104,11 +1070,7 @@ public static class AlbumsEndpoints
                 Pct: null,
                 Description: failure.Status == AlbumCoverFetchStatus.NotFound
                     ? $"No external cover art found after {Plural(failure.AttemptCount, "attempt")}"
-                    : $"External cover art fetch failed after {Plural(failure.AttemptCount, "attempt")}",
-                MatchedCount: null,
-                TotalCount: null,
-                FirstAtUtc: null,
-                LastAtUtc: null));
+                    : $"External cover art fetch failed after {Plural(failure.AttemptCount, "attempt")}"));
         }
 
         return Results.Ok(new AlbumTimelineResponse(
@@ -1147,9 +1109,6 @@ public static class AlbumsEndpoints
 
     public sealed record CanonicalStatusRequest(List<AlbumIdentity>? Albums);
     public sealed record AlbumIdentity(string Artist, string Album);
-
-    private static string[] SplitProviders(string? csv)
-        => string.IsNullOrWhiteSpace(csv) ? [] : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static object[] ParseSources(string? json) =>
         CanonicalAlbumSources.Parse(json)
@@ -1399,8 +1358,7 @@ public static class AlbumsEndpoints
 
 /// <summary>
 /// One event on the album provenance timeline. <see cref="Stage"/>/<see cref="Tint"/> mirror the
-/// track timeline's vocabulary so the frontend reuses the same rendering; rollup events carry the
-/// x/y counts and first/last span instead of per-track detail.
+/// track timeline's vocabulary so the frontend reuses the same rendering.
 /// </summary>
 public record AlbumTimelineEvent(
     string Key,
@@ -1409,10 +1367,6 @@ public record AlbumTimelineEvent(
     string Tint,
     string? Provider,
     int? Pct,
-    string Description,
-    int? MatchedCount,
-    int? TotalCount,
-    DateTime? FirstAtUtc,
-    DateTime? LastAtUtc);
+    string Description);
 
 public record AlbumTimelineResponse(int TrackCount, IReadOnlyList<AlbumTimelineEvent> Events);

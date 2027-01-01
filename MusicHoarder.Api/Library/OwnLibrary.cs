@@ -63,7 +63,6 @@ internal sealed class OwnSongColumns
     public required bool OriginalMetadataCaptured { get; init; }
     public required bool IsUnreleased { get; init; }
     public required bool IsDuplicate { get; init; }
-    public required int? DuplicateOfId { get; init; }
     public required LibraryBuildStatus LibraryBuildStatus { get; init; }
     public required DateTime? LibraryBuiltAtUtc { get; init; }
     public required string? DestinationPath { get; init; }
@@ -147,7 +146,6 @@ internal sealed class OwnSongColumns
         OriginalMetadataCaptured = s.OriginalMetadataCaptured,
         IsUnreleased = s.IsUnreleased,
         IsDuplicate = s.IsDuplicate,
-        DuplicateOfId = s.DuplicateOfId,
         LibraryBuildStatus = s.LibraryBuildStatus,
         LibraryBuiltAtUtc = s.LibraryBuiltAtUtc,
         DestinationPath = s.DestinationPath,

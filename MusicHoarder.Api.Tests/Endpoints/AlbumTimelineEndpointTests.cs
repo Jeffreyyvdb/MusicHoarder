@@ -49,15 +49,12 @@ public class AlbumTimelineEndpointTests
         var mb = Assert.Single(timeline.Events, e => e.Key == "provider:MusicBrainzWeb");
         Assert.Equal("METADATA", mb.Stage);
         Assert.Equal("warn", mb.Tint);
-        Assert.Equal(1, mb.MatchedCount);
-        Assert.Equal(2, mb.TotalCount);
-        Assert.Equal(T0.AddMinutes(1), mb.FirstAtUtc);
-        Assert.Equal(T0.AddMinutes(3), mb.LastAtUtc);
+        Assert.Equal("Matched 1 of 2 tracks", mb.Description);
         Assert.Equal(T0.AddMinutes(3), mb.TimeUtc);
 
         var dz = Assert.Single(timeline.Events, e => e.Key == "provider:Deezer");
         Assert.Equal("ok", dz.Tint);
-        Assert.Equal(2, dz.MatchedCount);
+        Assert.Equal("Matched 2 of 2 tracks", dz.Description);
     }
 
     [Fact]
@@ -173,7 +170,6 @@ public class AlbumTimelineEndpointTests
         var timeline = await Timeline(db);
 
         var consolidate = Assert.Single(timeline.Events, e => e.Stage == "CONSOLIDATE");
-        Assert.Equal(2, consolidate.MatchedCount);
         Assert.Contains("2 releases", consolidate.Description);
         Assert.Equal(T0.AddHours(2), consolidate.TimeUtc);
 
@@ -196,9 +192,7 @@ public class AlbumTimelineEndpointTests
 
         var approved = Assert.Single(timeline.Events, e => e.Key == "approved");
         Assert.Equal(T0.AddMinutes(50), approved.TimeUtc);
-        Assert.Equal(2, approved.MatchedCount);
-        Assert.Equal(3, approved.TotalCount);
-        Assert.Equal(T0.AddMinutes(40), approved.FirstAtUtc);
+        Assert.Equal("2 of 3 tracks manually approved", approved.Description);
     }
 
     [Fact]

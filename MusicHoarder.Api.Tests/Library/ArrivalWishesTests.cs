@@ -332,7 +332,7 @@ public sealed class ArrivalWishesTests : IAsyncLifetime
         deezer.TracksById[DeezerId] = new DeezerCatalogTrack(DeezerId, "Song", "Artist", "Album", 2001, 4, 224_000, "GBDUW0000059");
         var user = new TestCurrentUserAccessor(caller ?? TestCurrentUserAccessor.OwnerUser);
         await using var db = asOwner ? _pg.NewContextFor(user.User!) : _pg.NewContext();
-        var body = new ImportTrackRequest(null, null, null, null, null, null, null, null, null,
+        var body = new ImportTrackRequest(null, null, null, null, null, null, null, null,
             DeezerTrackId: DeezerId, Like: like, PlaylistId: playlist);
         var result = await ImportEndpoints.ImportTrack(body, db, user, new JobManager(), deezer,
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { EnableWishlistDownloads = true, DownloadDirectory = "/downloads" }),

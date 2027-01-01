@@ -11,30 +11,9 @@ export type ApiOverviewActivity = {
     | { type: 'album'; album: string; artist?: string | null; count: number };
 };
 
-export interface ApiOverviewScan {
-  processed: number;
-  isComplete: boolean;
-  startedAt: string;
-  completedAt?: string | null;
-}
-
-export interface ApiOverviewEnrichment {
-  runId: string;
-  totalTracks: number;
-  processed: number;
-  enriched: number;
-  failed: number;
-  needsReview: number;
-  isComplete: boolean;
-  startedAt: string;
-  completedAt?: string | null;
-}
-
 export interface ApiOverview {
   sourcePath: string;
   destinationPath: string;
-  scan?: ApiOverviewScan | null;
-  enrichment?: ApiOverviewEnrichment | null;
   job: {
     status: 'running' | 'completed';
     startedAt: string;
@@ -143,9 +122,6 @@ export interface StepSnapshot {
 /** Real-time progress snapshot emitted by the SSE stream and the status endpoint. */
 export interface ProgressSnapshot {
   status: string;
-  jobId: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
   isComplete: boolean;
   discovered: number;
   scanned: number;

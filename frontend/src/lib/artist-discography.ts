@@ -241,8 +241,6 @@ export function decisionLabel(r: Pick<FollowedRelease, 'decision' | 'tracksQueue
       return 'Already in your library';
     case 'noticed':
       return 'New — not downloaded';
-    case 'failed':
-      return 'Could not be read, trying again';
     default:
       return '';
   }

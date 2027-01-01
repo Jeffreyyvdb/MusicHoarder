@@ -350,7 +350,7 @@ public class SingleAlbumIndexQueryTests
         var timelineResult = await AlbumsEndpoints.GetAlbumTimeline("The Weeknd", "After Hours", db, CancellationToken.None);
         Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(timelineResult).StatusCode);
         var timelineJson = JsonSerializer.Serialize(Assert.IsAssignableFrom<IValueHttpResult>(timelineResult).Value);
-        Assert.Contains("\"TotalCount\":1", timelineJson, StringComparison.Ordinal);
+        Assert.Contains("\"TrackCount\":1", timelineJson, StringComparison.Ordinal);
 
         // AlbumDetail must match only the standard track (not deluxe's Blinding Lights).
         var detailResult = await AlbumsEndpoints.GetAlbumDetail(
