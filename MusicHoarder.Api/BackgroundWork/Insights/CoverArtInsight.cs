@@ -66,12 +66,7 @@ public sealed class CoverArtInsight(
         var coversEnabled = providerRegistry is not null
             ? await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, ct)
             : options.Value.EnableExternalCoverArtFetch;
-        var spotifyUpgrades = providerRegistry is not null
-            ? await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
-                && (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverArtArchive, ct)
-                    || await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverSpotify, ct)
-                        < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct))
-            : options.Value.EnableSpotifyCovers;
+        var spotifyUpgrades = await CoverArtSweepRules.SpotifyReplacesArchiveCoversAsync(providerRegistry, options.Value, ct);
         return new Library(now, coversEnabled, spotifyUpgrades, hasCover, recent, last);
     }
 
