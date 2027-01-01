@@ -157,9 +157,7 @@
         {:else}
           <ChevronsRight class="size-7" aria-hidden="true" />
         {/if}
-        <span class="text-footnote font-semibold">
-          {Math.abs(skip.total)} seconds
-        </span>
+        <span class="text-footnote font-semibold">{Math.abs(skip.total)} seconds</span>
       </span>
     </div>
   {/key}

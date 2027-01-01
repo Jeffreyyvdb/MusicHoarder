@@ -794,11 +794,13 @@
         class={cn('size-11 shrink-0 rounded-full', zipError && 'ring-destructive/80 ring-2')}
         aria-label="Download {album.title} as ZIP"
         busy={zipBusy}
-        title={zipBusy
-          ? 'Checking ZIP…'
-          : zipError
-            ? 'Download ZIP (limit or server error)'
-            : 'Download ZIP'}
+        title={
+          zipBusy
+            ? 'Checking ZIP…'
+            : zipError
+              ? 'Download ZIP (limit or server error)'
+              : 'Download ZIP'
+        }
         onclick={() => void downloadAlbumZip()}
       >
         {#if zipBusy}
@@ -870,9 +872,7 @@
               </DropdownMenu.Item>
             {/if}
             {#if linkStatus === 'linked'}
-              <DropdownMenu.Item onSelect={copyDossier}>
-                <Copy /> Copy dossier
-              </DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={copyDossier}><Copy /> Copy dossier</DropdownMenu.Item>
             {/if}
             {#if destinationFolder}
               <DropdownMenu.Item onSelect={revealInDestination}>
@@ -1044,15 +1044,15 @@
                   ></span>
                 {/if}
                 <span class="min-w-0 flex-1 truncate">
-                  {statusLine}{#if wrongMatch}<span class="text-destructive-text">
-                      · Likely wrong match
-                    </span>{/if}
+                  {statusLine}{#if wrongMatch}
+                    <span class="text-destructive-text">· Likely wrong match</span>
+                  {/if}
                 </span>
                 {#if tracklist?.trackCountContested}
                   <TriangleAlert
                     class="text-warning-text size-4 shrink-0"
                     aria-hidden="true"
-                  /><span class="sr-only"> · Sources disagree on length </span>
+                  /><span class="sr-only">· Sources disagree on length</span>
                 {/if}
                 <ChevronRight
                   class="text-muted-foreground-dim size-4 shrink-0"
@@ -1069,9 +1069,9 @@
                 data-mh-readout=""
                 onclick={() => (provenanceOpen = true)}
                 disabled={!provenance}
-                aria-label={provenance?.summary
-                  ? `How it got here: ${provenance.summary}`
-                  : undefined}
+                aria-label={
+                  provenance?.summary ? `How it got here: ${provenance.summary}` : undefined
+                }
                 class={cn(
                   'bg-secondary hover:bg-secondary-hover text-subheadline focus-visible:ring-ring disabled:hover:bg-secondary flex min-h-11 w-full max-w-full items-center gap-2 rounded-xl px-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:w-auto md:max-w-[min(100%,28rem)] md:text-sm',
                   isOwner ? 'mt-2' : 'mt-3'
@@ -1187,7 +1187,7 @@
                       {/if}
                       <DownloadStateBadge songId={song.id} />
                       <span class={cn('text-body truncate', isLoaded && 'text-primary')}>
-                        {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{(
+                        {#if isLoaded}<span class="sr-only">Now playing,</span>{/if}{(
                           song.title ?? song.fileName
                         ).trim() || song.fileName}
                       </span>
@@ -1196,9 +1196,9 @@
                       <span
                         class="text-subheadline text-muted-foreground flex min-w-0 items-center gap-1.5"
                       >
-                        {#if needsReview}<Badge variant="warning" glass={false} class="shrink-0">
-                            Review
-                          </Badge>{/if}
+                        {#if needsReview}
+                          <Badge variant="warning" glass={false} class="shrink-0">Review</Badge>
+                        {/if}
                         {#if artist}<span class="truncate">{artist}</span>{/if}
                       </span>
                     {/if}
@@ -1410,7 +1410,7 @@
                         )}
                       >
                         <span class="truncate">
-                          {#if isCurrentlyLoaded}<span class="sr-only">Now playing, </span>{/if}{(
+                          {#if isCurrentlyLoaded}<span class="sr-only">Now playing,</span>{/if}{(
                             song.title ?? song.fileName
                           ).trim() || song.fileName}
                         </span>
@@ -1519,7 +1519,8 @@
                           {@const id = row.canonicalTrackId}
                           {#if acquired.has(id)}
                             <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
-                              <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
+                              <CircleCheck class="text-primary size-3.5" aria-hidden="true" />
+                              Queued
                             </span>
                           {:else}
                             <Button
@@ -1556,9 +1557,11 @@
                   <span class="hidden items-center @3xl:flex">
                     <span
                       class="bg-muted text-foreground text-nav-xs rounded px-1.5 py-0.5 font-semibold"
-                      title={row.contested
-                        ? 'Only some providers list this track — it may be a bonus/edition-specific track'
-                        : 'Not in your library'}
+                      title={
+                        row.contested
+                          ? 'Only some providers list this track — it may be a bonus/edition-specific track'
+                          : 'Not in your library'
+                      }
                     >
                       {row.contested ? 'Bonus?' : 'Missing'}
                     </span>
@@ -1773,7 +1776,8 @@
               >
                 {#snippet leading()}
                   <span class="grid size-[29px] place-items-center">
-                    <span class={cn('size-2.5 rounded-full', VERDICT_DOT[albumGrade!.verdict!])}
+                    <span
+                      class={cn('size-2.5 rounded-full', VERDICT_DOT[albumGrade!.verdict!])}
                     ></span>
                   </span>
                 {/snippet}

@@ -64,11 +64,21 @@
 
   {#snippet table()}
     <table>
-      <caption>{panel.title}</caption>
-      <thead><tr><th scope="col">Label</th><th scope="col">Value</th></tr></thead>
+      <caption>
+        {panel.title}
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Label</th>
+          <th scope="col">Value</th>
+        </tr>
+      </thead>
       <tbody>
         {#each panel.bars as bar, i (i)}
-          <tr><th scope="row">{bar.label}</th><td>{formatValue(panel.format, bar.value)}</td></tr>
+          <tr>
+            <th scope="row">{bar.label}</th>
+            <td>{formatValue(panel.format, bar.value)}</td>
+          </tr>
         {/each}
       </tbody>
     </table>

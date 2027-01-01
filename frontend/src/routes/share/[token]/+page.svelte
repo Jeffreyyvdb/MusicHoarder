@@ -724,11 +724,13 @@
     <meta property="og:title" content={pageTitle} />
     <meta
       property="og:description"
-      content={isPlaylistShare
-        ? `Listen to ${formatCount(tracks.length, 'track')} in this playlist, shared from a MusicHoarder library.`
-        : isAlbumShare
-          ? `Listen to ${formatCount(tracks.length, 'track')}, shared from a MusicHoarder library.`
-          : `Listen to “${activeTrack.title}”, shared from a MusicHoarder library.`}
+      content={
+        isPlaylistShare
+          ? `Listen to ${formatCount(tracks.length, 'track')} in this playlist, shared from a MusicHoarder library.`
+          : isAlbumShare
+            ? `Listen to ${formatCount(tracks.length, 'track')}, shared from a MusicHoarder library.`
+            : `Listen to “${activeTrack.title}”, shared from a MusicHoarder library.`
+      }
     />
     {#if ogImage}
       <meta property="og:image" content={ogImage} />
@@ -781,7 +783,7 @@
           {activeTrack.title}
         </h1>
         <p class="text-body text-muted-foreground truncate">
-          {displayArtist}{#if albumLabel}<span aria-hidden="true"> — </span>{albumLabel}{/if}
+          {displayArtist}{#if albumLabel}<span aria-hidden="true">—</span>{albumLabel}{/if}
         </p>
       </div>
     </div>
@@ -872,9 +874,11 @@
     onPlayToggle={handlePlayToggle}
     onSeek={handleSeek}
     onPrevious={isAlbumShare ? handlePrePlayPrevious : undefined}
-    onNext={isAlbumShare && (prePlayShuffle || activeTrackIndex < tracks.length - 1)
-      ? handlePrePlayNext
-      : undefined}
+    onNext={
+      isAlbumShare && (prePlayShuffle || activeTrackIndex < tracks.length - 1)
+        ? handlePrePlayNext
+        : undefined
+    }
     shuffleActive={prePlayShuffle}
     onShuffleToggle={isAlbumShare ? handlePrePlayShuffleToggle : undefined}
     format={wide.current ? null : formatCapsule}
@@ -884,16 +888,22 @@
 {/snippet}
 
 {#snippet videoLyrics()}
-  {#await import('#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte') then { default: VideoLyricsOverlay }}
+  {#await
+    import('#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte') then {
+      default: VideoLyricsOverlay
+    }
+  }
     <VideoLyricsOverlay
       doc={lyricsDoc}
       currentTimeMs={isCurrentlyLoaded ? controller.currentTime * 1000 : null}
       {secondarySynced}
       {secondaryPlain}
-      loading={lyricsLoading ||
+      loading={
+        lyricsLoading ||
         (!lyricsReady &&
           !lyricsError &&
-          Boolean(activeTrack?.hasSyncedLyrics || activeTrack?.hasPlainLyrics))}
+          Boolean(activeTrack?.hasSyncedLyrics || activeTrack?.hasPlainLyrics))
+      }
       error={lyricsError}
       onRetry={retryLyrics}
     />
@@ -920,7 +930,11 @@
               wide.current ? 'mx-auto w-full max-w-3xl px-1' : 'items-center text-center'
             ]}
           >
-            {#await import('#lib/components/ui/segmented-control/segmented-control.svelte') then { default: SegmentedControl }}
+            {#await
+              import('#lib/components/ui/segmented-control/segmented-control.svelte') then {
+                default: SegmentedControl
+              }
+            }
               <SegmentedControl
                 items={lyricsViewItems}
                 bind:value={lyricsView}
@@ -1051,9 +1065,9 @@
                 <ShareCover
                   artist={activeTrack.artist ?? (isPlaylistShare ? 'Unknown artist' : albumArtist)}
                   title={albumTitle || activeTrack.title}
-                  coverUrl={activeTrack.hasCoverArt
-                    ? shareCoverUrl(data.token, activeTrack.id, 160)
-                    : null}
+                  coverUrl={
+                    activeTrack.hasCoverArt ? shareCoverUrl(data.token, activeTrack.id, 160) : null
+                  }
                   size={44}
                   corner={6}
                   class="shrink-0 md:size-10!"
@@ -1097,13 +1111,15 @@
                       {isPlaylistShare ? index + 1 : (match?.trackNumber ?? index + 1)}
                     </span>
                     <ShareCover
-                      artist={match?.artist ??
+                      artist={
+                        match?.artist ??
                         entry.artist ??
-                        (isPlaylistShare ? 'Unknown artist' : albumArtist)}
+                        (isPlaylistShare ? 'Unknown artist' : albumArtist)
+                      }
                       title={albumTitle || entry.title}
-                      coverUrl={match?.hasCoverArt
-                        ? shareCoverUrl(data.token, match.id, 160)
-                        : null}
+                      coverUrl={
+                        match?.hasCoverArt ? shareCoverUrl(data.token, match.id, 160) : null
+                      }
                       size={44}
                       corner={6}
                       class="shrink-0 md:size-10!"

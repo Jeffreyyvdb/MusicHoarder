@@ -71,7 +71,8 @@
     tabindex="0"
     role="region"
     aria-label={`${label} command`}
-    class="text-muted-foreground focus-visible:ring-ring text-nav-sm overflow-x-auto overflow-y-hidden px-4 py-3.5 font-mono leading-[1.7] focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset">{text}</pre>
+    class="text-muted-foreground focus-visible:ring-ring text-nav-sm overflow-x-auto overflow-y-hidden px-4 py-3.5 font-mono leading-[1.7] focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+    >{text}</pre>
   <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
     {copied ? `Copied ${label} to clipboard` : copyFailed ? `Failed to copy ${label}` : ''}
   </span>

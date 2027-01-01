@@ -221,9 +221,11 @@
             {/if}
           {:else}
             <GroupedList.Section
-              footer={view === 'active'
-                ? 'An open is one visit to the link’s page: link previews, bots and your own visits aren’t counted, and a reload within 30 minutes counts once.'
-                : undefined}
+              footer={
+                view === 'active'
+                  ? 'An open is one visit to the link’s page: link previews, bots and your own visits aren’t counted, and a reload within 30 minutes counts once.'
+                  : undefined
+              }
             >
               {#each shown as row (row.id)}
                 <GroupedList.Row

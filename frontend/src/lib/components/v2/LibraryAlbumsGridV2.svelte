@@ -352,9 +352,7 @@
           {@const album = tileMenu.item}
           <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
           <DropdownMenu.Group>
-            <DropdownMenu.Item onSelect={() => playAlbum(album)}>
-              <Play /> Play
-            </DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => playAlbum(album)}><Play /> Play</DropdownMenu.Item>
             <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
               <Shuffle /> Shuffle
             </DropdownMenu.Item>

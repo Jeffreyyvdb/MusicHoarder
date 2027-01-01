@@ -247,9 +247,11 @@
         <GroupedList.Section
           headingLevel={2}
           header="Worst matches"
-          footer={overview.worstOffenders.length > 0
-            ? 'Owned tracks against the canonical release, worst grade first.'
-            : undefined}
+          footer={
+            overview.worstOffenders.length > 0
+              ? 'Owned tracks against the canonical release, worst grade first.'
+              : undefined
+          }
         >
           {#if overview.worstOffenders.length === 0}
             <div class="flex flex-col items-center gap-2 px-6 py-10 text-center">

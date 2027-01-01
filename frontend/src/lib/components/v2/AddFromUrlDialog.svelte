@@ -279,15 +279,17 @@
       {@const p = playlist}
       <GroupedList.Section
         header="Playlist"
-        footer={spotifyBlocked
-          ? 'Only the library owner can subscribe to a Spotify playlist. Find it under Discover instead if it is in the archive, or paste a Spotify track link.'
-          : downloadsEnabled
-            ? p.provider === 'youtube' && admin
-              ? 'Every video on it — and each one you add to it later — goes on your wishlist and downloads automatically, with its music video.'
-              : 'Every track on it — and each one added to it later — goes on your wishlist and downloads automatically.'
-            : p.provider === 'youtube' && admin
-              ? 'Every video on it — and each one you add to it later — goes on your wishlist, to download with its music video.'
-              : 'Every track on it — and each one added to it later — goes on your wishlist, to download.'}
+        footer={
+          spotifyBlocked
+            ? 'Only the library owner can subscribe to a Spotify playlist. Find it under Discover instead if it is in the archive, or paste a Spotify track link.'
+            : downloadsEnabled
+              ? p.provider === 'youtube' && admin
+                ? 'Every video on it — and each one you add to it later — goes on your wishlist and downloads automatically, with its music video.'
+                : 'Every track on it — and each one added to it later — goes on your wishlist and downloads automatically.'
+              : p.provider === 'youtube' && admin
+                ? 'Every video on it — and each one you add to it later — goes on your wishlist, to download with its music video.'
+                : 'Every track on it — and each one added to it later — goes on your wishlist, to download.'
+        }
       >
         <GroupedList.Row>
           {#snippet leading()}

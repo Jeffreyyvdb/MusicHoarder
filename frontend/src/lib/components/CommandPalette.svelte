@@ -682,7 +682,20 @@
           />
         {/if}
 
-        {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !matchesShortcutHelp && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
+        {#if
+          hasQuery &&
+          !matchesShowPlayer &&
+          !secret &&
+          !loopingCommand &&
+          !detectedLink &&
+          !matchesAddLink &&
+          !matchesShortcutHelp &&
+          !hasLibraryResults &&
+          navMatches.length === 0 &&
+          !loading &&
+          !libraryLoadError &&
+          !offersCatalog
+        }
           <Command.Empty class="max-md:text-body text-muted-foreground">
             No results for “{query}”.
           </Command.Empty>

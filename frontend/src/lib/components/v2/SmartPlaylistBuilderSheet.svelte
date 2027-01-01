@@ -268,9 +268,11 @@
   {@const groupLabel = formatGroupLabel(path)}
   <fieldset
     data-smart-group={groupKey}
-    class={depth === 1
-      ? 'border-border bg-card m-0 flex min-w-0 flex-col gap-3 rounded-xl border p-3'
-      : 'border-border bg-muted m-0 flex min-w-0 flex-col gap-2.5 rounded-lg border p-2.5'}
+    class={
+      depth === 1
+        ? 'border-border bg-card m-0 flex min-w-0 flex-col gap-3 rounded-xl border p-3'
+        : 'border-border bg-muted m-0 flex min-w-0 flex-col gap-2.5 rounded-lg border p-2.5'
+    }
   >
     <legend class="sr-only">{groupLabel}</legend>
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -394,23 +396,29 @@
             {#if opDef.needsValue && opDef.valueMode}
               {@const mode = opDef.valueMode}
               <Input
-                type={mode === 'date'
-                  ? 'date'
-                  : mode === 'number' || mode === 'days'
-                    ? 'number'
-                    : 'text'}
-                min={mode === 'days'
-                  ? 1
-                  : field === 'rating' && mode === 'number'
+                type={
+                  mode === 'date'
+                    ? 'date'
+                    : mode === 'number' || mode === 'days'
+                      ? 'number'
+                      : 'text'
+                }
+                min={
+                  mode === 'days'
                     ? 1
-                    : mode === 'number'
-                      ? 0
-                      : undefined}
-                max={mode === 'days'
-                  ? MAX_SMART_RELATIVE_DAYS
-                  : field === 'rating' && mode === 'number'
-                    ? 5
-                    : undefined}
+                    : field === 'rating' && mode === 'number'
+                      ? 1
+                      : mode === 'number'
+                        ? 0
+                        : undefined
+                }
+                max={
+                  mode === 'days'
+                    ? MAX_SMART_RELATIVE_DAYS
+                    : field === 'rating' && mode === 'number'
+                      ? 5
+                      : undefined
+                }
                 maxlength={mode === 'text' ? MAX_SMART_STRING_LENGTH : undefined}
                 value={node.value ?? ''}
                 placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}
@@ -529,7 +537,8 @@
           aria-label="Sort direction"
           value={rules.sortDirection ?? 'desc'}
           onchange={(e) =>
-            (rules = { ...rules, sortDirection: e.currentTarget.value as SmartRuleSortDirection })}
+            (rules = { ...rules, sortDirection: e.currentTarget.value as SmartRuleSortDirection })
+          }
           class={nativeSelectVariants({ size: 'sm' })}
         >
           <option value="desc">Descending</option>
@@ -588,7 +597,8 @@
             Checking library…
           {:else if preview}
             {#if isPreviewCapped}
-              {matchCountLabel(previewTotalMatchCount)} · capped at {previewIncludedCount.toLocaleString()}
+              {matchCountLabel(previewTotalMatchCount)} · capped at
+              {previewIncludedCount.toLocaleString()}
             {:else}
               {matchCountLabel(previewTotalMatchCount)}
             {/if}
@@ -627,12 +637,12 @@
           <div class="border-border/60 flex items-center justify-between gap-2 border-t pt-2">
             <p class="text-footnote text-muted-foreground">
               {#if isPreviewCapped}
-                Showing {shownCount.toLocaleString()} of {previewIncludedCount.toLocaleString()} included
-                ({previewTotalMatchCount.toLocaleString()} total {previewTotalMatchCount === 1
-                  ? 'match'
-                  : 'matches'})
+                Showing {shownCount.toLocaleString()} of
+                {previewIncludedCount.toLocaleString()} included ({previewTotalMatchCount.toLocaleString()}
+                total {previewTotalMatchCount === 1 ? 'match' : 'matches'})
               {:else}
-                Showing {shownCount.toLocaleString()} of {previewTotalMatchCount.toLocaleString()} total
+                Showing {shownCount.toLocaleString()} of
+                {previewTotalMatchCount.toLocaleString()} total
                 {previewTotalMatchCount === 1 ? 'match' : 'matches'}
               {/if}
             </p>

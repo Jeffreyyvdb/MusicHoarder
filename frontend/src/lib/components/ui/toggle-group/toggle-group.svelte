@@ -84,7 +84,9 @@ get along, so we shut typescript up by casting `value` to `never`.
     className
   )}
   {...restProps}
-  {@attach restProps.type === 'single'
-    ? glassSegments(() => ({ value: (value as string | undefined) || null }))
-    : undefined}
+  {@attach 
+    restProps.type === 'single'
+      ? glassSegments(() => ({ value: (value as string | undefined) || null }))
+      : undefined
+  }
 />

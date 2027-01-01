@@ -159,7 +159,9 @@
   </div>
 
   <table class="sr-only">
-    <caption>{chartLabel}</caption>
+    <caption>
+      {chartLabel}
+    </caption>
     <thead>
       <tr>
         <th scope="col">Snapshot</th>

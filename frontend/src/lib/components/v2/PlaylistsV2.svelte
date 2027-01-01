@@ -193,11 +193,13 @@
       <EmptyState
         icon={ListVideo}
         title="No playlists yet"
-        hint={online
-          ? offersMusicSources()
-            ? 'Make one here, import a list, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too.'
-            : 'Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu.'
-          : 'Creating or importing playlists requires a connection.'}
+        hint={
+          online
+            ? offersMusicSources()
+              ? 'Make one here, import a list, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too.'
+              : 'Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu.'
+            : 'Creating or importing playlists requires a connection.'
+        }
         action={{
           label: 'New Playlist',
           disabled: !online,

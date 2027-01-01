@@ -591,9 +591,11 @@
       <GroupedList.Row
         label="Status"
         value={spotifyValue}
-        sublabel={spotifyStatus?.connected && spotifyStatus.connectedAt
-          ? `Since ${formatDate(spotifyStatus.connectedAt)}`
-          : undefined}
+        sublabel={
+          spotifyStatus?.connected && spotifyStatus.connectedAt
+            ? `Since ${formatDate(spotifyStatus.connectedAt)}`
+            : undefined
+        }
       >
         {#snippet trailing()}
           {#if spotifyStatus?.connected}
@@ -626,9 +628,11 @@
     <FieldRow
       label="Client secret"
       for="client-secret"
-      hint={savedCredentials?.hasClientSecret && !drafts.clientSecret
-        ? 'Already saved — enter a new value to replace it.'
-        : undefined}
+      hint={
+        savedCredentials?.hasClientSecret && !drafts.clientSecret
+          ? 'Already saved — enter a new value to replace it.'
+          : undefined
+      }
     >
       {#snippet control({ describedBy })}
         <div class="flex items-center gap-2">
@@ -639,9 +643,9 @@
             autocorrect="off"
             spellcheck={false}
             autocomplete="off"
-            placeholder={savedCredentials?.hasClientSecret
-              ? '••••••••••••••••'
-              : 'Your Spotify Client Secret'}
+            placeholder={
+              savedCredentials?.hasClientSecret ? '••••••••••••••••' : 'Your Spotify Client Secret'
+            }
             bind:value={drafts.clientSecret}
             oninput={() => {
               saveResult = null;
@@ -768,13 +772,15 @@
     {:else}
       <GroupedList.Row
         label="Soulseek"
-        sublabel={soulseekStatus?.configured
-          ? soulseekStatus.version
-            ? `Version ${soulseekStatus.version}`
-            : undefined
-          : soulseekLoaded && soulseekStatus
-            ? 'Searches the Soulseek network for better-quality copies of your tracks.'
-            : undefined}
+        sublabel={
+          soulseekStatus?.configured
+            ? soulseekStatus.version
+              ? `Version ${soulseekStatus.version}`
+              : undefined
+            : soulseekLoaded && soulseekStatus
+              ? 'Searches the Soulseek network for better-quality copies of your tracks.'
+              : undefined
+        }
         value={soulseekValue}
       >
         {#snippet trailing()}
@@ -796,13 +802,15 @@
     {:else}
       <GroupedList.Row
         label="Library sync"
-        sublabel={!syncLoaded || !syncStatus
-          ? undefined
-          : syncStatus.mode === 'Push'
-            ? 'Pushing built tracks to the receiving deployment.'
-            : syncStatus.mode === 'Receive'
-              ? 'Receiving tracks pushed from another deployment.'
-              : 'This deployment neither pushes nor receives.'}
+        sublabel={
+          !syncLoaded || !syncStatus
+            ? undefined
+            : syncStatus.mode === 'Push'
+              ? 'Pushing built tracks to the receiving deployment.'
+              : syncStatus.mode === 'Receive'
+                ? 'Receiving tracks pushed from another deployment.'
+                : 'This deployment neither pushes nor receives.'
+        }
         value={syncValue}
       />
       {#if syncLoaded && syncStatus?.mode === 'Push'}
@@ -846,7 +854,7 @@
       <SwitchRow
         label="Release staged copies automatically"
         sublabel="An hourly sweep releases downloads built more than {stagedPreview?.graceMinutes ??
-          15} minutes ago. Off by default."
+        15} minutes ago. Off by default."
         checked={settingsState.settings.downloads.releaseStagedSources}
         disabled={stagedToggleBusy}
         busy={stagedToggleBusy}
@@ -904,8 +912,8 @@
         <AlertDialog.Header>
           <AlertDialog.Title>Release staged copies now?</AlertDialog.Title>
           <AlertDialog.Description>
-            {stagedPreview?.eligible.toLocaleString() ?? 0} staged files are deleted once each library
-            copy checks out. This cannot be undone.
+            {stagedPreview?.eligible.toLocaleString() ?? 0} staged files are deleted once each
+            library copy checks out. This cannot be undone.
           </AlertDialog.Description>
         </AlertDialog.Header>
         <AlertDialog.Footer>

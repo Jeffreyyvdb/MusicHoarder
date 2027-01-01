@@ -230,11 +230,13 @@
         </GroupedList.Row>
         <GroupedList.Row
           icon={Link2}
-          label={isPlaylist
-            ? 'Public link (live playlist)'
-            : isAlbum
-              ? 'Public link (full album)'
-              : 'Public link (this song)'}
+          label={
+            isPlaylist
+              ? 'Public link (live playlist)'
+              : isAlbum
+                ? 'Public link (full album)'
+                : 'Public link (this song)'
+          }
           sublabel={publicLinkSublabel}
           onclick={handlePublicLink}
         />
@@ -243,9 +245,11 @@
       {#if offersChats() && !isPlaylist}
         <GroupedList.Section
           header="Direct chat"
-          footer={isAlbum
-            ? 'Sends a playable link for the full album to selected MusicHoarder contacts in direct chat.'
-            : 'Sends a playable link for this song to selected MusicHoarder contacts in direct chat.'}
+          footer={
+            isAlbum
+              ? 'Sends a playable link for the full album to selected MusicHoarder contacts in direct chat.'
+              : 'Sends a playable link for this song to selected MusicHoarder contacts in direct chat.'
+          }
         >
           <GroupedList.Row
             icon={Send}

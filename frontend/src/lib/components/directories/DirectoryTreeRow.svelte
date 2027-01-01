@@ -220,14 +220,15 @@
     <span class="bg-muted-foreground-dim h-full" style="width: {pct(node.pending)}%"></span>
   </span>
   <span class="sr-only">
-    {written.toLocaleString()} in library, {matchedNotWritten.toLocaleString()} matched, {node.pending.toLocaleString()}
+    {written.toLocaleString()} in library, {matchedNotWritten.toLocaleString()} matched,
+    {node.pending.toLocaleString()}
     queued
   </span>
 
   <span class="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
     <span class="text-foreground">{enriched.toLocaleString()}</span><span aria-hidden="true">
       /
-    </span><span class="sr-only"> of </span>{node.total.toLocaleString()}
+    </span><span class="sr-only">of</span>{node.total.toLocaleString()}
   </span>
 
   <span
@@ -320,12 +321,14 @@
         variant="ghost"
         size="icon"
         onclick={() => onToggleExpected(node.path, !node.expectedLow)}
-        title={node.expectedLow
-          ? 'Clear expected-low tag'
-          : 'Mark as expected low match (leaks, unreleased, field recordings)'}
-        aria-label={node.expectedLow
-          ? `Clear expected-low tag on ${name}`
-          : `Mark ${name} as expected low`}
+        title={
+          node.expectedLow
+            ? 'Clear expected-low tag'
+            : 'Mark as expected low match (leaks, unreleased, field recordings)'
+        }
+        aria-label={
+          node.expectedLow ? `Clear expected-low tag on ${name}` : `Mark ${name} as expected low`
+        }
         class={cn(
           '-my-1 shrink-0 transition-colors',
           node.expectedLow
@@ -354,11 +357,13 @@
           )}
           busy={isEnriching}
           title="Add every song under this folder to your library"
-          aria-label={isEnriching
-            ? enrichLabel
-            : enrichState === 'error'
-              ? `Failed: retry adding ${name} to library`
-              : `Add to library: ${name}`}
+          aria-label={
+            isEnriching
+              ? enrichLabel
+              : enrichState === 'error'
+                ? `Failed: retry adding ${name} to library`
+                : `Add to library: ${name}`
+          }
           onclick={handleEnrichFolder}
         >
           {#if isEnriching}

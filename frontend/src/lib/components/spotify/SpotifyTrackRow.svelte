@@ -273,9 +273,8 @@
           <p class="text-footnote text-muted-foreground md:text-xs">{m?.matchedArtist ?? '—'}</p>
           {#if m?.matchedEnrichmentStatus}
             <p class="text-footnote text-muted-foreground md:text-xs">
-              Match status: {m.matchedEnrichmentStatus
-                .replace(/([a-z])([A-Z])/g, '$1 $2')
-                .toLowerCase()}
+              Match status:
+              {m.matchedEnrichmentStatus.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}
             </p>
           {/if}
         </div>

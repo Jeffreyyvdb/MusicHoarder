@@ -88,9 +88,9 @@
   <p class="mt-6 text-black">
     plain: <span data-probe="v-plain">{plain}</span> · typed:
     <span data-probe="v-typed">{typed}</span> · note: <span data-probe="v-note">{note}</span> ·
-    query: <span data-probe="v-query">{query}</span> · url:
-    <span data-probe="v-url">{url}</span> · cleared: <span data-probe="v-cleared">{cleared}</span>
-    · submitted: <span data-probe="v-submitted">{submitted}</span>
+    query: <span data-probe="v-query">{query}</span> · url: <span data-probe="v-url">{url}</span> ·
+    cleared: <span data-probe="v-cleared">{cleared}</span> · submitted:
+    <span data-probe="v-submitted">{submitted}</span>
   </p>
 
   <div class="mt-10 grid max-w-2xl grid-cols-2 gap-3" data-probe="many">

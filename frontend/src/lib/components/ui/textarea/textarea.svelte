@@ -21,7 +21,8 @@
       extraClass
     )}
     bind:value
-    {...restProps}></textarea>
+    {...restProps}
+  ></textarea>
 {/snippet}
 
 {#if dataSlot === 'textarea'}

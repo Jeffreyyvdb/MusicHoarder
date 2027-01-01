@@ -253,7 +253,9 @@
           {#if hardwareActive}
             <div class="my-auto" bind:this={playerBlockEl}>
               {#snippet art()}{@render coverArt(400, 'w-full', true)}{/snippet}
-              {#await import('./ShareHardwareConsole.svelte') then { default: ShareHardwareConsole }}
+              {#await
+                import('./ShareHardwareConsole.svelte') then { default: ShareHardwareConsole }
+              }
                 <ShareHardwareConsole
                   {controller}
                   {trackTitle}
@@ -355,7 +357,9 @@
             <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
               <div class="my-auto">
                 {#snippet art()}{@render coverArt(360, 'w-full', true)}{/snippet}
-                {#await import('./ShareHardwareConsole.svelte') then { default: ShareHardwareConsole }}
+                {#await
+                  import('./ShareHardwareConsole.svelte') then { default: ShareHardwareConsole }
+                }
                   <ShareHardwareConsole
                     {controller}
                     {trackTitle}

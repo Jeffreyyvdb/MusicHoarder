@@ -344,8 +344,10 @@
         <LoadErrorState
           variant="banner"
           title="Could not load releases"
-          detail={load.refreshError ??
-            'The catalog could not list this artist’s releases just now. Try again in a moment.'}
+          detail={
+            load.refreshError ??
+            'The catalog could not list this artist’s releases just now. Try again in a moment.'
+          }
           onRetry={load.refresh}
           retrying={load.refreshing}
         />

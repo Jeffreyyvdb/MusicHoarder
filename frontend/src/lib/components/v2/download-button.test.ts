@@ -179,7 +179,8 @@ describe('DownloadButton', () => {
       { id: 3, state: 'failed', failure: 'gone' },
       { id: 4, state: 'failed', failure: 'gone' }
     ]);
-    const { body } = render(DownloadButton, { props: { collection, songs } });
+    // A line break in the markup shows as one space, so compare the text the way a browser does.
+    const body = render(DownloadButton, { props: { collection, songs } }).body.replace(/\s+/g, ' ');
     expect(body).toContain('Retry 1 failed song');
     expect(body).not.toContain('Retry 3 failed');
     expect(body).toContain('Clear 2 unavailable songs');

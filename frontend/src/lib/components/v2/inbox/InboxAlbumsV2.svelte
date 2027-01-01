@@ -128,7 +128,7 @@
             icon={Disc3}
             label={g.electedIdentity.album ?? g.albumKey}
             sublabel="{g.electedIdentity.albumArtist ??
-              g.artistKey} · {g.memberCount} tracks, {g.membersNeedingCorrection} need correction{g
+            g.artistKey} · {g.memberCount} tracks, {g.membersNeedingCorrection} need correction{g
               .distinctFolders.length > 1
               ? ` · ${g.distinctFolders.length} destination folders`
               : ''}"
@@ -142,9 +142,11 @@
           onclick={() => (confirmHeal = true)}
         >
           <span class="text-body text-primary flex min-w-0 items-center gap-2 md:text-sm">
-            {#if controller.actingKey === HEAL_KEY}<Loader2
-                class="size-4 shrink-0 animate-spin"
-              />{:else}<Wand2 class="size-4 shrink-0" aria-hidden="true" />{/if}
+            {#if controller.actingKey === HEAL_KEY}
+              <Loader2 class="size-4 shrink-0 animate-spin" />
+            {:else}
+              <Wand2 class="size-4 shrink-0" aria-hidden="true" />
+            {/if}
             Heal all
           </span>
         </GroupedList.Row>
@@ -210,8 +212,8 @@
       </AlertDialog.Title>
       <AlertDialog.Description>
         Each album gets one identity, and {splitTrackTotal.toLocaleString()}
-        {splitTrackTotal === 1 ? 'track is' : 'tracks are'} re-tagged to match it, built files in place.
-        A heal can’t be reverted from Recent cleanup actions.
+        {splitTrackTotal === 1 ? 'track is' : 'tracks are'} re-tagged to match it, built files in
+        place. A heal can’t be reverted from Recent cleanup actions.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

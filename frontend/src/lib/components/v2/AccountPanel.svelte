@@ -173,25 +173,29 @@
 </script>
 
 {#snippet hardwareCredit()}
-  The look is <a
+  The look is
+  <a
     href={SPEC01_URL}
     target="_blank"
     rel="noopener noreferrer"
     class="text-primary underline underline-offset-2"
   >
     SPEC-01
-  </a> by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
+  </a>
+  by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
 {/snippet}
 
 {#snippet glassCredit()}
-  The glass is <a
+  The glass is
+  <a
     href={LIQUID_GLASS_URL}
     target="_blank"
     rel="noopener noreferrer"
     class="text-primary underline underline-offset-2"
   >
     Liquid Glass UI
-  </a> by Bilal Abdullah Gürşen (MIT). It needs WebGL2; without it, controls keep their usual look.
+  </a>
+  by Bilal Abdullah Gürşen (MIT). It needs WebGL2; without it, controls keep their usual look.
 {/snippet}
 
 {#snippet storageBar(heightClass: string)}
@@ -291,7 +295,9 @@
           >
             {#snippet trailing()}
               {#if pipelineRunning}
-                <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
+                <span
+                  class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full"
+                  aria-hidden="true"
                 ></span>
               {/if}
             {/snippet}
@@ -397,9 +403,9 @@
             label="Storage"
             sublabel={storageLabel || undefined}
             chevron
-            aria-label={storageLabel
-              ? `Storage, ${storageLabel}. Show breakdown`
-              : 'Storage breakdown'}
+            aria-label={
+              storageLabel ? `Storage, ${storageLabel}. Show breakdown` : 'Storage breakdown'
+            }
           >
             <!-- The bar under the figure, the full width of the text column (iPhone Storage). -->
             {#if storageSegments.length}
@@ -574,9 +580,7 @@
       {/snippet}
     </DropdownMenu.Item>
     {#if looping.active}
-      <DropdownMenu.Item onSelect={reportProblem}>
-        <Bug /> Report a problem
-      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={reportProblem}><Bug /> Report a problem</DropdownMenu.Item>
     {/if}
     {#if admin}
       <DropdownMenu.Item onSelect={onstorage} class="flex-col items-stretch gap-1.5 py-1.5">
@@ -606,9 +610,7 @@
     {/if}
 
     {#if serverChangeable}
-      <DropdownMenu.Item onSelect={onchangeserver}>
-        <Server /> Change server
-      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={onchangeserver}><Server /> Change server</DropdownMenu.Item>
     {/if}
 
     <DropdownMenu.Separator />
@@ -648,9 +650,11 @@
       onclick={close}
       class="text-footnote text-muted-foreground focus-visible:ring-ring mx-auto flex min-h-11 items-center justify-center rounded-lg px-3 focus-visible:ring-2 focus-visible:outline-hidden"
     >
-      MusicHoarder{#if text}&nbsp;<span class="text-primary">
+      MusicHoarder{#if text}
+        &nbsp;<span class="text-primary">
           {text}
-        </span>{/if}{#if hosting}&nbsp;{hosting}{/if}
+        </span>
+      {/if}{#if hosting}&nbsp;{hosting}{/if}
     </a>
   {:else}
     <p

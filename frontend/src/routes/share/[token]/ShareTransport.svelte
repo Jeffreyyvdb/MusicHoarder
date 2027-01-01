@@ -241,7 +241,10 @@
       <FastForward class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
     </button>
     {#if shuffle}
-      <span class="size-11 @max-[300px]:hidden" aria-hidden="true" data-mh-decor="transport-spacer"
+      <span
+        class="size-11 @max-[300px]:hidden"
+        aria-hidden="true"
+        data-mh-decor="transport-spacer"
       ></span>
     {/if}
   </div>

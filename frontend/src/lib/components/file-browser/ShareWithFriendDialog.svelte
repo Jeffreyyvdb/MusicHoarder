@@ -200,11 +200,13 @@
         {@const shared = Boolean(albumGrantOf(friend))}
         <SwitchRow
           label={friend.displayName ?? friend.email}
-          sublabel={covered
-            ? 'Already has your entire library'
-            : viaArtist
-              ? 'Already has this artist'
-              : undefined}
+          sublabel={
+            covered
+              ? 'Already has your entire library'
+              : viaArtist
+                ? 'Already has this artist'
+                : undefined
+          }
           checked={covered || viaArtist || shared}
           disabled={covered || viaArtist}
           busy={busyId === friend.id}

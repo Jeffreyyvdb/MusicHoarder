@@ -253,7 +253,8 @@
 
           {#if full}
             <p class="text-subheadline text-muted-foreground px-8 md:px-4 md:text-sm" role="status">
-              {MAX_SELECTION} files is the most one deletion takes. Delete these before you select more.
+              {MAX_SELECTION} files is the most one deletion takes. Delete these before you select
+              more.
             </p>
           {/if}
 
