@@ -863,8 +863,8 @@ public static class ServiceCollectionExtensions
 
         // Export Spotify Liked Songs + playlists to on-disk .m3u8 files for Navidrome/Plex/Jellyfin.
         services.AddSingleton<IM3uPlaylistWriter, M3uPlaylistWriter>();
-        services.AddSingleton<IM3uPlaylistParser, M3uPlaylistParser>();
-        services.AddSingleton<Playlists.IM3uTrackMatcher, Playlists.M3uTrackMatcher>();
+        services.AddSingleton<M3uPlaylistParser>();
+        services.AddSingleton<Playlists.M3uTrackMatcher>();
         services.AddScoped<Playlists.ListImporter>();
         services.AddScoped<IPlaylistExportService, PlaylistExportService>();
         services.AddHostedService<PlaylistExportBackgroundService>();

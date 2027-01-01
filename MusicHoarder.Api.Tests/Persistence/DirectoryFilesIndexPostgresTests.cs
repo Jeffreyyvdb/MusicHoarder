@@ -32,7 +32,6 @@ public class DirectoryFilesIndexPostgresTests
         {
             SourceDirectory = "/music",
         });
-        var ownerAccessor = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
 
         // 1. Top-level folder with 5 direct files + 250 nested subfolder songs:
         //    SQL must use the text_pattern_ops index and return ONLY the 5 direct rows.
@@ -40,7 +39,7 @@ public class DirectoryFilesIndexPostgresTests
             var interceptor = new SqlCaptureInterceptor();
             await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser, interceptor);
 
-            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("TopFolder", db, opts, ownerAccessor));
+            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("TopFolder", db, opts));
             Assert.Equal("TopFolder", payload["Path"]?.GetValue<string>());
             Assert.Equal(5, payload["Count"]?.GetValue<int>());
 
@@ -65,7 +64,7 @@ public class DirectoryFilesIndexPostgresTests
             var interceptor = new SqlCaptureInterceptor();
             await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser, interceptor);
 
-            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("100%_hits", db, opts, ownerAccessor));
+            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("100%_hits", db, opts));
             Assert.Equal(2, payload["Count"]?.GetValue<int>());
             var fileNames = payload["Files"]!.AsArray()
                 .Select(f => f!["FileName"]!.GetValue<string>())
@@ -84,7 +83,7 @@ public class DirectoryFilesIndexPostgresTests
             var interceptor = new SqlCaptureInterceptor();
             await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser, interceptor);
 
-            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, opts, ownerAccessor));
+            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, opts));
             Assert.Equal(2, payload["Count"]?.GetValue<int>());
             var fileNames = payload["Files"]!.AsArray()
                 .Select(f => f!["FileName"]!.GetValue<string>())
@@ -105,7 +104,7 @@ public class DirectoryFilesIndexPostgresTests
             var interceptor = new SqlCaptureInterceptor();
             await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser, interceptor);
 
-            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, emptyOpts, ownerAccessor));
+            var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, emptyOpts));
             Assert.Equal(1, payload["Count"]?.GetValue<int>());
             Assert.Equal("bare_root.mp3", payload["Files"]![0]!["FileName"]?.GetValue<string>());
 
@@ -152,8 +151,7 @@ public class DirectoryFilesIndexPostgresTests
         await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles(
             "🎵🎶", db,
-            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/music" }),
-            new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)));
+            new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions { SourceDirectory = "/music" })));
 
         Assert.Equal(["direct.flac"], payload["Files"]!.AsArray().Select(f => f!["FileName"]!.GetValue<string>()));
     }

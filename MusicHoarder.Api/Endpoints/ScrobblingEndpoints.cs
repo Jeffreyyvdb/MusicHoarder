@@ -309,21 +309,11 @@ public static class ScrobblingEndpoints
                 return ListenBrainzResolution.Fail(urlError ?? "Invalid ListenBrainz server URL.");
         }
 
-        UserScrobbleSettings? existing = null;
-        var settingsLoaded = false;
-
-        if (effectiveUrl is null)
-        {
-            existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
-            settingsLoaded = true;
-            effectiveUrl = existing?.EffectiveListenBrainzBaseUrl ?? UserScrobbleSettings.DefaultListenBrainzBaseUrl;
-        }
+        var existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
+        effectiveUrl ??= existing?.EffectiveListenBrainzBaseUrl ?? UserScrobbleSettings.DefaultListenBrainzBaseUrl;
 
         if (!MayUseServer(currentUser, effectiveUrl))
             return ListenBrainzResolution.Fail(CustomServerRefused);
-
-        if (!settingsLoaded)
-            existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
 
         var hasProvidedToken = !string.IsNullOrWhiteSpace(rawToken);
         if (hasProvidedToken)

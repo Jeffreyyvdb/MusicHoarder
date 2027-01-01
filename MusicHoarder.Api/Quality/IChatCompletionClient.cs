@@ -8,7 +8,6 @@ public record ChatCompletionRequest(
     IReadOnlyList<ChatMessage> Messages,
     double Temperature,
     int MaxTokens,
-    bool JsonResponse = true,
     QualityGradingOptions? Options = null);
 
 /// <param name="FinishReason">Why the model stopped (<c>stop</c>, <c>length</c>…), as the endpoint reported it.</param>

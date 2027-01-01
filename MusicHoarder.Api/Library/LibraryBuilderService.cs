@@ -64,7 +64,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         // so a single on-disk album isn't split by inconsistent per-track enrichment. Track-level
         // fields below still come from the song.
         var compilation = albumIdentity.IsCompilation;
-        var albumArtists = compilation ? [VariousArtists] : BuildAlbumArtistArray(albumIdentity.AlbumArtist, song.Artist);
+        var albumArtists = compilation ? [VariousArtists] : SingleOrEmpty(albumIdentity.AlbumArtist.TrimToNull() ?? song.Artist);
 
         tag.Title = song.Title.TrimToNull();
         tag.Album = albumIdentity.Album.TrimToNull();
@@ -407,53 +407,20 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
             _ => string.Join(", ", parts[..^1]) + " & " + parts[^1],
         };
     }
-
-    private static string[] BuildAlbumArtistArray(string? albumArtist, string? artist)
-    {
-        var normalizedAlbumArtist = albumArtist.TrimToNull();
-        if (normalizedAlbumArtist is not null)
-        {
-            return [normalizedAlbumArtist];
-        }
-
-        var fallbackArtist = artist.TrimToNull();
-        return fallbackArtist is null ? [] : [fallbackArtist];
-    }
 }
 
 // Identity is the reconciled album identity elected for this track's logical album (null when
 // reconciliation is disabled, or for a NeedsReview/unreleased track that keeps its own per-song tags).
 // It drives BOTH the destination folder (via DestinationPath, already resolved from it) and the tags.
 internal record LibraryBuildTrackCandidate(
-    int SongId, string DestinationPath, string AlbumFolderKey, AlbumIdentity? Identity, bool TriedBefore);
+    int SongId, string DestinationPath, AlbumIdentity? Identity, bool TriedBefore);
 
-internal enum LibraryBuildOutcome
-{
-    Done,
-    Failed,
-}
-
-// Carries what the post-batch album-cover pass needs from a successful build: the source file to
-// resolve art from and whether the track is unreleased (those folders mix unrelated singles, so we
-// don't drop a single shared cover into them). The owner/song/album fields let the cover pass stamp a
-// LibraryWriteEvent without re-loading the row.
-internal sealed record LibraryBuildTrackResult(
-    LibraryBuildOutcome Outcome,
-    string? SourcePath = null,
-    bool IsUnreleased = false,
-    Guid OwnerUserId = default,
-    int SongId = 0,
-    string? Album = null,
-    string? AlbumArtist = null,
-    string? MusicBrainzReleaseId = null,
-    string? MusicBrainzReleaseGroupId = null,
-    string? SpotifyId = null);
-
-// What the post-batch cover pass needs to write one cover.* per folder and record the write. The
-// MBIDs (from the reconciled album identity) and the matched Spotify track id key the external
+// What a successful build hands the post-batch cover pass to write one cover.* per folder and record the
+// write without re-loading the row. An unreleased track gets none: those folders mix unrelated singles.
+// The MBIDs (from the reconciled album identity) and the matched Spotify track id key the external
 // cover fetch when source art is absent.
 internal sealed record CoverPassEntry(
-    string SourcePath, Guid OwnerUserId, int SongId, string? Album, string? AlbumArtist,
+    string SourcePath, bool IsUnreleased, Guid OwnerUserId, int SongId, string? Album, string? AlbumArtist,
     string? MusicBrainzReleaseId, string? MusicBrainzReleaseGroupId, string? SpotifyId);
 
 public class LibraryBuilderService(
@@ -596,7 +563,6 @@ public class LibraryBuilderService(
 
         var done = 0;
         var failed = 0;
-        var semaphore = new SemaphoreSlim(opts.LibraryBuilderWorkerConcurrency, opts.LibraryBuilderWorkerConcurrency);
 
         // Destination album folder -> the cover-pass payload (representative source file + owner/album
         // for the write event). Populated by successful, non-unreleased builds; drained once after the
@@ -607,7 +573,7 @@ public class LibraryBuilderService(
             candidates,
             new ParallelOptions
             {
-                // Match the worker concurrency (the gating semaphore) rather than 2×: the surplus
+                // Match the worker concurrency rather than 2×: the surplus
                 // tasks only pinned more thread-pool threads on synchronous TagLib tag writes,
                 // starving request handling under load.
                 MaxDegreeOfParallelism = opts.LibraryBuilderWorkerConcurrency,
@@ -615,54 +581,36 @@ public class LibraryBuilderService(
             },
             async (candidate, token) =>
             {
-                await semaphore.WaitAsync(token);
-                try
+                CoverPassEntry? entry;
+                using (await AcquireDestinationLockAsync(candidate.DestinationPath, token))
                 {
-                    LibraryBuildTrackResult result;
-                    using (await AcquireDestinationLockAsync(candidate.DestinationPath, token))
-                    {
-                        result = await ProcessTrackAsync(candidate, template, runId, token);
-                    }
+                    entry = await ProcessTrackAsync(candidate, template, runId, token);
+                }
 
-                    switch (result.Outcome)
-                    {
-                        case LibraryBuildOutcome.Done:
-                            Interlocked.Increment(ref done);
-                            // Per-track "finished" hook: the result is produced after the build's
-                            // SaveChanges committed, so the sync worker always reads a Done row.
-                            // No-op unless this instance pushes; demo builds are dropped inside.
-                            trackSyncEnqueuer.TryEnqueue(result.SongId, result.OwnerUserId);
-                            if (!result.IsUnreleased && !string.IsNullOrEmpty(result.SourcePath))
-                            {
-                                var directory = fileSystem.Path.GetDirectoryName(candidate.DestinationPath);
-                                if (!string.IsNullOrEmpty(directory))
-                                {
-                                    var entry = new CoverPassEntry(
-                                        result.SourcePath, result.OwnerUserId, result.SongId, result.Album, result.AlbumArtist,
-                                        result.MusicBrainzReleaseId, result.MusicBrainzReleaseGroupId, result.SpotifyId);
-                                    coverDirectories.AddOrUpdate(
-                                        directory,
-                                        entry,
-                                        (_, existing) => existing with
-                                        {
-                                            MusicBrainzReleaseId = existing.MusicBrainzReleaseId ?? entry.MusicBrainzReleaseId,
-                                            MusicBrainzReleaseGroupId = existing.MusicBrainzReleaseGroupId ?? entry.MusicBrainzReleaseGroupId,
-                                            SpotifyId = existing.SpotifyId ?? entry.SpotifyId,
-                                        });
-                                }
-                            }
-                            break;
-                        case LibraryBuildOutcome.Failed:
-                            Interlocked.Increment(ref failed);
-                            break;
-                        default:
-                            throw new ArgumentOutOfRangeException(paramName: null, actualValue: result.Outcome, message: "Unexpected library build outcome.");
-                    }
-                }
-                finally
+                if (entry is null)
                 {
-                    semaphore.Release();
+                    Interlocked.Increment(ref failed);
+                    return;
                 }
+
+                Interlocked.Increment(ref done);
+                // Per-track "finished" hook: the entry is produced after the build's
+                // SaveChanges committed, so the sync worker always reads a Done row.
+                // No-op unless this instance pushes; demo builds are dropped inside.
+                trackSyncEnqueuer.TryEnqueue(entry.SongId, entry.OwnerUserId);
+                var directory = fileSystem.Path.GetDirectoryName(candidate.DestinationPath);
+                if (entry.IsUnreleased || string.IsNullOrEmpty(entry.SourcePath) || string.IsNullOrEmpty(directory))
+                    return;
+
+                coverDirectories.AddOrUpdate(
+                    directory,
+                    entry,
+                    (_, existing) => existing with
+                    {
+                        MusicBrainzReleaseId = existing.MusicBrainzReleaseId ?? entry.MusicBrainzReleaseId,
+                        MusicBrainzReleaseGroupId = existing.MusicBrainzReleaseGroupId ?? entry.MusicBrainzReleaseGroupId,
+                        SpotifyId = existing.SpotifyId ?? entry.SpotifyId,
+                    });
             });
 
         await WriteAlbumCoversAsync(coverDirectories, runId, opts.LibraryBuilderWorkerConcurrency, ct);
@@ -939,7 +887,7 @@ public class LibraryBuilderService(
             if (isFreshBuild && candidate.Song.TrackNumber is not null)
                 guarded.Add(candidate);
             else
-                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
+                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
         }
 
         if (guarded.Count == 0)
@@ -1036,7 +984,7 @@ public class LibraryBuilderService(
                 : null;
             if (occupant is null)
             {
-                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
+                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
                 continue;
             }
 
@@ -1045,7 +993,7 @@ public class LibraryBuilderService(
                 logger.LogWarning(
                     "Building song {SongId} into {Folder} disc {Disc} track {Track} even though song {OccupantId} already holds that position — the new copy is higher quality, the old file stays beside it",
                     candidate.Song.Id, candidate.FolderKey, candidate.Song.DiscNumber ?? 1, candidate.Song.TrackNumber, occupant.Id);
-                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.FolderKey, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
+                accepted.Add(new LibraryBuildTrackCandidate(candidate.Song.Id, candidate.DestinationPath, candidate.Identity, candidate.Song.LibraryBuildLastAttemptedAtUtc is not null));
                 continue;
             }
 
@@ -1233,10 +1181,11 @@ public class LibraryBuilderService(
         return key is not null && identityByLogicalAlbum.TryGetValue(key, out var identity) ? identity : null;
     }
 
-    private async Task<LibraryBuildTrackResult> ProcessTrackAsync(
+    /// <returns>What the cover pass needs, or null when the build failed.</returns>
+    private async Task<CoverPassEntry?> ProcessTrackAsync(
         LibraryBuildTrackCandidate candidate, LibraryPathTemplate template, Guid runId, CancellationToken ct)
     {
-        var (songId, destinationPath, _, albumIdentity, triedBefore) = candidate;
+        var (songId, destinationPath, albumIdentity, triedBefore) = candidate;
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
@@ -1246,7 +1195,7 @@ public class LibraryBuilderService(
             // Row vanished between the batch snapshot and here (only soft-delete is used, so this is rare).
             // Nothing to persist; the query can't re-select a nonexistent row, so no loop.
             logger.LogWarning("Skipping song {SongId}: row not found at build time", songId);
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
+            return null;
         }
 
         song.FollowSavedLibraryFileMove();
@@ -1274,7 +1223,7 @@ public class LibraryBuilderService(
             logger.LogWarning(
                 "Skipping song {SongId}: not buildable at build time (deleted={Deleted}, status={Status})",
                 songId, song.IsDeleted, song.EnrichmentStatus);
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
+            return null;
         }
 
         // Last check before anything touches the destination: the cross-batch path guard ran against a
@@ -1301,7 +1250,7 @@ public class LibraryBuilderService(
                 songId, destinationPath, occupant);
             song.MarkBuildFailed($"Destination path collision: song {occupant} already holds {destinationPath}");
             await db.SaveChangesAsync(ct);
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
+            return null;
         }
 
         // Rows retired as duplicates can still point at this path: the cross-batch guard retires an
@@ -1337,7 +1286,7 @@ public class LibraryBuilderService(
                 songId, destinationPath);
             song.MarkBuildFailed("Destination path escapes the library root");
             await db.SaveChangesAsync(ct);
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
+            return null;
         }
 
         var destinationDirectory = fileSystem.Path.GetDirectoryName(destinationPath)!;
@@ -1383,10 +1332,7 @@ public class LibraryBuilderService(
                     logger.LogInformation(
                         "Skipping copy for {Track} (SongId={SongId}): destination already exists with same size ({Bytes} bytes)",
                         song.TrackLabel, songId, existingSize);
-                    return new LibraryBuildTrackResult(
-                        LibraryBuildOutcome.Done, CoverSourcePath(song, destinationPath), song.IsUnreleased,
-                        song.OwnerUserId, song.Id, identity.Album, EffectiveAlbumArtist(song, identity),
-                        identity.MusicBrainzReleaseId, identity.MusicBrainzReleaseGroupId, song.SpotifyId);
+                    return CoverEntry(song, identity, destinationPath);
                 }
             }
 
@@ -1431,10 +1377,7 @@ public class LibraryBuilderService(
             logger.LogInformation("Library build complete for {Track} (SongId={SongId}): {DestinationPath}",
                 song.TrackLabel, songId, destinationPath);
 
-            return new LibraryBuildTrackResult(
-                LibraryBuildOutcome.Done, CoverSourcePath(song, destinationPath), song.IsUnreleased,
-                song.OwnerUserId, song.Id, identity.Album, EffectiveAlbumArtist(song, identity),
-                identity.MusicBrainzReleaseId, identity.MusicBrainzReleaseGroupId, song.SpotifyId);
+            return CoverEntry(song, identity, destinationPath);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -1482,7 +1425,7 @@ public class LibraryBuilderService(
                     + "excluded from the build queue until reset. Last error: {Error}",
                     song.TrackLabel, songId, song.LibraryBuildAttempts, ex.Message);
             }
-            return new LibraryBuildTrackResult(LibraryBuildOutcome.Failed);
+            return null;
         }
     }
 
@@ -1618,6 +1561,12 @@ public class LibraryBuilderService(
     /// </summary>
     private static string CoverSourcePath(SongMetadata song, string destinationPath)
         => song.IsSourceReleased ? destinationPath : song.SourcePath;
+
+    private static CoverPassEntry CoverEntry(SongMetadata song, AlbumIdentity identity, string destinationPath) =>
+        new(
+            CoverSourcePath(song, destinationPath), song.IsUnreleased,
+            song.OwnerUserId, song.Id, identity.Album, EffectiveAlbumArtist(song, identity),
+            identity.MusicBrainzReleaseId, identity.MusicBrainzReleaseGroupId, song.SpotifyId);
 
     // Writes a cover.<ext> into each freshly-built album folder that doesn't already have a
     // cover/folder/front.* image, lifting art from a representative source track (folder image first,
@@ -1854,15 +1803,7 @@ public class LibraryBuilderService(
         }
 
         var sequence = fileName.AsSpan(prefix.Length, fileName.Length - prefix.Length - extension.Length);
-        foreach (var c in sequence)
-        {
-            if (c is < '0' or > '9')
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return !sequence.ContainsAnyExceptInRange('0', '9');
     }
 
     private async Task<IDisposable> AcquireDestinationLockAsync(string destinationPath, CancellationToken ct)

@@ -227,17 +227,9 @@ public sealed class LibraryPlaylistExporter(
                 var fileName = UniqueFileName(PlaylistFolder.FileStem(effectiveName, "Playlist"), playlist.ExportFilePath, used);
                 var filePath = Path.Combine(playlistsDir, fileName);
 
-                var isUnchanged = false;
-                if (unchangedOutsideLock
-                    && string.Equals(filePath, snapshotPath, StringComparison.Ordinal)
-                    && File.Exists(filePath))
-                {
-                    isUnchanged = true;
-                }
-                else if (File.Exists(filePath) && await File.ReadAllTextAsync(filePath, Utf8NoBom, ct) == item.Content)
-                {
-                    isUnchanged = true;
-                }
+                var isUnchanged = File.Exists(filePath)
+                    && ((unchangedOutsideLock && string.Equals(filePath, snapshotPath, StringComparison.Ordinal))
+                        || await File.ReadAllTextAsync(filePath, Utf8NoBom, ct) == item.Content);
 
                 int written = 0, unchanged = 0, removed = 0;
                 if (isUnchanged)

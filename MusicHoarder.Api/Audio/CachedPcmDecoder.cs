@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Common;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Storage;
@@ -414,7 +415,7 @@ public sealed class CachedPcmDecoder : IPcmDecoder, IHostedService, IDisposable
     }
 
     /// <summary>One listener's view of a decoded file; its file is not evicted until this is disposed.</summary>
-    private sealed class Reader(CachedPcmDecoder cache, Entry entry, long position) : Stream
+    private sealed class Reader(CachedPcmDecoder cache, Entry entry, long position) : ForwardOnlyReadStream
     {
         private bool left;
 
@@ -440,15 +441,5 @@ public sealed class CachedPcmDecoder : IPcmDecoder, IHostedService, IDisposable
             }
             base.Dispose(disposing);
         }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

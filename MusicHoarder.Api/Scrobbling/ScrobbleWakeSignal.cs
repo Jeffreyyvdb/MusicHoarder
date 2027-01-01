@@ -38,15 +38,5 @@ public sealed class ScrobbleWakeSignal
         }
     }
 
-    public async Task WaitForWakeOrDelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await _outboxWake.WaitAsync(delay, ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-    }
+    public Task WaitForWakeOrDelayAsync(TimeSpan delay, CancellationToken ct) => _outboxWake.WaitAsync(delay, ct);
 }

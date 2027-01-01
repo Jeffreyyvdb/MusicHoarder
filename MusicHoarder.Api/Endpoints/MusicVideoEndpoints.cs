@@ -236,14 +236,8 @@ public static partial class MusicVideoEndpoints
             .FirstOrDefaultAsync(ct);
 
         var remembered = refresh == true ? null : await cache.GetAsync(db, song, ct);
-        if (remembered is null
-            && providerRegistry is not null
-            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
-        {
-            return Results.Json(
-                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
+        if (remembered is null && await ProviderOffAsync(providerRegistry, ct) is { } off)
+            return off;
         var list = remembered ?? await cache.SearchAsync(db, song, current, probeTop: false, ct);
 
         var candidates = list.Candidates.ToList();
@@ -285,13 +279,8 @@ public static partial class MusicVideoEndpoints
         CancellationToken ct,
         IProviderRegistry? providerRegistry = null)
     {
-        if (providerRegistry is not null
-            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
-        {
-            return Results.Json(
-                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
+        if (await ProviderOffAsync(providerRegistry, ct) is { } off)
+            return off;
 
         if (!YouTubeVideoIdRegex().IsMatch(videoId))
             return Results.BadRequest(new { message = "Not a YouTube video id." });
@@ -464,13 +453,8 @@ public static partial class MusicVideoEndpoints
         int id, FetchVideoRequest? request, MusicHoarderDbContext db, MusicVideoChannel channel, CancellationToken ct,
         IProviderRegistry? providerRegistry = null)
     {
-        if (providerRegistry is not null
-            && !await providerRegistry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct))
-        {
-            return Results.Json(
-                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
+        if (await ProviderOffAsync(providerRegistry, ct) is { } off)
+            return off;
 
         var song = await db.Songs.AsNoTracking().OnlyLibraryOwner()
             .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
@@ -546,4 +530,11 @@ public static partial class MusicVideoEndpoints
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
+
+    private static async Task<IResult?> ProviderOffAsync(IProviderRegistry? registry, CancellationToken ct) =>
+        registry is null || await registry.IsEnabledAsync(ProviderModuleIds.MusicVideoYouTube, ct)
+            ? null
+            : Results.Json(
+                new { error = "provider_disabled", message = "YouTube music video provider is switched off in Settings." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
 }

@@ -49,7 +49,7 @@ public class OpenAiCompatibleChatClient(
             request.Messages.Select(m => new ChatRequestMessage(m.Role, m.Content)).ToList(),
             request.Temperature,
             request.MaxTokens,
-            request.JsonResponse ? new ResponseFormat("json_object") : null,
+            new ResponseFormat("json_object"),
             opts.ReasoningMaxTokens > 0 ? new ReasoningConfig(opts.ReasoningMaxTokens) : null);
         // Serialize once; the body is identical across retries.
         var bodyJson = JsonSerializer.Serialize(payload, Json);

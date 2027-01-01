@@ -294,7 +294,7 @@ public static class AlbumsEndpoints
                 if (coverSongId is null && row.HasCoverArt)
                 {
                     coverSongId = row.Id;
-                    coverArtist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+                    coverArtist = AlbumProjection.ArtistOf(row);
                     coverTitle = row.Album.TrimToNull() ?? label;
                 }
             }
@@ -368,7 +368,7 @@ public static class AlbumsEndpoints
                 if (coverSongId is null && row.HasCoverArt)
                 {
                     coverSongId = row.Id;
-                    coverArtist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+                    coverArtist = AlbumProjection.ArtistOf(row);
                     coverTitle = row.Album.TrimToNull() ?? label;
                 }
             }
@@ -542,7 +542,7 @@ public static class AlbumsEndpoints
     /// </summary>
     private static bool CreditedTo(AlbumTrackRow row, string artist)
     {
-        var label = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
+        var label = AlbumProjection.ArtistOf(row);
         if (string.Equals(label, artist, StringComparison.OrdinalIgnoreCase)) return true;
 
         var discrete = (row.Artists ?? string.Empty)
@@ -668,15 +668,8 @@ public static class AlbumsEndpoints
 
         if (currentUser?.User is { IsDemo: true } demo)
         {
-            var artistLower = artist.ToLowerInvariant();
-            var albumLower = album.ToLowerInvariant();
-            var demoOwnsAlbum = await db.Songs.AnyAsync(s => s.OwnerUserId == demo.Id
-                && s.DeletedAtUtc == null
-                && s.NormalizedAlbumKey == albumKey
-                && s.NormalizedArtistKey == artistKey
-                && s.Album != null && s.Album.ToLower() == albumLower
-                && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower
-                && (year == null || s.Year == year), ct);
+            var demoOwnsAlbum = await AlbumMembers(db, artist, album, artistKey, albumKey, year)
+                .AnyAsync(s => s.OwnerUserId == demo.Id, ct);
             if (!demoOwnsAlbum)
                 return Results.NotFound(new { message = "Album not found." });
         }
@@ -691,7 +684,7 @@ public static class AlbumsEndpoints
         // Not linked yet: no canonical album means no tracklist and no grade. Report the state
         // (localOnly vs still-pending) so the UI can render its owned-only view explicitly.
         if (canonical is null || canonical.Status != CanonicalAlbumStatus.Fetched)
-            return Results.Ok(new { status = DeriveStatus(canonical), tracklist = (object?)null, grade = new { graded = false } });
+            return Results.Ok(new { status = DeriveStatus(canonical?.Status), tracklist = (object?)null, grade = new { graded = false } });
 
         // ── Reconciled tracklist, each canonical track annotated with the owned song (if any) ──
         // Owned songs must come from the same set the album page displays, or a canonical track can be
@@ -719,18 +712,7 @@ public static class AlbumsEndpoints
         }
         else
         {
-            var artistLower = artist.ToLowerInvariant();
-            var albumLower = album.ToLowerInvariant();
-            var ownedQuery = db.Songs
-                .AsNoTracking()
-                .Where(s => s.DeletedAtUtc == null
-                    && s.NormalizedAlbumKey == albumKey
-                    && s.NormalizedArtistKey == artistKey
-                    && s.Album != null && s.Album.ToLower() == albumLower
-                    && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower);
-            if (year is not null)
-                ownedQuery = ownedQuery.Where(s => s.Year == year);
-            ownedSongs = await ownedQuery
+            ownedSongs = await AlbumMembers(db, artist, album, artistKey, albumKey, year)
                 .Select(s => new OwnedTrackInfo(s.Id, s.MusicBrainzId, s.DiscNumber, s.TrackNumber, s.Title))
                 .ToListAsync(ct);
         }
@@ -853,14 +835,7 @@ public static class AlbumsEndpoints
         var results = keyed.Select(k =>
         {
             byKey.TryGetValue((k.ArtistKey, k.AlbumKey), out var row);
-            var status = row is null
-                ? "pending"
-                : row.Status switch
-                {
-                    CanonicalAlbumStatus.Fetched => "linked",
-                    CanonicalAlbumStatus.NotFound => "localOnly",
-                    _ => "pending",
-                };
+            var status = DeriveStatus(row?.Status);
             return (object)new
             {
                 artist = k.Artist,
@@ -894,15 +869,7 @@ public static class AlbumsEndpoints
 
         // Member songs resolved exactly like the tracklist endpoint: the frontend's
         // (albumArtist ?? artist, album) grouping. Owner-scoped via the EF global query filter.
-        var artistLower = artist.ToLowerInvariant();
-        var albumLower = album.ToLowerInvariant();
-        var members = await db.Songs
-            .AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null
-                && s.NormalizedAlbumKey == albumKey
-                && s.NormalizedArtistKey == artistKey
-                && s.Album != null && s.Album.ToLower() == albumLower
-                && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower)
+        var members = await AlbumMembers(db, artist, album, artistKey, albumKey, year: null)
             .Select(s => new MemberSong(s.Id, s.Title, s.IndexedAtUtc, s.LibraryBuiltAtUtc, s.ManuallyApprovedAtUtc, s.DestinationPath))
             .ToListAsync(ct);
 
@@ -1137,8 +1104,24 @@ public static class AlbumsEndpoints
         DateTime? ManuallyApprovedAtUtc,
         string? DestinationPath);
 
+    /// <summary>The live songs tagged with this album: the normalized keys use the index, the names decide.</summary>
+    private static IQueryable<SongMetadata> AlbumMembers(
+        MusicHoarderDbContext db, string artist, string album, string artistKey, string albumKey, int? year)
+    {
+        var artistLower = artist.ToLowerInvariant();
+        var albumLower = album.ToLowerInvariant();
+        var members = db.Songs
+            .AsNoTracking()
+            .Where(s => s.DeletedAtUtc == null
+                && s.NormalizedAlbumKey == albumKey
+                && s.NormalizedArtistKey == artistKey
+                && s.Album != null && s.Album.ToLower() == albumLower
+                && ((s.AlbumArtist ?? s.Artist) ?? "").ToLower() == artistLower);
+        return year is null ? members : members.Where(s => s.Year == year);
+    }
+
     /// <summary>linked = Fetched, localOnly = NotFound, pending = no row / Pending / Failed.</summary>
-    private static string DeriveStatus(CanonicalAlbum? row) => row?.Status switch
+    private static string DeriveStatus(CanonicalAlbumStatus? status) => status switch
     {
         CanonicalAlbumStatus.Fetched => "linked",
         CanonicalAlbumStatus.NotFound => "localOnly",
@@ -1187,77 +1170,59 @@ public static class AlbumsEndpoints
 
         var distinctIds = request.SongIds.Distinct().ToList();
 
-        async Task<IResult> ExecuteAsync()
+        var songs = await db.Songs
+            .Where(s => distinctIds.Contains(s.Id))
+            .ToListAsync(ct);
+
+        if (songs.Count != distinctIds.Count)
         {
-            var songs = await db.Songs
-                .Where(s => distinctIds.Contains(s.Id))
-                .ToListAsync(ct);
-
-            if (songs.Count != distinctIds.Count)
+            var foundIds = songs.Select(s => s.Id).ToHashSet();
+            var missingIds = distinctIds.Where(id => !foundIds.Contains(id)).ToList();
+            return Results.NotFound(new
             {
-                var foundIds = songs.Select(s => s.Id).ToHashSet();
-                var missingIds = distinctIds.Where(id => !foundIds.Contains(id)).ToList();
-                return Results.NotFound(new
-                {
-                    message = $"Song(s) not found: {string.Join(", ", missingIds)}.",
-                });
-            }
-
-            if (songs.Any(s => !LibraryOwner.Owns(s.OwnerUserId)))
-            {
-                return Results.Json(
-                    new { error = RouteHandlerBuilderExtensions.AdminRequired },
-                    statusCode: StatusCodes.Status403Forbidden);
-            }
-
-            if (songs.Any(s => s.IsDeleted))
-                return Results.UnprocessableEntity(new { message = "Cannot edit a deleted song." });
-
-            var songsById = songs.ToDictionary(s => s.Id);
-            var orderedSongs = distinctIds.Select(id => songsById[id]).ToList();
-
-            foreach (var song in orderedSongs)
-            {
-                MetadataEditEndpointHelpers.ApplyManualMetadataEdit(
-                    song,
-                    artist: request.Artist,
-                    albumArtist: request.AlbumArtist,
-                    album: request.Album,
-                    year: request.Year,
-                    clearYear: request.ClearYear,
-                    genre: request.Genre,
-                    totalDiscs: request.TotalDiscs,
-                    clearTotalDiscs: request.ClearTotalDiscs,
-                    label: request.Label,
-                    catalogNumber: request.CatalogNumber,
-                    releaseDate: request.ReleaseDate,
-                    albumArtistSort: request.AlbumArtistSort,
-                    isCompilation: request.IsCompilation);
-            }
-
-            await db.SaveChangesAsync(ct);
-
-            return Results.Ok(new
-            {
-                UpdatedCount = orderedSongs.Count,
-                Songs = orderedSongs.Select(UpdateSongMetadataResponse.FromSong).ToList(),
+                message = $"Song(s) not found: {string.Join(", ", missingIds)}.",
             });
         }
 
-        if (db.Database.IsRelational())
+        if (songs.Any(s => !LibraryOwner.Owns(s.OwnerUserId)))
         {
-            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-            {
-                db.ChangeTracker.Clear();
-                await using var tx = await db.Database.BeginTransactionAsync(ct);
-                var result = await ExecuteAsync();
-                if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
-                    await tx.CommitAsync(ct);
-                return result;
-            });
+            return Results.Json(
+                new { error = RouteHandlerBuilderExtensions.AdminRequired },
+                statusCode: StatusCodes.Status403Forbidden);
         }
 
-        return await ExecuteAsync();
+        if (songs.Any(s => s.IsDeleted))
+            return Results.UnprocessableEntity(new { message = "Cannot edit a deleted song." });
+
+        var songsById = songs.ToDictionary(s => s.Id);
+        var orderedSongs = distinctIds.Select(id => songsById[id]).ToList();
+
+        foreach (var song in orderedSongs)
+        {
+            MetadataEditEndpointHelpers.ApplyManualMetadataEdit(
+                song,
+                artist: request.Artist,
+                albumArtist: request.AlbumArtist,
+                album: request.Album,
+                year: request.Year,
+                clearYear: request.ClearYear,
+                genre: request.Genre,
+                totalDiscs: request.TotalDiscs,
+                clearTotalDiscs: request.ClearTotalDiscs,
+                label: request.Label,
+                catalogNumber: request.CatalogNumber,
+                releaseDate: request.ReleaseDate,
+                albumArtistSort: request.AlbumArtistSort,
+                isCompilation: request.IsCompilation);
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            UpdatedCount = orderedSongs.Count,
+            Songs = orderedSongs.Select(UpdateSongMetadataResponse.FromSong).ToList(),
+        });
     }
 
     internal static async Task<IResult> UploadAlbumCover(

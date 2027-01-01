@@ -88,9 +88,7 @@ public static class AuthEndpoints
                         await accountSwitch.SignInAsync(ctx, result.Session!, ct);
                         return Results.Ok(new { ok = true });
                     case PasswordLoginStatus.RateLimited:
-                        if (result.RetryAfterSeconds is > 0)
-                            ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                        return TooManyAttempts(ctx, result.RetryAfterSeconds);
                     default:
                         return Results.Json(new { error = "invalid_credentials" }, statusCode: 401);
                 }
@@ -343,9 +341,7 @@ public static class AuthEndpoints
             case UpdatePasswordStatus.InvalidCurrentPassword:
                 return Results.Json(new { error = "invalid_current_password" }, statusCode: 401);
             case UpdatePasswordStatus.RateLimited:
-                if (result.RetryAfterSeconds is > 0)
-                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                return TooManyAttempts(ctx, result.RetryAfterSeconds);
             case UpdatePasswordStatus.PasswordTooShort:
                 return Results.BadRequest(new { error = "password_too_short" });
             case UpdatePasswordStatus.PasswordTooLong:
@@ -372,16 +368,13 @@ public static class AuthEndpoints
             return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
 
         var result = await authService.RemovePasswordAsync(current.Id, body?.CurrentPassword, CurrentSessionId(ctx), ct);
-        if (result.RetryAfterSeconds is > 0)
-            ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
         return result.Status switch
         {
             RemovePasswordStatus.Succeeded => Results.Ok(new { ok = true, hasPassword = false }),
             RemovePasswordStatus.NoFallbackMethod => Results.Json(new { error = "no_fallback_signin_method" }, statusCode: 409),
             RemovePasswordStatus.CurrentPasswordRequired => Results.BadRequest(new { error = "current_password_required" }),
             RemovePasswordStatus.InvalidCurrentPassword => Results.Json(new { error = "invalid_current_password" }, statusCode: 401),
-            RemovePasswordStatus.RateLimited => Results.Json(new { error = "too_many_attempts" }, statusCode: 429),
+            RemovePasswordStatus.RateLimited => TooManyAttempts(ctx, result.RetryAfterSeconds),
             _ => Results.Json(new { error = "user_unavailable" }, statusCode: 403),
         };
     }
@@ -465,9 +458,7 @@ public static class AuthEndpoints
                     ttlSeconds = result.TtlSeconds,
                 });
             case PairingTokenCreateStatus.RateLimited:
-                if (result.RetryAfterSeconds is > 0)
-                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                return TooManyAttempts(ctx, result.RetryAfterSeconds);
             case PairingTokenCreateStatus.InvalidOrigin:
                 return Results.Json(new { error = "frontend_base_url_not_configured" }, statusCode: 500);
             default:
@@ -502,9 +493,7 @@ public static class AuthEndpoints
                 await accountSwitch.SignInAsync(ctx, result.Session!, ct);
                 return Results.Ok(new { ok = true });
             case PairingExchangeStatus.RateLimited:
-                if (result.RetryAfterSeconds is > 0)
-                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                return TooManyAttempts(ctx, result.RetryAfterSeconds);
             default:
                 return Results.Json(new { error = "invalid_token" }, statusCode: 400);
         }
@@ -523,9 +512,7 @@ public static class AuthEndpoints
 
         if (result.Status == QuickConnectInitiateStatus.RateLimited)
         {
-            if (result.RetryAfterSeconds is > 0)
-                ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            return TooManyAttempts(ctx, result.RetryAfterSeconds);
         }
 
         return Results.Ok(new
@@ -573,9 +560,7 @@ public static class AuthEndpoints
             case QuickConnectPollStatus.Denied:
                 return Results.Json(new { status = "denied", error = "quick_connect_denied" }, statusCode: 403);
             case QuickConnectPollStatus.RateLimited:
-                if (result.RetryAfterSeconds is > 0)
-                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                return TooManyAttempts(ctx, result.RetryAfterSeconds);
             default:
                 return Results.Json(new { status = "expired", error = "invalid_or_expired_code" }, statusCode: 400);
         }
@@ -611,14 +596,19 @@ public static class AuthEndpoints
             case QuickConnectDecisionStatus.Denied:
                 return Results.Ok(new { ok = true, status = "denied" });
             case QuickConnectDecisionStatus.RateLimited:
-                if (result.RetryAfterSeconds is > 0)
-                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                return TooManyAttempts(ctx, result.RetryAfterSeconds);
             case QuickConnectDecisionStatus.UserUnavailable:
                 return Results.Json(new { error = "user_unavailable" }, statusCode: 403);
             default:
                 return Results.Json(new { error = "invalid_or_expired_code" }, statusCode: 400);
         }
+    }
+
+    private static IResult TooManyAttempts(HttpContext ctx, int? retryAfterSeconds)
+    {
+        if (retryAfterSeconds is > 0)
+            ctx.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
     }
 }
 

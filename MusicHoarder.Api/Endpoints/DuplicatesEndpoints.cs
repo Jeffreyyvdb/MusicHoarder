@@ -245,14 +245,14 @@ public static class DuplicatesEndpoints
     internal static async Task<IResult> Undismiss(
         DuplicateUndismissRequest request, MusicHoarderDbContext db, CancellationToken ct)
     {
-        var restorePairs = (request.RestoredActiveLinks ?? [])
-            .Where(p => p.SongIdLow != p.SongIdHigh)
-            .Select(p => (Low: Math.Min(p.SongIdLow, p.SongIdHigh), High: Math.Max(p.SongIdLow, p.SongIdHigh)))
-            .ToHashSet();
-        var removePairs = (request.RemoveCreatedLinks ?? [])
-            .Where(p => p.SongIdLow != p.SongIdHigh)
-            .Select(p => (Low: Math.Min(p.SongIdLow, p.SongIdHigh), High: Math.Max(p.SongIdLow, p.SongIdHigh)))
-            .ToHashSet();
+        static HashSet<(int Low, int High)> Normalize(IEnumerable<DuplicateLinkPair>? links) =>
+            (links ?? [])
+                .Where(p => p.SongIdLow != p.SongIdHigh)
+                .Select(p => (Low: Math.Min(p.SongIdLow, p.SongIdHigh), High: Math.Max(p.SongIdLow, p.SongIdHigh)))
+                .ToHashSet();
+
+        var restorePairs = Normalize(request.RestoredActiveLinks);
+        var removePairs = Normalize(request.RemoveCreatedLinks);
         var songSnapshots = (request.PreviousSongStates ?? [])
             .DistinctBy(s => s.SongId)
             .ToList();
@@ -260,19 +260,10 @@ public static class DuplicatesEndpoints
         if (restorePairs.Count == 0 && removePairs.Count == 0 && songSnapshots.Count == 0)
             return Results.BadRequest(new { message = "At least one link or song state to restore is required." });
 
-        var allSongIds = new HashSet<int>();
-        foreach (var p in restorePairs)
-        {
-            allSongIds.Add(p.Low);
-            allSongIds.Add(p.High);
-        }
-        foreach (var p in removePairs)
-        {
-            allSongIds.Add(p.Low);
-            allSongIds.Add(p.High);
-        }
-        foreach (var s in songSnapshots)
-            allSongIds.Add(s.SongId);
+        var allSongIds = restorePairs.Concat(removePairs)
+            .SelectMany(p => new[] { p.Low, p.High })
+            .Concat(songSnapshots.Select(s => s.SongId))
+            .ToHashSet();
 
         var songs = await db.Songs
             .Where(s => allSongIds.Contains(s.Id))

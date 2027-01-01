@@ -89,7 +89,7 @@ public sealed class ListImporter(
     MusicHoarderDbContext db,
     ICurrentUserAccessor currentUser,
     ILibraryScopeResolver scopeResolver,
-    IM3uTrackMatcher m3uMatcher,
+    M3uTrackMatcher m3uMatcher,
     IOptions<MusicEnricherOptions> options)
 {
     private const int QueryBatchSize = 1000;
