@@ -91,15 +91,16 @@ public class SpotifyOptions
     public int LibraryMatchSyncIntervalMinutes { get; set; } = 120;
 
     /// <summary>
-    /// When true, a Spotify liked song that matches a library track <em>exactly</em> — same
+    /// The default of the "Like songs from Spotify" switch in Settings (<c>integration:spotify-auto-like</c>),
+    /// which overrides it once set. When on, a Spotify liked song that matches a library track <em>exactly</em> — same
     /// Spotify track id, or identical normalized artist+title (the <c>InLibrary</c> match status) — is
     /// automatically liked in MusicHoarder during the periodic liked-song match sweep. That like then
     /// propagates through the normal like plumbing: it stars the track on a configured Navidrome server
     /// and enqueues it to a Sync push target, exactly as a manual like would. Additive only: it never
     /// removes a like (unliking on Spotify does <em>not</em> unlike here), an already-liked song is left
     /// untouched (no re-sync), and fuzzy "possible" matches are deliberately excluded so an uncertain
-    /// match can't like the wrong track. A song unliked here is not liked again while the like mirror
-    /// has yet to remove it from Liked Songs. Has no effect when
+    /// match can't like the wrong track. A song unliked here is not liked again until its track has left
+    /// Liked Songs and been liked there anew. Has no effect when
     /// <see cref="LibraryMatchSyncIntervalMinutes"/> is 0 (the sweep never runs).
     /// <para>
     /// Defaults to <c>false</c>: on a large library this hearted thousands of tracks, and the local

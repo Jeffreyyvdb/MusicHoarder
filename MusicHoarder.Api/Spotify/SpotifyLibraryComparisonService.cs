@@ -1,9 +1,8 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Navidrome;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Sync;
 
 namespace MusicHoarder.Api.Spotify;
@@ -14,7 +13,8 @@ public partial class SpotifyLibraryComparisonService(
     IOwnerLookupService ownerLookup,
     INavidromeLikeEnqueuer navidromeLikeEnqueuer,
     ITrackSyncEnqueuer trackSyncEnqueuer,
-    IOptions<SpotifyOptions> spotifyOptions,
+    IProviderRegistry providerRegistry,
+    SpotifyLikeSweepGate likeSweepGate,
     ILogger<SpotifyLibraryComparisonService> logger) : ISpotifyLibraryComparisonService
 {
     public const string SourceLikedSync = "liked_sync";
@@ -166,7 +166,7 @@ public partial class SpotifyLibraryComparisonService(
         int total = 0, inLibrary = 0, possible = 0, notIn = 0, autoLiked = 0;
         const int batchSize = 50;
         var spotifyOffset = 0;
-        var autoLikeEnabled = spotifyOptions.Value.AutoLikeMatchedSongs;
+        var autoLikeEnabled = await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationSpotifyAutoLike, ct);
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         // The account the pages come from, read before any page is written: a lookup that fails then ends
         // the sweep before it changed anything, not halfway through.
@@ -298,19 +298,56 @@ public partial class SpotifyLibraryComparisonService(
         }
 
         await db.SaveChangesAsync(ct);
+        await SettleUnlikedOnBothSidesAsync(db, ownerId, library.AccountId, unliked, ct);
         return unliked.Count;
+    }
+
+    /// <summary>
+    /// A song unliked here whose track has now left Liked Songs too is unliked on both sides, so liking the
+    /// track on Spotify again is a new like. The like mirror records this when it removes the track itself,
+    /// but it may be off and the owner may have unliked the track on Spotify.
+    /// </summary>
+    private async Task SettleUnlikedOnBothSidesAsync(
+        MusicHoarderDbContext db, Guid ownerId, string accountId,
+        IReadOnlyCollection<SpotifyTrackLibraryMatch> unliked, CancellationToken ct)
+    {
+        if (unliked.Count == 0)
+            return;
+
+        using var turn = await likeSweepGate.EnterAsync(ct);
+        var trackIds = unliked.Select(m => m.SpotifyTrackId).ToList();
+        var rows = await db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId && m.SpotifyAccountId == accountId
+                && m.LastSyncedLiked == true && m.PendingLiked == null
+                && m.SpotifyTrackId != null && trackIds.Contains(m.SpotifyTrackId)
+                && m.Song!.LikedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var row in rows)
+            row.Settle(liked: false, DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
     /// Likes the owner's library songs behind the given ids that aren't already liked, then propagates
     /// each newly-liked song through the standard like plumbing (Navidrome star + Sync push) exactly as
-    /// the manual like endpoint does. Additive only: already-liked songs are skipped so a re-sweep never
-    /// re-enqueues them, and it never removes a like. Returns the number of songs newly liked.
+    /// the manual like endpoint does. Additive only: an already-liked song keeps its date and is never
+    /// re-enqueued, and no like is removed. Returns the number of songs newly liked.
+    /// <para>
+    /// Each song's <see cref="SpotifyLikeMirror"/> row then records that both sides hold the like, as the
+    /// matched track. That makes a later unlike here stick, whether or not the like mirror is on: the track
+    /// is still in Liked Songs, and without the row the next sweep would like the song again. It also keeps
+    /// the mirror from saving a second release of a song matched by artist and title, and when the mirror is
+    /// on, an unlike removes the track the like came from.
+    /// </para>
     /// </summary>
     private async Task<int> AutoLikeMatchedSongsAsync(
         MusicHoarderDbContext db, Guid ownerId, string accountId, IReadOnlyCollection<(int SongId, string TrackId)> matches,
         DateTime pageReadAtUtc, DateTime now, CancellationToken ct)
     {
+        // A like mirror sweep may be writing these rows, and the (owner, song) pair is unique.
+        using var turn = await likeSweepGate.EnterAsync(ct);
+
         // IgnoreQueryFilters + explicit owner: this runs from a background sweep with no HttpContext, so
         // the ambient multi-tenant filter would resolve to Guid.Empty and match nothing (see TrackIndex.LoadAsync).
         // A song unliked here stays in Liked Songs until the like mirror has sent the unlike. Liking it
@@ -337,18 +374,18 @@ public partial class SpotifyLibraryComparisonService(
             .Select(m => m.SpotifyTrackId!)
             .ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
-        var songIds = matches.Where(m => !unlikeWaiting.Contains(m.TrackId)).Select(m => m.SongId).Distinct().ToList();
+        var tracksBySong = matches.Where(m => !unlikeWaiting.Contains(m.TrackId)).ToLookup(m => m.SongId, m => m.TrackId);
+        var songIds = tracksBySong.Select(g => g.Key).ToList();
 
-        var toLike = await db.Songs
+        var songs = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.OwnerUserId == ownerId
                 && s.DeletedAtUtc == null
-                && s.LikedAtUtc == null
                 && songIds.Contains(s.Id)
                 && !unlikeNotSent.Contains(s.Id))
             .ToListAsync(ct);
 
-        if (toLike.Count == 0)
+        if (songs.Count == 0)
             return 0;
 
         // Pages are read with whatever token is stored then, so a reconnect to another account during the
@@ -357,10 +394,30 @@ public partial class SpotifyLibraryComparisonService(
         if ((await spotifyApi.BindLibraryAsync(ct)).AccountId != accountId)
             return 0;
 
+        var toLike = songs.Where(s => s.LikedAtUtc == null).ToList();
         foreach (var song in toLike)
             song.LikedAtUtc = now;
 
+        var loadedIds = songs.Select(s => s.Id).ToList();
+        var mirrorBySong = await db.SpotifyLikeMirrors
+            .IgnoreQueryFilters()
+            .Where(m => m.OwnerUserId == ownerId && loadedIds.Contains(m.SongId))
+            .ToDictionaryAsync(m => m.SongId, ct);
+        foreach (var song in songs)
+        {
+            if (!mirrorBySong.TryGetValue(song.Id, out var mirror))
+            {
+                mirror = new SpotifyLikeMirror { OwnerUserId = ownerId, SongId = song.Id };
+                db.SpotifyLikeMirrors.Add(mirror);
+            }
+
+            var tracks = tracksBySong[song.Id];
+            mirror.Agree(accountId, tracks.FirstOrDefault(t => t == song.SpotifyId) ?? tracks.First(), liked: true, DateTime.UtcNow);
+        }
+
         await db.SaveChangesAsync(ct);
+        if (toLike.Count == 0)
+            return 0;
 
         // Propagate after the like commits. Both enqueuers are inert unless their feature is configured
         // (Navidrome credentials / Sync push mode) and both skip the demo tenant internally.

@@ -5,6 +5,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
@@ -742,7 +743,7 @@ public class PlaylistExportServiceTests
         ISpotifyLibraryComparisonService comparison = new SpotifyLibraryComparisonService(
             api, scopeFactory, owner,
             new NoEnqueuer(), new NoEnqueuer(),
-            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
+            new StaticProviderRegistry(), new SpotifyLikeSweepGate(),
             NullLogger<SpotifyLibraryComparisonService>.Instance);
         if (wrapComparison is not null)
             comparison = wrapComparison(comparison);
