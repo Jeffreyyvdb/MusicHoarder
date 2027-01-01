@@ -85,7 +85,7 @@ public class GradingCompletionPropertyTests
     private sealed class ScriptedChatClient(IReadOnlyList<ChatCompletionResult> replies) : IChatCompletionClient
     {
         public List<ChatCompletionRequest> Requests { get; } = [];
-        public bool IsConfigured => true;
+        public Task<bool> IsAvailableForAsync(QualityGradingOptions options, CancellationToken ct = default) => Task.FromResult(true);
 
         public Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default)
         {

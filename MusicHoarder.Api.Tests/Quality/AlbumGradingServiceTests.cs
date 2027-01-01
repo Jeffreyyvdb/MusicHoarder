@@ -528,7 +528,7 @@ public class AlbumGradingServiceTests
     private sealed class FakeChatClient(bool configured, string content) : IChatCompletionClient
     {
         public int CallCount { get; private set; }
-        public bool IsConfigured => configured;
+        public Task<bool> IsAvailableForAsync(QualityGradingOptions options, CancellationToken ct = default) => Task.FromResult(configured);
 
         public Task<ChatCompletionResult> CompleteAsync(ChatCompletionRequest request, CancellationToken ct = default)
         {

@@ -88,7 +88,7 @@ public class ProviderRegistryTests
     public async Task SetEnabledAsync_PersistsAcrossFreshRegistryInstances_AndNullResetsToDefault()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        var descriptors = new IProviderDescriptor[]
+        var descriptors = new ProviderModuleDescriptor[]
         {
             Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
             Descriptor(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, "Deezer", 200, false),
@@ -141,7 +141,7 @@ public class ProviderRegistryTests
             await seedDb.SaveChangesAsync();
         }
 
-        var descriptors = new IProviderDescriptor[]
+        var descriptors = new ProviderModuleDescriptor[]
         {
             Descriptor(ProviderModuleIds.EnrichmentAcoustId, ProviderCategory.Enrichment, "AcoustID", 100, true),
             Descriptor(ProviderModuleIds.EnrichmentDeezer, ProviderCategory.Enrichment, "Deezer", 400, true),
@@ -197,7 +197,7 @@ public class ProviderRegistryTests
     public async Task ReorderCategoryAsync_PersistsOrderAndAppendsOmittedOrderableProviders()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        var descriptors = new IProviderDescriptor[]
+        var descriptors = new ProviderModuleDescriptor[]
         {
             Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
             Descriptor(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, "CAA", 200, true),
@@ -279,7 +279,7 @@ public class ProviderRegistryTests
     public async Task ResetCategoryAsync_ClearsOnlyTargetCategoryOverrides()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        var descriptors = new IProviderDescriptor[]
+        var descriptors = new ProviderModuleDescriptor[]
         {
             Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
             Descriptor(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, "Deezer", 200, true),
@@ -482,7 +482,7 @@ public class ProviderRegistryTests
     {
         await using var sp = BuildServices(("LyricsTranscription:ApiKey", whisperKey), ("LyricsTranscription:GeminiApiKey", geminiKey));
 
-        var readiness = await sp.GetServices<IProviderDescriptor>()
+        var readiness = await sp.GetServices<ProviderModuleDescriptor>()
             .Single(d => d.Id == ProviderModuleIds.LyricsGeminiTranscription)
             .CheckReadinessAsync(CancellationToken.None);
 
@@ -593,7 +593,7 @@ public class ProviderRegistryTests
             ("Slskd:DownloadsDirectory", ""));
         var config = (IConfigurationRoot)sp.GetRequiredService<IConfiguration>();
 
-        var descriptors = sp.GetServices<IProviderDescriptor>()
+        var descriptors = sp.GetServices<ProviderModuleDescriptor>()
             .ToDictionary(d => d.Id, StringComparer.Ordinal);
 
         var pairs = new (string DownloadId, string UpgradeId)[]
@@ -709,7 +709,7 @@ public class ProviderRegistryTests
 
     // --- helpers ---
 
-    private static ProviderRegistry CreateRegistry(string dbName, IEnumerable<IProviderDescriptor> descriptors) =>
+    private static ProviderRegistry CreateRegistry(string dbName, IEnumerable<ProviderModuleDescriptor> descriptors) =>
         new(new PerScopeInMemoryDbFactory(dbName), descriptors);
 
     private static ProviderModuleDescriptor Descriptor(

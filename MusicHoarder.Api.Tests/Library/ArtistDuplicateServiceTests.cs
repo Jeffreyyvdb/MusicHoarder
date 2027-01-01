@@ -27,7 +27,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/5.mp3", artist: "Kanye West"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var cluster = Assert.Single(report.Clusters);
         Assert.Equal("JAY-Z", cluster.SuggestedCanonical); // majority spelling
@@ -45,7 +45,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/2.mp3", artist: "Ms. Lauryn Hill", artists: "Ms. Lauryn Hill", artistMbids: "mbid-lauryn"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var cluster = Assert.Single(report.Clusters);
         Assert.Contains("same MusicBrainz artist id", cluster.Evidence);
@@ -69,7 +69,7 @@ public class ArtistDuplicateServiceTests
                 artistMbids: "mbid-stray", albumArtistMbid: "mbid-stray")));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
     }
@@ -88,7 +88,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/4.mp3", artist: "Kanye Omari", artists: "Kanye Omari", artistMbids: "mbid-kanye"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var cluster = Assert.Single(report.Clusters);
         Assert.Equal("Kanye West", cluster.SuggestedCanonical);
@@ -107,7 +107,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "VA", artists: "VA", artistMbids: "mbid-x"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
     }
@@ -121,7 +121,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/2.mp3", artist: "Notorious BIG"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var cluster = Assert.Single(report.Clusters);
         Assert.Contains("similar spelling", cluster.Evidence);
@@ -137,7 +137,7 @@ public class ArtistDuplicateServiceTests
         await db.SaveChangesAsync();
 
         await Service(db).DismissAsync(Owner, ["Lauryn Hill", "Ms. Lauryn Hill"]);
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
     }
@@ -154,7 +154,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "Kanye West feat. Bon Iver"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
         // The featuring credits surface as split-credit candidates instead (when parts are known).
@@ -173,7 +173,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "Kanye West"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var candidate = Assert.Single(report.CombinedCredits, c => c.Credit == "JAY-Z & Kanye West");
         Assert.Equal(["JAY-Z", "Kanye West"], candidate.Parts);
@@ -190,7 +190,7 @@ public class ArtistDuplicateServiceTests
         db.Songs.AddRange(HefShape());
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
         var credit = Assert.Single(report.CombinedCredits);
@@ -211,7 +211,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/2.mp3", artist: "Nas (featuring AZ)"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
         var credit = Assert.Single(report.CombinedCredits);
@@ -232,7 +232,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "Florence + the Machine", albumArtist: "Florence + the Machine"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var cluster = Assert.Single(report.Clusters);
         Assert.Equal(
@@ -256,7 +256,7 @@ public class ArtistDuplicateServiceTests
                 artists: "Boef; Ronnie Flex"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Equal(
             ["BOEF|Boef", "OutKast|Outkast", "PUSHA T|Pusha T"],
@@ -291,7 +291,7 @@ public class ArtistDuplicateServiceTests
             Song("/b/1.mp3", artist: "JAYZ", owner: Guid.NewGuid()));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
     }
@@ -328,7 +328,7 @@ public class ArtistDuplicateServiceTests
             rows, [], options.ArtistMergeFuzzyThreshold, options.ArtistMergeIdentityFuzzyThreshold, options.DuplicateMaxBlockSize);
 
         var overWholeRows = Detect(await db.Songs.AsNoTracking().ToListAsync());
-        var loaded = await Service(db).DetectAsync(Owner);
+        var loaded = await Service(db).DetectAsync(db, Owner);
 
         Assert.Equal(3, overWholeRows.Clusters.Count);
         Assert.Single(overWholeRows.CombinedCredits);
@@ -718,7 +718,7 @@ public class ArtistDuplicateServiceTests
             (change.Source, change.FieldName, change.OldValue, change.NewValue));
 
         // Split once: nothing left to offer, and a second split changes nothing.
-        Assert.Empty((await Service(db).DetectAsync(Owner)).CombinedCredits);
+        Assert.Empty((await Service(db).DetectAsync(db, Owner)).CombinedCredits);
         Assert.Equal(0, (await Service(db).SplitCreditAsync(Owner, "Hef met Jayh")).SongsUpdated);
 
         var revert = await new DedupActionHistoryService(db, NullLogger<DedupActionHistoryService>.Instance)
@@ -807,7 +807,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/2.mp3", artist: "Drake feat. Future", artists: "Drake; Feat.; Future"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
     }
@@ -821,7 +821,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/2.mp3", artist: "UNKNOWN ARTIST", artists: "UNKNOWN ARTIST"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
     }
@@ -838,7 +838,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "Anuel AA Y Ozuna", albumArtist: "Anuel AA Y Ozuna", artists: "Anuel AA; Ozuna"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
         var credit = Assert.Single(report.CombinedCredits);
@@ -856,7 +856,7 @@ public class ArtistDuplicateServiceTests
             artists: "Anuel AA; feat.; Ozuna"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var credit = Assert.Single(report.CombinedCredits);
         Assert.Equal(["Anuel AA", "Ozuna"], credit.Parts);
@@ -872,7 +872,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "Hef met Jayh", albumArtist: "Hef met Jayh", artists: "Hef; Jayh"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         var credit = Assert.Single(report.CombinedCredits);
         Assert.Equal(["Hef", "Jayh"], credit.Parts);
@@ -889,7 +889,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/4.mp3", artist: "Outlawz", artists: "Outlawz"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.Clusters);
         var credit = Assert.Single(report.CombinedCredits);
@@ -905,7 +905,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/2.mp3", artist: "JAY-Z", artists: "JAY-Z"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.CombinedCredits);
     }
@@ -922,7 +922,7 @@ public class ArtistDuplicateServiceTests
             Song("/a/3.mp3", artist: "The Machine (live)", artists: "The Machine (live)"));
         await db.SaveChangesAsync();
 
-        var report = await Service(db).DetectAsync(Owner);
+        var report = await Service(db).DetectAsync(db, Owner);
 
         Assert.Empty(report.CombinedCredits);
     }

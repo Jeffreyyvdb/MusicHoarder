@@ -247,7 +247,7 @@ public class DemoSeederRealMediaTests : IDisposable
 
         var services = new ServiceCollection()
             .AddScoped(_ => new MusicHoarderDbContext(options))
-            .AddSingleton<IFileScanner>(new FileScanner(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance))
+            .AddSingleton<IFileScanner>(new FileScanner(new FileSystem(), NullLogger<FileScanner>.Instance))
             .AddSingleton<ICoverArtResolver>(new StubCoverResolver())
             .AddSingleton<ILrcLibService>(new StubLrcLibService())
             .AddSingleton(cleaner ?? new RecordingCleaner())
@@ -288,12 +288,6 @@ public class DemoSeederRealMediaTests : IDisposable
         {
             try { Directory.Delete(d, recursive: true); } catch { /* best effort */ }
         }
-    }
-
-    private sealed class NullFpcalcService : IFpcalcService
-    {
-        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
-            Task.FromResult(FpcalcOutcome.Failure("test"));
     }
 
     private sealed class StubCoverResolver : ICoverArtResolver

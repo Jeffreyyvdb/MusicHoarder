@@ -7,9 +7,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Template;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.CleanEdits;
 using MusicHoarder.Api.Tests.Invariants;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
@@ -97,6 +99,7 @@ internal static class RouteHarness
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddProblemDetails();
+        services.AddSingleton<IHostApplicationLifetime>(new Lifetime(CancellationToken.None));
         configure?.Invoke(services);
         // The route table binds every class from the services, a request's body record included.
         if (body is not null)

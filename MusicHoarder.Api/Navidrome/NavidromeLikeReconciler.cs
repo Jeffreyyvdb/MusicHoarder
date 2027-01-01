@@ -18,7 +18,7 @@ namespace MusicHoarder.Api.Navidrome;
 /// </summary>
 public sealed class NavidromeLikeReconciler(
     MusicHoarderDbContext db,
-    INavidromeClient client,
+    Func<NavidromeConnection, INavidromeClient> clientFor,
     IOwnerLookupService ownerLookup,
     IOptionsMonitor<NavidromeOptions> navOptions,
     IOptionsMonitor<MusicEnricherOptions> enricherOptions,
@@ -99,7 +99,7 @@ public sealed class NavidromeLikeReconciler(
         if (connection is null)
             return null;
 
-        return new ConnectionGuard(navOptions, SwitchedOn, opts, connection, client.ForConnection(connection));
+        return new ConnectionGuard(navOptions, SwitchedOn, opts, connection, clientFor(connection));
     }
 
     /// <summary>

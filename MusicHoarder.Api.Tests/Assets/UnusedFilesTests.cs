@@ -846,7 +846,7 @@ public sealed class UnusedFilesTests(ITestOutputHelper output) : IAsyncLifetime
     {
         public bool Deleted { get; private set; }
 
-        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default)
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, CancellationToken ct = default)
         {
             var read = new SongMetadata
             {

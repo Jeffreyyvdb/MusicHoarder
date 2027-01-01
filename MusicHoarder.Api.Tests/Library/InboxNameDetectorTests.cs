@@ -170,9 +170,9 @@ public class InboxNameDetectorTests
 
     /// <summary>What the three report endpoints each found, reading the library for themselves.</summary>
     private static async Task<InboxNameReports> ReportsOf(MusicHoarderDbContext db, Guid owner) => new(
-        await new ArtistDuplicateService(db, EnricherOptions(), NullLogger<ArtistDuplicateService>.Instance).DetectAsync(owner),
-        await new AlbumDuplicateDetector(db, EnricherOptions()).DetectAsync(owner),
-        await Healer(db).DetectAsync());
+        await new ArtistDuplicateService(db, EnricherOptions(), NullLogger<ArtistDuplicateService>.Instance).DetectAsync(db, owner),
+        await new AlbumDuplicateDetector(db, EnricherOptions()).DetectAsync(db, owner),
+        await Healer(db).DetectAsync(db));
 
     /// <summary>The counts of one shared detection, after checking it found exactly what the reports do.</summary>
     private static async Task<InboxNameCounts> Count(MusicHoarderDbContext db, Guid owner)

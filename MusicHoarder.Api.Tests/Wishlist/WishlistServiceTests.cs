@@ -69,7 +69,6 @@ public class WishlistServiceTests
         var result = await service.SyncSourceAsync(Owner, source, default);
 
         Assert.Equal(1, result.Added);          // only "c" is new
-        Assert.Equal(1, result.AlreadyPresent);  // "a" already on the wishlist
         Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
         // The pre-existing acquired item is untouched.
         var existing = await db.WishlistItems.IgnoreQueryFilters().FirstAsync(i => i.SpotifyTrackId == "a");
@@ -227,7 +226,6 @@ public class WishlistServiceTests
         var result = await service.SyncSourceAsync(Owner, source, default);
 
         Assert.Equal(1, result.Added);          // only "d2" is new
-        Assert.Equal(1, result.AlreadyPresent);  // "d1" already present
         Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
     }
 
@@ -261,7 +259,6 @@ public class WishlistServiceTests
         var result = await service.SyncSourceAsync(Owner, source, default);
 
         Assert.Equal(0, result.Added);
-        Assert.Equal(1, result.AlreadyPresent);
         Assert.Equal(1, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
     }
 
@@ -304,7 +301,6 @@ public class WishlistServiceTests
         var second = await service.SyncSourceAsync(Owner, afterFirst, default);
 
         Assert.Equal(1, second.Added);          // the previously-missing "d2"
-        Assert.Equal(1, second.AlreadyPresent);  // "d1" already present
         Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
         var afterSecond = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
         Assert.Equal("chk-1", afterSecond.RemoteChecksum); // now advanced on the complete fetch
@@ -501,7 +497,6 @@ public class WishlistServiceTests
         var result = await service.SyncSourceAsync(Owner, source, default);
 
         Assert.Equal(1, result.Added);
-        Assert.Equal(3, result.AlreadyPresent);
         Assert.Equal(["https://www.youtube.com/watch?v=ccccccccccc"], videos.Probes);
         Assert.Equal(3, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
     }
@@ -543,7 +538,6 @@ public class WishlistServiceTests
         var result = await service.SyncSourceAsync(Owner, source, default);
 
         Assert.Equal(WishlistService.YouTubeChunkSize, result.Added);
-        Assert.Equal(1, result.AlreadyPresent);
         Assert.DoesNotContain("https://www.youtube.com/watch?v=bbbbbbbbbbb", videos.Probes);
         Assert.Equal(WishlistService.YouTubeChunkSize, videos.Probes.Count);
         Assert.Equal(1, await db.WishlistItems.IgnoreQueryFilters().CountAsync(w => w.YouTubeVideoId == "bbbbbbbbbbb"));
@@ -817,7 +811,7 @@ public class WishlistServiceTests
 
         var result = await service.SyncSourceAsync(Owner, source, default);
 
-        Assert.Equal((2, 1), (result.Added, result.AlreadyPresent));
+        Assert.Equal(2, result.Added);
         Assert.Equal(3, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
         Assert.Equal(["0aaaaaaaaaaaaaaaaaaaa1", "0aaaaaaaaaaaaaaaaaaaa2", "0aaaaaaaaaaaaaaaaaaaa3"],
             await RecordedAsync(db, source, w => w.SpotifyTrackId));
@@ -1228,7 +1222,7 @@ public class WishlistServiceTests
             () => service.SyncSourceAsync(member, source, default),
             new WishlistItem { DeezerTrackId = "d1", Title = "d1", Artist = "A" });
 
-        Assert.Equal((1, 1, 1), (result.Added, result.AlreadyPresent, result.LeftOut));
+        Assert.Equal((1, 1), (result.Added, result.LeftOut));
         await using var check = database.NewContext();
         Assert.True((await check.WishlistSources.IgnoreQueryFilters().SingleAsync()).CutShortByQuota);
     }
@@ -1255,7 +1249,7 @@ public class WishlistServiceTests
             () => service.SyncSourceAsync(member, source, default),
             new WishlistItem { SpotifyTrackId = "0aaaaaaaaaaaaaaaaaaaa1", Title = "One", Artist = "Artist" });
 
-        Assert.Equal((1, 1, 1), (result.Added, result.AlreadyPresent, result.LeftOut));
+        Assert.Equal((1, 1), (result.Added, result.LeftOut));
         await using var check = database.NewContext();
         Assert.True((await check.WishlistSources.IgnoreQueryFilters().SingleAsync()).CutShortByQuota);
     }
@@ -1444,7 +1438,7 @@ public class WishlistServiceTests
 
             var result = await svc.SyncSourceAsync(member, source, default);
 
-            Assert.Equal((3, 1, 0), (result.Added, result.AlreadyPresent, result.LeftOut));
+            Assert.Equal((3, 0), (result.Added, result.LeftOut));
             Assert.Equal(["d1", "d3", "d4"],
                 await db.WishlistItems.IgnoreQueryFilters().OrderBy(w => w.DeezerTrackId).Select(w => w.DeezerTrackId).ToListAsync());
         }
@@ -1474,7 +1468,7 @@ public class WishlistServiceTests
 
             var result = await svc.SyncSourceAsync(member, source, default);
 
-            Assert.Equal((3, 1, 0), (result.Added, result.AlreadyPresent, result.LeftOut));
+            Assert.Equal((3, 0), (result.Added, result.LeftOut));
             Assert.Equal(["vid00000001", "vid00000003", "vid00000004"],
                 await db.WishlistItems.IgnoreQueryFilters().OrderBy(w => w.YouTubeVideoId).Select(w => w.YouTubeVideoId).ToListAsync());
         }

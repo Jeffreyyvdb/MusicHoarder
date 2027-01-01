@@ -829,12 +829,19 @@ public static class SharesEndpoints
         string token,
         int songId,
         Func<IQueryable<SongMetadata>, IQueryable<TResult>> project,
+        CancellationToken ct) =>
+        await ResolveShareAsync(db, token, ct) is { } share
+            ? await ResolveSongInScopeAsync(db, share, songId, project, ct)
+            : default;
+
+    /// <summary>The one place that decides whether <paramref name="share"/> covers <paramref name="songId"/>.</summary>
+    private static async Task<TResult?> ResolveSongInScopeAsync<TResult>(
+        MusicHoarderDbContext db,
+        SongShare share,
+        int songId,
+        Func<IQueryable<SongMetadata>, IQueryable<TResult>> project,
         CancellationToken ct)
     {
-        var share = await ResolveShareAsync(db, token, ct);
-        if (share is null)
-            return default;
-
         if (share.Scope == ShareScope.Playlist)
         {
             var resolved = await ResolvePlaylistAsync(db, share, ct);
@@ -880,33 +887,8 @@ public static class SharesEndpoints
         MusicHoarderDbContext db,
         SongShare share,
         int songId,
-        CancellationToken ct)
-    {
-        if (share.Scope == ShareScope.Playlist)
-        {
-            var resolved = await ResolvePlaylistAsync(db, share, ct);
-            return resolved is not null && resolved.Value.SongIds.Contains(songId);
-        }
-
-        if (share.SongId is { } sharedSongId && songId == sharedSongId)
-        {
-            return await db.Songs.IgnoreQueryFilters().AsNoTracking()
-                .AnyAsync(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null, ct);
-        }
-
-        if (share.Scope == ShareScope.Song)
-            return false;
-
-        var anchor = await LoadAnchorScopeAsync(db, share, ct);
-        if (anchor is null || string.IsNullOrWhiteSpace(anchor.Album))
-            return false;
-
-        var albumLower = anchor.Album.ToLower();
-        var artistLower = ((anchor.AlbumArtist ?? anchor.Artist) ?? "").ToLower();
-
-        return await WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower)
-            .AnyAsync(s => s.Id == songId, ct);
-    }
+        CancellationToken ct) =>
+        await ResolveSongInScopeAsync(db, share, songId, songs => songs.Select(s => (int?)s.Id), ct) is not null;
 
     internal static IQueryable<ProjectedShareTrack> ProjectTracklist(IQueryable<SongMetadata> query) =>
         SharedLyricsProjection.ProjectWithLyrics(query, (s, lyrics) => new ProjectedShareTrack
@@ -1007,59 +989,15 @@ public static class SharesEndpoints
     /// <see cref="WhereInAlbumShare"/> with <see cref="LoadTracklistInScopeAsync"/> so SQL case-folding
     /// membership rules can never diverge between tracklist, stream, and cover.
     /// </summary>
-    internal static async Task<SongMediaRef?> ResolveSongMediaInScopeAsync(
+    internal static Task<SongMediaRef?> ResolveSongMediaInScopeAsync(
         MusicHoarderDbContext db,
         string token,
         int songId,
-        CancellationToken ct)
-    {
-        var share = await ResolveShareAsync(db, token, ct);
-        if (share is null)
-            return null;
-
-        if (share.Scope == ShareScope.Playlist)
-        {
-            var resolved = await ResolvePlaylistAsync(db, share, ct);
-            if (resolved is null || !resolved.Value.SongIds.Contains(songId))
-                return null;
-            return await db.Songs.IgnoreQueryFilters().AsNoTracking()
-                .Where(s => s.Id == songId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
-                .Select(s => new SongMediaRef(
-                    s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
-                    s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
-                .FirstOrDefaultAsync(ct);
-        }
-
-        if (share.SongId is not { } sharedSongId)
-            return null;
-
-        var shared = await db.Songs.IgnoreQueryFilters().AsNoTracking()
-            .Where(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
-            .Select(s => new
-            {
-                s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist,
-                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
-            })
-            .FirstOrDefaultAsync(ct);
-        if (shared is null)
-            return null;
-
-        if (songId == shared.Id)
-            return new SongMediaRef(
-                shared.Id, shared.IsSynthetic, shared.SourcePath, shared.DestinationPath,
-                shared.LastModifiedUtc, shared.LibraryBuiltAtUtc, shared.HasCoverArt, shared.CoverUpdatedAtUtc);
-
-        if (share.Scope == ShareScope.Song || string.IsNullOrWhiteSpace(shared.Album))
-            return null;
-
-        var albumLower = shared.Album.ToLower();
-        var artistLower = ((shared.AlbumArtist ?? shared.Artist) ?? "").ToLower();
-
-        return await WhereInAlbumShare(db, share.OwnerUserId, albumLower, artistLower)
-            .Where(s => s.Id == songId)
-            .Select(s => new SongMediaRef(
+        CancellationToken ct) =>
+        ResolveSongInScopeAsync(
+            db, token, songId,
+            songs => songs.Select(s => new SongMediaRef(
                 s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
-                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
-            .FirstOrDefaultAsync(ct);
-    }
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc)),
+            ct);
 }

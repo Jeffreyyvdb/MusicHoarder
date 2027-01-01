@@ -21,15 +21,6 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
 {
     private static readonly Assembly Api = typeof(SongMetadata).Assembly;
 
-    private static readonly Dictionary<string, string> PrivateFieldToProperty = new(StringComparer.Ordinal)
-    {
-        ["_fingerprint"] = nameof(SongMetadata.Fingerprint),
-        ["_plainLyrics"] = nameof(SongMetadata.PlainLyrics),
-        ["_syncedLyrics"] = nameof(SongMetadata.SyncedLyrics),
-        ["_transcribedSyncedLyrics"] = nameof(SongMetadata.TranscribedSyncedLyrics),
-        ["_transcribedPlainLyrics"] = nameof(SongMetadata.TranscribedPlainLyrics),
-    };
-
     private sealed class Walk
     {
         public HashSet<MethodBase> Visited { get; } = [];
@@ -37,58 +28,15 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
         public int Unresolved { get; set; }
     }
 
-    private static readonly Type[] ApiTypes = Api.GetTypes();
-
-    private static IEnumerable<MethodBase> Implementations(MethodInfo method)
-    {
-        var declaring = method.DeclaringType!;
-        if (declaring.IsInterface)
-        {
-            foreach (var type in ApiTypes.Where(t => !t.IsInterface && !t.IsAbstract))
-            {
-                var iface = type.GetInterfaces().FirstOrDefault(i =>
-                    i == declaring || (i.IsGenericType && declaring.IsGenericType && i.GetGenericTypeDefinition() == declaring.GetGenericTypeDefinition()));
-                if (iface is null)
-                    continue;
-                InterfaceMapping map;
-                try { map = type.GetInterfaceMap(iface); }
-                catch (ArgumentException) { continue; }
-                for (var i = 0; i < map.InterfaceMethods.Length; i++)
-                    if (map.InterfaceMethods[i].Name == method.Name
-                        && map.InterfaceMethods[i].GetParameters().Length == method.GetParameters().Length)
-                        yield return map.TargetMethods[i];
-            }
-        }
-        else if (method.IsVirtual)
-        {
-            var root = method.GetBaseDefinition();
-            foreach (var type in ApiTypes.Where(t => declaring.IsAssignableFrom(t)))
-                foreach (var m in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                    if (m.Name == method.Name && m.GetBaseDefinition() == root)
-                        yield return m;
-        }
-    }
-
     private static void Visit(MethodBase method, Walk walk, string via)
     {
-        if (method is MethodInfo { IsGenericMethod: true, IsGenericMethodDefinition: false } constructed)
-            method = constructed.GetGenericMethodDefinition();
-        if (method.DeclaringType is { IsGenericType: true, IsGenericTypeDefinition: false } generic)
-        {
-            var definition = generic.GetGenericTypeDefinition();
-            method = definition.GetMembers(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                .OfType<MethodBase>()
-                .FirstOrDefault(m => m.MetadataToken == method.MetadataToken) ?? method;
-        }
+        method = Il.Definition(method);
         if (!walk.Visited.Add(method))
             return;
 
-        if (method.GetCustomAttribute<AsyncStateMachineAttribute>() is { } asyncSm)
-            Visit(asyncSm.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!, walk, via);
-        if (method.GetCustomAttribute<IteratorStateMachineAttribute>() is { } iterSm)
-            Visit(iterSm.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!, walk, via);
-        if (method.GetCustomAttribute<AsyncIteratorStateMachineAttribute>() is { } asyncIterSm)
-            Visit(asyncIterSm.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!, walk, via);
+        // The async, iterator and async iterator attributes all derive from this one.
+        if (method.GetCustomAttribute<StateMachineAttribute>() is { } machine)
+            Visit(machine.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!, walk, via);
 
         var here = $"{method.DeclaringType?.Name}.{method.Name}";
 
@@ -106,7 +54,8 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
                 if (field.DeclaringType != typeof(SongMetadata))
                     continue;
                 var name = field.Name.StartsWith('<') ? field.Name[1..field.Name.IndexOf('>')]
-                    : PrivateFieldToProperty.GetValueOrDefault(field.Name, field.Name);
+                    : field.Name.StartsWith('_') ? char.ToUpperInvariant(field.Name[1]) + field.Name[2..]
+                    : field.Name;
                 walk.Reads.TryAdd(name, here + " <- " + via);
                 continue;
             }
@@ -120,7 +69,7 @@ public class DetectColumnsInvariantTests(ITestOutputHelper output)
                 continue;
             Visit(callee, walk, here);
             if (callee is MethodInfo mi && (mi.IsVirtual || mi.IsAbstract) && (op == OpCodes.Callvirt || op == OpCodes.Ldvirtftn || mi.DeclaringType!.IsInterface))
-                foreach (var impl in Implementations(mi))
+                foreach (var impl in Il.Implementations(Il.Definition(mi)))
                     Visit(impl, walk, here);
         }
     }

@@ -125,7 +125,7 @@ public class MusicEnricherOptions
     [Range(1, 168)]
     public int UpdateCheckIntervalHours { get; set; } = 8;
 
-    /// <summary>Maximum concurrent file reads (tag reading + fpcalc) for SMB safety.</summary>
+    /// <summary>Maximum concurrent file reads (tag reading) for SMB safety.</summary>
     [Range(1, 64)]
     public int SmbConcurrency { get; set; } = 8;
 

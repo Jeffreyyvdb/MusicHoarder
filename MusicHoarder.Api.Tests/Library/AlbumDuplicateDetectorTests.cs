@@ -21,7 +21,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Blueprint 3", track: 1));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         var pair = Assert.Single(pairs);
         Assert.Equal("same title after normalization", pair.Evidence);
@@ -39,7 +39,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Songs of Love and Hate", track: 1));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         var pair = Assert.Single(pairs);
         Assert.Equal("same title after normalization", pair.Evidence);
@@ -56,7 +56,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "My Beautiful Dark Twistd Fantasy", track: 1));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         var pair = Assert.Single(pairs);
         Assert.Equal("similar title", pair.Evidence);
@@ -74,7 +74,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Yeezus 2", track: 1, artist: "Kanye West"));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -91,7 +91,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Donda: Live from Chicago", track: 1, artist: "Kanye West"));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -106,7 +106,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Yeezus", track: 1, artist: "Kanye West"));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -120,7 +120,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Blueprint 3 (Deluxe)", track: 1));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -134,7 +134,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Blueprint 3", track: 1, artist: "Someone Else"));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -157,7 +157,7 @@ public class AlbumDuplicateDetectorTests
         });
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -171,7 +171,7 @@ public class AlbumDuplicateDetectorTests
             Song("/b/1.mp3", album: "Blueprint 3", track: 1, owner: Guid.NewGuid()));
         await db.SaveChangesAsync();
 
-        var pairs = await Detector(db).DetectAsync(Owner);
+        var pairs = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Empty(pairs);
     }
@@ -216,7 +216,7 @@ public class AlbumDuplicateDetectorTests
         var threshold = new MusicEnricherOptions().AlbumMergeFuzzyThreshold;
 
         var overWholeRows = AlbumDuplicateDetector.Detect(await db.Songs.AsNoTracking().ToListAsync(), [], threshold);
-        var loaded = await Detector(db).DetectAsync(Owner);
+        var loaded = await Detector(db).DetectAsync(db, Owner);
 
         Assert.Equal(3, overWholeRows.Count);
         Assert.Equal(overWholeRows, loaded);

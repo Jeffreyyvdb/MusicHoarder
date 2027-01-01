@@ -60,7 +60,7 @@ public class ScanTagNulCharacterTests : IDisposable
     }
 
     private static FileScanner Scanner() =>
-        new(new FileSystem(), new NoFingerprint(), NullLogger<FileScanner>.Instance);
+        new(new FileSystem(), NullLogger<FileScanner>.Instance);
 
     public void Dispose() => Directory.Delete(tempDir, recursive: true);
 
@@ -77,11 +77,5 @@ public class ScanTagNulCharacterTests : IDisposable
                         throw new DbUpdateException($"PostgreSQL text cannot contain NUL in {property.Metadata.Name}");
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
-    }
-
-    private sealed class NoFingerprint : IFpcalcService
-    {
-        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
-            Task.FromResult(FpcalcOutcome.Failure("test"));
     }
 }

@@ -21,7 +21,7 @@ public class SkipStatsCalculatorTests
     [Fact]
     public void Tracks_are_ranked_by_skips_with_their_plays_and_median_position()
     {
-        var stats = SkipStatsCalculator.Compute(
+        var stats = PlayRowStats.Compute(
             [Skip(1, 0, 10), Skip(1, 1, 30), Skip(1, 2, 20), Skip(2, 3, 5), Skip(2, 4, null)],
             [Play(1), Play(1), Play(1), Play(1), Play(2), Play(3)]);
 
@@ -48,7 +48,7 @@ public class SkipStatsCalculatorTests
     [Fact]
     public void An_even_count_of_positions_takes_the_mean_of_the_middle_two_and_none_gives_null()
     {
-        var stats = SkipStatsCalculator.Compute(
+        var stats = PlayRowStats.Compute(
             [Skip(1, 0, 10), Skip(1, 1, 31), Skip(2, 2, null)], []);
 
         Assert.Equal(20.5, stats.TopTracks.Single(t => t.SongId == 1).MedianPositionSeconds);
@@ -59,7 +59,7 @@ public class SkipStatsCalculatorTests
     [Fact]
     public void Equal_skip_counts_order_by_the_latest_skip_then_song_id()
     {
-        var stats = SkipStatsCalculator.Compute(
+        var stats = PlayRowStats.Compute(
             [Skip(7, 5), Skip(3, 9), Skip(5, 9), Skip(4, 1)], []);
 
         Assert.Equal([3, 5, 7, 4], stats.TopTracks.Select(t => t.SongId));
@@ -70,7 +70,7 @@ public class SkipStatsCalculatorTests
     {
         var skips = Enumerable.Range(1, 15).Select(i => Skip(i, i, artist: $"Artist {i}")).ToList();
 
-        var stats = SkipStatsCalculator.Compute(skips, []);
+        var stats = PlayRowStats.Compute(skips, []);
 
         Assert.Equal(15, stats.Total);
         Assert.Equal(10, stats.TopTracks.Count);
@@ -80,7 +80,7 @@ public class SkipStatsCalculatorTests
     [Fact]
     public void Artists_split_credits_like_plays_do_and_count_plays_the_same_way()
     {
-        var stats = SkipStatsCalculator.Compute(
+        var stats = PlayRowStats.Compute(
             [Skip(1, 0, artist: "Drake feat. Future"), Skip(2, 1, artist: "future"), Skip(3, 2, artist: "Drake")],
             [Play(1, "Drake feat. Future"), Play(2, "Future"), Play(2, "Future"), Play(4, "Someone")]);
 
@@ -103,7 +103,7 @@ public class SkipStatsCalculatorTests
     [Fact]
     public void A_skip_with_no_artist_counts_for_no_artist()
     {
-        var stats = SkipStatsCalculator.Compute([Skip(1, 0, artist: null)], []);
+        var stats = PlayRowStats.Compute([Skip(1, 0, artist: null)], []);
 
         Assert.Equal(1, stats.Total);
         Assert.Single(stats.TopTracks);

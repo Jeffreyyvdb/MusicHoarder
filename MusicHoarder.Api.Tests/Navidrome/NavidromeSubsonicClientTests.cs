@@ -2,9 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Navidrome;
-using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Tests.Navidrome;
 
@@ -142,53 +140,9 @@ public class NavidromeSubsonicClientTests
         Assert.Empty(handler.Requests);
     }
 
-    [Fact]
-    public async Task ForConnection_BatchCallsStayPinnedToCapturedServer()
-    {
-        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
-        var monitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        });
-        var client = new NavidromeSubsonicClient(
-            new HttpClient(handler), monitor);
-        var bound = client.ForConnection(NavidromeConnection.From(monitor.CurrentValue)!);
-
-        monitor.CurrentValue = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-b:4533",
-            Username = "bob",
-            Password = "pw-b",
-        };
-
-        await bound.StarBatchAsync(["navA-1", "navA-2"], default);
-        await bound.UnstarBatchAsync(["navA-3"], default);
-
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.All(handler.Requests, uri =>
-        {
-            Assert.Equal("nav-a", uri.Host);
-            Assert.Equal("alice", HttpUtility.ParseQueryString(uri.Query)["u"]);
-        });
-    }
-
-    private static INavidromeClient Client(CapturingHandler handler)
-    {
-        var opts = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://navidrome:4533",
-            Username = "admin",
-            Password = Password,
-        };
-        return new NavidromeSubsonicClient(
-            new HttpClient(handler),
-            new MutableOptionsMonitor<NavidromeOptions>(opts));
-    }
+    private static INavidromeClient Client(CapturingHandler handler) => new NavidromeSubsonicClient(
+        new HttpClient(handler),
+        new NavidromeConnection("http://navidrome:4533", "admin", Password, RequestTimeoutSeconds: 20));
 
     private sealed class CapturingHandler(string responseJson) : HttpMessageHandler
     {

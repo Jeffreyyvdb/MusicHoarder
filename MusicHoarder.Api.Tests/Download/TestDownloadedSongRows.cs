@@ -10,12 +10,6 @@ namespace MusicHoarder.Api.Tests.Download;
 internal static class TestDownloadedSongRows
 {
     public static DownloadedSongRows Create() => new(
-        new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance),
+        new FileScanner(new FileSystem(), NullLogger<FileScanner>.Instance),
         new CoverArtResolver(new FileSystem(), new TagLibEmbeddedPictureReader(NullLogger<TagLibEmbeddedPictureReader>.Instance)));
-
-    private sealed class NoFpcalc : IFpcalcService
-    {
-        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
-            Task.FromResult(FpcalcOutcome.Failure("tag-only scans never fingerprint"));
-    }
 }

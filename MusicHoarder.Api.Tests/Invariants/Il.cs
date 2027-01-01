@@ -169,7 +169,7 @@ internal static class Il
 
     private static readonly Dictionary<MethodBase, List<MethodBase>> ImplCache = [];
 
-    private static List<MethodBase> Implementations(MethodBase target)
+    internal static List<MethodBase> Implementations(MethodBase target)
     {
         if (ImplCache.TryGetValue(target, out var cached)) return cached;
         var list = new List<MethodBase>();
