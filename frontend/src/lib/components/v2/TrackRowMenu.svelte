@@ -1,6 +1,7 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { setRatingWithToast } from '#lib/library/set-rating.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -270,7 +271,7 @@
 <RowActionMenuShell
   bind:this={shell}
   {groups}
-  header={online ? ratingHeader : undefined}
+  header={online && ratingPrefs.enabled ? ratingHeader : undefined}
   triggerLabel="More for {title}"
   triggerClass={className}
   {triggerProps}

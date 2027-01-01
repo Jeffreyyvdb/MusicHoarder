@@ -74,6 +74,7 @@
   } from '#lib/library/library-route.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { createTrackSelection } from '#lib/track-selection.svelte.ts';
@@ -364,7 +365,11 @@
     }
     return listView.countFor(key);
   }
-  const visibleSortKeys = $derived(isFriend ? SORT_KEYS.filter((k) => k !== 'spotify') : SORT_KEYS);
+  const visibleSortKeys = $derived(
+    SORT_KEYS.filter(
+      (k) => (k !== 'spotify' || !isFriend) && (k !== 'rating' || ratingPrefs.enabled)
+    )
+  );
   /** Only who is in this list: My tracks can hold songs of one person and none of another. */
   const sharedBySuffix = $derived.by(() => {
     const ids = new Set(trackListBase.map((song) => song.sharedByUserId));

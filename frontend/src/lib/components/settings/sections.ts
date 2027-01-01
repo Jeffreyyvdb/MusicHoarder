@@ -68,7 +68,7 @@ const MUSIC_SOURCE_SECTIONS: ReadonlySet<SectionId> = new Set(['sources', 'provi
 
 /**
  * An admin sees every section. Everyone else, the demo included, gets Settings for their own
- * account, playback, personal preferences (scrobbling, keyboard shortcuts, notifications),
+ * account, playback, personal preferences (scrobbling, star ratings, shortcuts, notifications),
  * and public release notes, since every other section is instance configuration. `keepsDownloads`
  * is whether this device can keep music on it: only then is there anything to set under Downloads.
  */
