@@ -436,8 +436,6 @@ public static class ArtistDiscographyEndpoints
         FollowedReleaseDecision.Queued => "queued",
         FollowedReleaseDecision.AlreadyOwned => "owned",
         FollowedReleaseDecision.Noticed => "noticed",
-        FollowedReleaseDecision.SkippedOld => "skipped-old",
-        FollowedReleaseDecision.Failed => "failed",
-        _ => "baseline",
+        _ => throw new ArgumentOutOfRangeException(nameof(decision), decision, "Only releases that are news are listed."),
     };
 }

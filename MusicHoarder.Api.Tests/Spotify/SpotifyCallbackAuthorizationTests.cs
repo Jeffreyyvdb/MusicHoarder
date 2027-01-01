@@ -153,8 +153,6 @@ public class SpotifyCallbackAuthorizationTests
     public static TheoryData<string> SpotifyReadPaths() => new()
     {
         "/api/spotify/liked-songs",
-        "/api/spotify/liked-songs/comparison",
-        "/api/spotify/liked-songs/comparison/summary",
         "/api/spotify/playlists",
         "/api/spotify/playlists/pl-1/tracks",
     };
@@ -221,22 +219,6 @@ public class SpotifyCallbackAuthorizationTests
             Assert.False(apiCalled);
             Assert.False(comparisonCalled);
         }
-    }
-
-    [Fact]
-    public async Task Liked_songs_comparison_returns_400_for_invalid_match_status()
-    {
-        var response = await MusicHoarder.Api.Tests.Endpoints.RouteHarness.SendAsync(
-            TestCurrentUserAccessor.OwnerUser,
-            "GET",
-            "/api/spotify/liked-songs/comparison?matchStatus=bogus",
-            services =>
-            {
-                services.AddSingleton<ISpotifyLibraryComparisonService>(new ThrowingComparisonService(() => new SpotifyNotConnectedException()));
-            });
-
-        Assert.Equal(StatusCodes.Status400BadRequest, response.Status);
-        Assert.Equal("invalid_match_status", response.Error);
     }
 
     private static string ValidStateQuery(SpotifyOptions options)
@@ -316,8 +298,6 @@ public class SpotifyCallbackAuthorizationTests
 
     private sealed class ThrowingComparisonService(Func<Exception> exceptionFactory) : ISpotifyLibraryComparisonService
     {
-        public Task<SpotifyComparisonResponse> CompareAsync(int offset = 0, int limit = 50, ComparisonMatchStatus? matchStatus = null, CancellationToken ct = default) => throw exceptionFactory();
-        public Task<SpotifyComparisonSummaryResponse> GetSummaryAsync(CancellationToken ct = default) => throw exceptionFactory();
         public Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(IReadOnlyList<SpotifyTrackItem> tracks, string source, TrackIndex? preloadedIndex, CancellationToken ct = default) => throw exceptionFactory();
         public Task<TrackIndex> LoadTrackIndexAsync(CancellationToken ct = default) => throw exceptionFactory();
         public Task<IReadOnlyList<SpotifyTrackItem>> AttachLibraryMatchesAsync(IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct = default) => throw exceptionFactory();

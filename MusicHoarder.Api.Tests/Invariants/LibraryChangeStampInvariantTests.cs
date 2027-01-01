@@ -472,7 +472,7 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     [Theory]
     [InlineData("SongMetadata[1].Title = Track 1x")]
     [InlineData("SongMusicVideo[1].Status = Failed")]
-    [InlineData("WishlistSource[1].Name = Mixx")]
+    [InlineData("WishlistSource[1].SourceType = LikedSongs")]
     [InlineData("WishlistItem[1].WishlistSourceId = null")]
     [InlineData("delete WishlistSourceTrack[1]")]
     [InlineData("SpotifyTrackLibraryMatch[9c0f1e3d-7b6a-4d2e-9c8f-0a1b2c3d4e5f,sp1].SpotifyAddedAtUtc = null")]

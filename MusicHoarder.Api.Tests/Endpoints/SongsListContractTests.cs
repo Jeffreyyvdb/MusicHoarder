@@ -50,7 +50,7 @@ public class SongsListContractTests
         "Isrc", "MusicBrainzId", "MusicBrainzReleaseId", "SpotifyId", "AcoustIdTrackId", "LrclibId",
         // Pipeline state: Tag review's queue, the Pipeline page's lists, the library's filters.
         "HasFingerprint", "EnrichmentStatus", "MatchedBy", "MatchConfidence", "MatchWarnings",
-        "ReleaseClassification", "OriginalMetadataCaptured", "IsDuplicate", "DuplicateOfId",
+        "ReleaseClassification", "OriginalMetadataCaptured",
         "LibraryBuildStatus", "IsBuilt",
         // Lyrics flags: the player's Lyrics button and badge, before any text is fetched.
         "LyricsStatus", "HasSyncedLyrics", "HasPlainLyrics", "IsInstrumental", "HasTranscribedLyrics",
@@ -58,13 +58,13 @@ public class SongsListContractTests
         // Likes, ratings, and plays: Liked Songs, Recently played, the heart and stars on every row.
         "LikedAtUtc", "Rating", "PlayCount", "LastPlayedAtUtc",
         // Provenance and Spotify save dates: the library's "Spotify Liked" and "My music" filters.
-        "OriginKind", "OriginSource", "OriginDetail", "SpotifyAddedAtUtc", "SpotifyLikedAtUtc",
+        "OriginKind", "OriginSource", "SpotifyAddedAtUtc", "SpotifyLikedAtUtc",
         "AcquisitionIntent", "IsAlbumFill",
     ];
 
     /// <summary>
     /// A realistic matched and built row, written the way the endpoint writes it, may not grow past
-    /// this. It is 1,536 bytes today, with nulls left out; the 64 bytes of headroom are for a renamed
+    /// this. It is 1,546 bytes today, with nulls left out; the headroom is for a renamed
     /// value, not for a new field.
     /// </summary>
     private const int OwnRowByteBudget = 1_600;

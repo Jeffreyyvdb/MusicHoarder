@@ -805,10 +805,8 @@ public static class DashboardEndpoints
 
         var scanState = isAdmin ? scanTracker.GetCurrent() : null;
         var scanRunning = scanState is { IsComplete: false };
-        var fingerprintState = isAdmin ? fingerprintTracker.GetCurrent() : null;
-        var fingerprintRunning = fingerprintState is { IsComplete: false };
-        var enrichmentState = isAdmin ? enrichmentTracker.GetCurrent() : null;
-        var enrichmentRunning = enrichmentState is { IsComplete: false };
+        var fingerprintRunning = isAdmin && fingerprintTracker.GetCurrent() is { IsComplete: false };
+        var enrichmentRunning = isAdmin && enrichmentTracker.GetCurrent() is { IsComplete: false };
         // A build-only run has no scan, fingerprint or enrichment state, but the shell still has to
         // see it as running to start the live progress stream.
         var buildRunning = isAdmin && jobManager.GetStepSnapshot(JobType.Build).Status == "Running";
@@ -821,19 +819,6 @@ public static class DashboardEndpoints
         {
             SourcePath = isAdmin ? opts.SourceDirectory : string.Empty,
             DestinationPath = isAdmin ? opts.DestinationDirectory : string.Empty,
-            Scan = scanState == null ? null : new
-            {
-                scanState.ScanId,
-                scanState.TotalFiles,
-                scanState.Processed,
-                scanState.NewFiles,
-                scanState.ChangedFiles,
-                scanState.SkippedFiles,
-                scanState.FailedFiles,
-                scanState.IsComplete,
-                scanState.StartedAt,
-                scanState.CompletedAt,
-            },
             Job = new
             {
                 Status = scanRunning || fingerprintRunning || enrichmentRunning || buildRunning ? "running" : "completed",
@@ -847,29 +832,6 @@ public static class DashboardEndpoints
                 TracksReview = counts.Review,
                 TracksFailed = counts.Failed,
             },
-            Fingerprint = fingerprintState is { IsComplete: false } ? new
-            {
-                fingerprintState.RunId,
-                fingerprintState.TotalTracks,
-                fingerprintState.Processed,
-                fingerprintState.Fingerprinted,
-                fingerprintState.Failed,
-                fingerprintState.IsComplete,
-                fingerprintState.StartedAt,
-                fingerprintState.CompletedAt,
-            } : null,
-            Enrichment = enrichmentState is { IsComplete: false } ? new
-            {
-                enrichmentState.RunId,
-                enrichmentState.TotalTracks,
-                enrichmentState.Processed,
-                enrichmentState.Enriched,
-                enrichmentState.Failed,
-                enrichmentState.NeedsReview,
-                enrichmentState.IsComplete,
-                enrichmentState.StartedAt,
-                enrichmentState.CompletedAt,
-            } : null,
             RecentActivity = activities.Select(a => Jobs.RecentActivity.ToWire(a, now)),
         };
 

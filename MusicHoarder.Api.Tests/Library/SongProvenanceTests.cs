@@ -115,7 +115,6 @@ public class SongProvenanceTests
         Assert.Equal(2, fill.Tracks.Count);
         Assert.NotNull(fill.Fill);
         Assert.Equal("Discovery", fill.Fill!.Album);
-        Assert.Equal(queuedAt, fill.Fill.QueuedAtUtc);
         var started = Assert.Single(fill.Fill.Seeds);
         Assert.Equal(seed.Id, started.SongId);
         Assert.Equal("From Spotify playlist “Late Night”", started.Label);

@@ -162,33 +162,6 @@ public static class SpotifyEndpoints
             .WithName("GetSpotifyLikedSongs")
             .WithSummary("Returns paginated liked songs from the user's Spotify library.");
 
-        ownerReads.MapGet("/liked-songs/comparison", async (int? offset, int? limit, string? matchStatus, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
-            {
-                ComparisonMatchStatus? statusFilter = null;
-                if (!string.IsNullOrWhiteSpace(matchStatus))
-                {
-                    if (!Enum.TryParse(matchStatus, ignoreCase: true, out ComparisonMatchStatus parsed))
-                    {
-                        return Results.BadRequest(new { error = "invalid_match_status", message = "matchStatus must be InLibrary, PossibleMatch, or NotInLibrary." });
-                    }
-
-                    statusFilter = parsed;
-                }
-
-                var result = await comparisonService.CompareAsync(offset ?? 0, limit ?? 50, statusFilter, ct);
-                return Results.Ok(result);
-            })
-            .WithName("GetSpotifyLikedSongsComparison")
-            .WithSummary("Compares Spotify liked songs against the local library and returns match statuses.");
-
-        ownerReads.MapGet("/liked-songs/comparison/summary", async (ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
-            {
-                var result = await comparisonService.GetSummaryAsync(ct);
-                return Results.Ok(result);
-            })
-            .WithName("GetSpotifyLikedSongsComparisonSummary")
-            .WithSummary("Returns a summary of how many liked songs are in the library, possible matches, or missing.");
-
         ownerReads.MapGet("/playlists", async (ISpotifyApiService spotifyApi, CancellationToken ct) =>
             {
                 var result = await spotifyApi.GetPlaylistsAsync(ct);

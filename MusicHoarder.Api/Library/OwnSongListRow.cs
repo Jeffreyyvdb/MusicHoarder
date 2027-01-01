@@ -83,8 +83,6 @@ internal sealed class OwnSongListRow
     /// </summary>
     public required string ReleaseClassification { get; init; }
     public required bool OriginalMetadataCaptured { get; init; }
-    public required bool IsDuplicate { get; init; }
-    public required int? DuplicateOfId { get; init; }
     public required LibraryBuildStatus LibraryBuildStatus { get; init; }
     public required string? DestinationPath { get; init; }
     public required string LyricsStatus { get; init; }
@@ -107,7 +105,6 @@ internal sealed class OwnSongListRow
     /// <summary>How the file got here, and which collection asked for it.</summary>
     public required string OriginKind { get; init; }
     public required string OriginSource { get; init; }
-    public required string? OriginDetail { get; init; }
     /// <summary>Spotify's own save date, distinct from LikedAtUtc, which is the local heart.</summary>
     public required DateTime? SpotifyAddedAtUtc { get; init; }
     /// <summary>
@@ -184,8 +181,6 @@ internal sealed class OwnSongListRow
                 .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId, s.EveryProviderFoundNothing)
                 .ToString(),
             OriginalMetadataCaptured = s.OriginalMetadataCaptured,
-            IsDuplicate = s.IsDuplicate,
-            DuplicateOfId = s.DuplicateOfId,
             LibraryBuildStatus = s.LibraryBuildStatus,
             DestinationPath = context.ShowsHostDetails ? s.DestinationPath : null,
             LyricsStatus = s.LyricsStatus.ToString(),
@@ -211,7 +206,6 @@ internal sealed class OwnSongListRow
             LastPlayedAtUtc = s.LastPlayedAtUtc,
             OriginKind = context.Origin.Kind.ToString(),
             OriginSource = context.Origin.Source.ToString(),
-            OriginDetail = context.Origin.Detail,
             SpotifyAddedAtUtc = context.SpotifyAddedAtUtc,
             SpotifyLikedAtUtc = context.SpotifyLikedAtUtc,
             HasMusicVideo = s.HasMusicVideo,

@@ -23,9 +23,6 @@ const canonicalTrack: fc.Arbitrary<CanonicalTrack> = fc.record({
   trackNumber: fc.integer({ min: 1, max: 4 }),
   title: fc.constantFrom('A', 'B', null),
   durationMs: fc.constantFrom(180_000, null),
-  musicBrainzRecordingId: fc.constant(null),
-  corroboratingProviders: fc.constant([]),
-  corroborationCount: fc.constant(0),
   isContested: fc.boolean(),
   ownedSongId: fc.option(songId, { nil: null })
 });
@@ -36,7 +33,6 @@ const tracklist: fc.Arbitrary<AlbumTracklist | null> = fc.option(
     album: 'New Wave',
     year: null,
     coverArtUrl: null,
-    resolvedTrackCount: tracks.length,
     trackCountContested: false,
     ownedCount: 0,
     totalCount: tracks.length,
