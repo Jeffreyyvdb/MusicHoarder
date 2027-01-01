@@ -186,7 +186,7 @@ public sealed class StorageUsageCalculator(
             }
             else if (root.Skipped is null)
             {
-                root.Exists = DirectoryExists(path);
+                root.Exists = fileSystem.Directory.Exists(path);
             }
             roots.Add(root);
         }
@@ -206,18 +206,6 @@ public sealed class StorageUsageCalculator(
         }
 
         return roots;
-    }
-
-    private bool DirectoryExists(string path)
-    {
-        try
-        {
-            return fileSystem.Directory.Exists(path);
-        }
-        catch (Exception)
-        {
-            return false;
-        }
     }
 
     // ── walk ────────────────────────────────────────────────────────────────

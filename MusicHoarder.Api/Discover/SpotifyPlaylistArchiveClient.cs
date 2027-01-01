@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Common;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Discover;
@@ -302,16 +303,9 @@ public sealed class SpotifyPlaylistArchiveClient(
     /// Limits reads to <paramref name="maxBytes"/> plus one byte to detect excess data.
     /// A <see cref="JsonException"/> makes both fetch paths treat the file as unreadable.
     /// </summary>
-    private sealed class BoundedReadStream(Stream inner, long maxBytes) : Stream
+    private sealed class BoundedReadStream(Stream inner, long maxBytes) : ForwardOnlyReadStream
     {
         private long read;
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
 
         public override int Read(byte[] buffer, int offset, int count) =>
             Count(inner.Read(buffer, offset, (int)Math.Min(count, maxBytes - read + 1)));
@@ -321,10 +315,6 @@ public sealed class SpotifyPlaylistArchiveClient(
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
             ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
         private int Count(int bytes)
         {
