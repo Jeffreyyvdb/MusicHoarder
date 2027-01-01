@@ -27,7 +27,7 @@ public class FileScannerTests : TempFixtureTests
             seed.Save();
         }
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.True(metadata!.HasCoverArt);
@@ -38,7 +38,7 @@ public class FileScannerTests : TempFixtureTests
     {
         var path = CopyFixture("silence.mp3");
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.False(metadata!.HasCoverArt);
@@ -53,7 +53,7 @@ public class FileScannerTests : TempFixtureTests
         var mtime = new DateTime(2019, 6, 1, 12, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(path, mtime);
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.Equal(mtime, metadata!.AcquiredAtUtc);
@@ -66,7 +66,7 @@ public class FileScannerTests : TempFixtureTests
         var path = CopyFixture("silence.mp3");
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(30));
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.Equal(metadata!.IndexedAtUtc, metadata.AcquiredAtUtc);
@@ -86,7 +86,7 @@ public class FileScannerTests : TempFixtureTests
         }
         var bytesBefore = await File.ReadAllBytesAsync(path);
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.Equal(-6.42, metadata!.ReplayGainTrackGain);
@@ -110,7 +110,7 @@ public class FileScannerTests : TempFixtureTests
             seed.Save();
         }
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.Equal(-5.25, metadata!.ReplayGainTrackGain);
@@ -133,7 +133,7 @@ public class FileScannerTests : TempFixtureTests
             seed.Save();
         }
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.Equal(-5.0, metadata!.ReplayGainTrackGain);
@@ -147,7 +147,7 @@ public class FileScannerTests : TempFixtureTests
     {
         var path = CopyFixture("silence.flac");
 
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+        var metadata = await CreateScanner().ScanFileAsync(path);
 
         Assert.NotNull(metadata);
         Assert.Null(metadata!.ReplayGainTrackGain);
@@ -157,12 +157,5 @@ public class FileScannerTests : TempFixtureTests
     }
 
     private static FileScanner CreateScanner() =>
-        new(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance);
-
-    // tagsOnly scans never call fpcalc; this just satisfies the dependency.
-    private sealed class NullFpcalcService : IFpcalcService
-    {
-        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
-            Task.FromResult(FpcalcOutcome.Failure("test"));
-    }
+        new(new FileSystem(), NullLogger<FileScanner>.Instance);
 }

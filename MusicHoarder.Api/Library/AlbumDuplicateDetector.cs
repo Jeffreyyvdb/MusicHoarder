@@ -20,12 +20,9 @@ public sealed record AlbumDuplicatePair(
 
 public interface IAlbumDuplicateDetector
 {
-    /// <summary>Near-duplicate album pairs for one owner — titles <see cref="AlbumGroupKey"/> keeps
-    /// apart but that normalize/fuzzy-match together. Read-only; respects dismissals.</summary>
-    Task<IReadOnlyList<AlbumDuplicatePair>> DetectAsync(Guid ownerUserId, CancellationToken ct = default);
-
     /// <summary>
-    /// <see cref="DetectAsync(Guid, CancellationToken)"/> over songs the caller has already read for
+    /// Near-duplicate album pairs for one owner — titles <see cref="AlbumGroupKey"/> keeps apart but that
+    /// normalize/fuzzy-match together. Read-only; respects dismissals. Reads songs the caller has loaded for
     /// several detectors at once (see <see cref="InboxNameDetector"/>): <paramref name="library"/> is
     /// every song that is not deleted, synthetic or the demo account's, carrying at least
     /// <see cref="AlbumDuplicateDetector.SharedReadColumns"/>.
@@ -57,33 +54,15 @@ public sealed partial class AlbumDuplicateDetector(
         nameof(SongMetadata.Artist),
         nameof(SongMetadata.IsCompilation));
 
-    public async Task<IReadOnlyList<AlbumDuplicatePair>> DetectAsync(
-        Guid ownerUserId, CancellationToken ct = default)
-    {
-        var songs = await db.Songs
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.OwnerUserId == ownerUserId)
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
-            .ExcludingDemoTenant()
-            .Where(s => s.Album != null && s.Album != "")
-            .WithOnly(db, DetectColumns)
-            .ToListAsync(ct);
-        var dismissedPairs = await LoadDismissedPairsAsync(ownerUserId, ct);
-
-        return Detect(songs, dismissedPairs, options.Value.AlbumMergeFuzzyThreshold);
-    }
-
     /// <summary>
     /// What the shared read must carry for <see cref="DetectInLibraryAsync"/>:
-    /// the columns detection reads, and the one the rest of the other overload's filter tests.
+    /// the columns detection reads, and the one its filter tests.
     /// </summary>
     internal static readonly SongColumnSet SharedReadColumns = DetectColumns.With(nameof(SongMetadata.IsDuplicate));
 
     public async Task<IReadOnlyList<AlbumDuplicatePair>> DetectInLibraryAsync(
         Guid ownerUserId, IReadOnlyList<SongMetadata> library, CancellationToken ct = default)
     {
-        // The part of the other overload's filter the shared read has not applied.
         var songs = library
             .Where(s => s.OwnerUserId == ownerUserId && !s.IsDuplicate && !string.IsNullOrEmpty(s.Album))
             .ToList();

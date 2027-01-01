@@ -171,7 +171,7 @@ public sealed class DemoSeederHostedService : IHostedService
         {
             ct.ThrowIfCancellationRequested();
 
-            var meta = await scanner.ScanFileAsync(path, tagsOnly: true, ct);
+            var meta = await scanner.ScanFileAsync(path, ct);
             if (meta is null)
             {
                 _logger.LogWarning("Demo seed: scanner returned null for {Path}; skipping.", path);

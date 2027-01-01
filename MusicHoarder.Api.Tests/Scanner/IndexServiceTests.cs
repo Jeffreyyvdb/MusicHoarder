@@ -1151,10 +1151,10 @@ public class IndexServiceTests : IDisposable
     /// <summary>Runs <paramref name="whileScanning"/> after the file was found and before its row is written.</summary>
     private sealed class SavingScanner(Func<Task> whileScanning) : IFileScanner
     {
-        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default)
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, CancellationToken ct = default)
         {
             await whileScanning();
-            return await new StubFileScanner().ScanFileAsync(filePath, tagsOnly, ct);
+            return await new StubFileScanner().ScanFileAsync(filePath, ct);
         }
     }
 
@@ -1196,7 +1196,7 @@ public class IndexServiceTests : IDisposable
     // Returns metadata as the real scanner would for an untagged file with no embedded art.
     private sealed class StubFileScanner : IFileScanner
     {
-        public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default)
+        public Task<SongMetadata?> ScanFileAsync(string filePath, CancellationToken ct = default)
         {
             var lastModified = File.GetLastWriteTimeUtc(filePath);
             var indexedAt = DateTime.UtcNow;

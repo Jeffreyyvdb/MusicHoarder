@@ -899,55 +899,48 @@ public class WishlistDownloadProcessor(
         List<(WishlistItem Item, string Path, SongMetadata Read)> memberToFinalize,
         ref int downloadedCount)
     {
-        if (forLibraryOwner)
-        {
-            item.Status = WishlistItemStatus.Downloaded;
-            item.AttemptCount += 1;
-            item.NextAttemptAtUtc = null;
-            // A retried item that fetched a different file — or re-fetched a song the owner removed —
-            // drops its stale link so the fast scan recognizes a fresh owner claim.
-            if (item.DownloadedFilePath != filePath
-                || (item.DownloadedSongId is { } prevSongId && deletedPreviousSongIds.Contains(prevSongId)))
-                item.DownloadedSongId = null;
-            item.DownloadedFilePath = filePath;
-            item.DownloadedSourceId = result.SourceId.Truncate(128);
-            item.LastError = null;
-            item.ProviderAttemptsJson = null;
-            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
-                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
-            item.PreferredDownloadProvider = null;
-            // Delivered by a provider behind one that was down: remember which, so the upgrade
-            // sweep offers this song to the preferred provider once it is reachable again.
-            if (unavailableProvider is not null)
-                item.FallbackFromProvider = unavailableProvider;
-            if (video is { Success: true, FilePath: not null })
-            {
-                item.DownloadedVideoFilePath = NormalizePath(video.FilePath);
-                item.DownloadedVideoYouTubeId = video.YouTubeVideoId;
-                // Offset 0 by construction only when the audio was extracted from this very video.
-                item.DownloadedVideoIsSameSource =
-                    result.SourceId is not null && video.YouTubeVideoId == result.SourceId;
-            }
-            downloadedCount++;
-            progressTracker.IncrementDownloaded();
-        }
-        else
+        // A retried item of the library owner that fetched a different file — or re-fetched a song they
+        // removed — drops its stale link so the fast scan recognizes a fresh owner claim.
+        if (forLibraryOwner
+            && (item.DownloadedFilePath != filePath
+                || (item.DownloadedSongId is { } prevSongId && deletedPreviousSongIds.Contains(prevSongId))))
+            item.DownloadedSongId = null;
+
+        item.DownloadedFilePath = filePath;
+        item.DownloadedSourceId = result.SourceId.Truncate(128);
+        item.LastError = null;
+        item.ProviderAttemptsJson = null;
+        item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+            && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
+        item.PreferredDownloadProvider = null;
+        // Delivered by a provider behind one that was down: remember which, so the upgrade
+        // sweep offers this song to the preferred provider once it is reachable again.
+        if (unavailableProvider is not null)
+            item.FallbackFromProvider = unavailableProvider;
+
+        if (!forLibraryOwner)
         {
             // Non-owner downloads stay Downloading with DownloadedFilePath recorded until the file
             // is published on disk. Their song row is created only after publication succeeds, so
             // downstream workers never see a row before its audio exists, a failed publish never
             // creates or soft-deletes a song row, and the outstanding-request slot stays reserved.
-            item.DownloadedFilePath = filePath;
-            item.DownloadedSourceId = result.SourceId.Truncate(128);
-            item.LastError = null;
-            item.ProviderAttemptsJson = null;
-            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
-                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
-            item.PreferredDownloadProvider = null;
-            if (unavailableProvider is not null)
-                item.FallbackFromProvider = unavailableProvider;
             memberToFinalize.Add((item, filePath, read!));
+            return;
         }
+
+        item.Status = WishlistItemStatus.Downloaded;
+        item.AttemptCount += 1;
+        item.NextAttemptAtUtc = null;
+        if (video is { Success: true, FilePath: not null })
+        {
+            item.DownloadedVideoFilePath = NormalizePath(video.FilePath);
+            item.DownloadedVideoYouTubeId = video.YouTubeVideoId;
+            // Offset 0 by construction only when the audio was extracted from this very video.
+            item.DownloadedVideoIsSameSource =
+                result.SourceId is not null && video.YouTubeVideoId == result.SourceId;
+        }
+        downloadedCount++;
+        progressTracker.IncrementDownloaded();
     }
 
     private void ApplyFailedItem(

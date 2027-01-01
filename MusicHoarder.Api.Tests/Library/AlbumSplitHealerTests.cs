@@ -263,7 +263,7 @@ public class AlbumSplitHealerTests
         db.Songs.AddRange(one, two);
         await db.SaveChangesAsync();
 
-        Assert.Empty(await Healer(db).DetectAsync());
+        Assert.Empty(await Healer(db).DetectAsync(db));
         Assert.Empty(await Healer(db).DetectInLibraryAsync(
             await db.Songs.IgnoreQueryFilters().AsNoTracking().ToListAsync()));
         Assert.Equal(new AlbumSplitHealResult(0, 0, 0), await Healer(db).HealAsync());
@@ -279,7 +279,7 @@ public class AlbumSplitHealerTests
             Song("/h2.flac", title: "Two", trackNumber: 2, year: 2008, releaseId: "rel-b"));
         await db.SaveChangesAsync();
 
-        var report = await Healer(db).DetectAsync();
+        var report = await Healer(db).DetectAsync(db);
 
         var group = Assert.Single(report);
         Assert.Equal(2, group.MemberCount);
@@ -534,7 +534,7 @@ public class AlbumSplitHealerTests
         await db.SaveChangesAsync();
 
         // The dry run reports it and writes nothing.
-        var report = Assert.Single(await Healer(db).DetectAsync());
+        var report = Assert.Single(await Healer(db).DetectAsync(db));
         Assert.Equal(2, report.MembersNeedingCorrection);
         Assert.Equal(2, await db.Songs.CountAsync(s => s.AlbumArtist == "Rigo Dominguez Y Su Grupo Audaz"));
         Assert.Equal(0, await db.Songs.CountAsync(s => s.AlbumIdentityHealedAtUtc != null));
@@ -777,7 +777,7 @@ public class AlbumSplitHealerTests
             System.Text.Json.JsonSerializer.Serialize(await healer.DetectAsync(await rows.ToListAsync(), CancellationToken.None));
 
         var overWholeRows = await Over(db.Songs.AsNoTracking());
-        var loaded = await healer.DetectAsync();
+        var loaded = await healer.DetectAsync(db);
 
         Assert.Equal(overWholeRows, System.Text.Json.JsonSerializer.Serialize(loaded));
         Assert.Equal(

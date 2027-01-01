@@ -544,7 +544,7 @@ public class NavidromeLikeReconcilerTests
     {
         var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
         return new NavidromeLikeReconciler(
-            db, client, new OwnerLookupService(),
+            db, _ => client, new OwnerLookupService(),
             nav,
             new MutableOptionsMonitor<MusicEnricherOptions>(enricher),
             NullLogger<NavidromeLikeReconciler>.Instance);

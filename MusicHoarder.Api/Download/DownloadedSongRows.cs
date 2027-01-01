@@ -17,7 +17,7 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
     /// hidden name until its item is saved. Null when it cannot be read.
     /// </summary>
     public Task<SongMetadata?> ReadAsync(string stagedPath, CancellationToken ct) =>
-        fileScanner.ScanFileAsync(stagedPath, tagsOnly: true, ct);
+        fileScanner.ScanFileAsync(stagedPath, ct);
 
     /// <summary>
     /// Returns <paramref name="ownerId"/>'s live row at <paramref name="path"/>, from what

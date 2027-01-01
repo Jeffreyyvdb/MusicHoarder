@@ -24,16 +24,11 @@ public sealed record AlbumSplitHealResult(int GroupsHealed, int SongsCorrected, 
 public interface IAlbumSplitHealer
 {
     /// <summary>
-    /// Dry-run split detection: every logical album (see <see cref="AlbumGroupKey"/>) of the library
-    /// owner whose members disagree on identity fields, with the identity a heal would elect. Read-only.
-    /// </summary>
-    Task<IReadOnlyList<AlbumSplitGroup>> DetectAsync(CancellationToken ct = default);
-
-    /// <summary>
-    /// <see cref="DetectAsync(CancellationToken)"/> over songs the caller has already read for several
+    /// Dry-run split detection: every logical album (see <see cref="AlbumGroupKey"/>) whose members
+    /// disagree on identity fields, with the identity a heal would elect. Reads songs loaded once for several
     /// detectors at once (see <see cref="InboxNameDetector"/>): <paramref name="library"/> is every
     /// song that is not deleted, synthetic or the demo account's, carrying at least
-    /// <see cref="AlbumSplitHealer.SharedReadColumns"/>. Like the dry run, it reports only the library
+    /// <see cref="AlbumSplitHealer.SharedReadColumns"/>. It reports only the library
     /// owner's albums, and its foreign-album-artist restore step can still mutate rows it is given: call
     /// it last, on rows nothing else will read.
     /// </summary>
@@ -82,12 +77,6 @@ public sealed class AlbumSplitHealer(
         nameof(SongMetadata.FileName),
         nameof(SongMetadata.Extension),
         nameof(SongMetadata.IsUnreleased));
-
-    public async Task<IReadOnlyList<AlbumSplitGroup>> DetectAsync(CancellationToken ct = default)
-    {
-        var songs = await QueryEligible().WithOnly(db, DetectColumns).ToListAsync(ct);
-        return await DetectAsync(songs, ct);
-    }
 
     /// <summary>
     /// What the shared read must carry for <see cref="DetectInLibraryAsync"/>: the columns the dry run

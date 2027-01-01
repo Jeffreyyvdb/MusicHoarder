@@ -5,61 +5,6 @@ public static class SkipStatsCalculator
     public const int TopTracksLimit = 10;
     public const int TopArtistsLimit = 10;
 
-    public static SkipStats Compute(IReadOnlyList<SkipRow> skips, IReadOnlyList<ListeningEventRow> plays)
-    {
-        if (skips.Count == 0)
-            return SkipStats.None;
-
-        var artistCache = new ArtistCreditCache();
-        var playsBySong = new Dictionary<int, int>();
-        var playsByArtist = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var p in plays)
-        {
-            playsBySong[p.SongId] = playsBySong.GetValueOrDefault(p.SongId) + 1;
-            foreach (var artist in artistCache.GetArtists(p.Artist))
-                playsByArtist[artist] = playsByArtist.GetValueOrDefault(artist) + 1;
-        }
-
-        var topSongGroups = skips
-            .GroupBy(s => s.SongId)
-            .Select(g => (Group: g, Latest: g.MaxBy(s => s.SkippedAtUtc)!))
-            .OrderByDescending(x => x.Group.Count())
-            .ThenByDescending(x => x.Latest.SkippedAtUtc)
-            .ThenBy(x => x.Group.Key)
-            .Take(TopTracksLimit)
-            .ToList();
-
-        var topSongs = topSongGroups
-            .Select(x => new TopSkippedSongRollup(x.Group.Key, x.Group.Count(), x.Latest.SkippedAtUtc))
-            .ToList();
-
-        var topSongPositions = topSongGroups
-            .SelectMany(x => x.Group
-                .Where(s => s.PositionSeconds is not null)
-                .Select(s => new SkipPositionRow(x.Group.Key, s.PositionSeconds!.Value)))
-            .ToList();
-
-        var topSongMeta = topSongGroups.ToDictionary(
-            x => x.Group.Key,
-            x => new TrackMetadataSnapshot(x.Group.Key, x.Latest.Title, x.Latest.Artist, x.Latest.Album));
-
-        var artistRollups = skips
-            .Where(s => s.Artist is not null)
-            .GroupBy(s => s.Artist!, StringComparer.Ordinal)
-            .Select(g => new SkipArtistRollup(g.Key, g.Count(), g.Max(s => s.SkippedAtUtc)))
-            .ToList();
-
-        return ComputeFromRollups(
-            skips.Count,
-            topSongs,
-            topSongPositions,
-            topSongMeta,
-            artistRollups,
-            playsBySong,
-            playsByArtist,
-            artistCache);
-    }
-
     internal static SkipStats ComputeFromRollups(
         int totalSkips,
         IReadOnlyList<TopSkippedSongRollup> topSongs,

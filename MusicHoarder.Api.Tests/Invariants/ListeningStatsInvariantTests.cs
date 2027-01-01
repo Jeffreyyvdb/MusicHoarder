@@ -1,10 +1,11 @@
 using System.Globalization;
 using MusicHoarder.Api.Listening;
+using MusicHoarder.Api.Tests.Listening;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
 /// <summary>
-/// Invariants of <see cref="ListeningStatsCalculator.Compute"/> against an independent
+/// Invariants of <see cref="PlayRowStats.Compute(IReadOnlyList{ListeningEventRow}, IReadOnlyList{ListeningEventRow}, ListeningRange, DateTime, TimeSpan, DateTime?)"/> against an independent
 /// oracle: a play's local day is <c>floor((utcTicks + offsetTicks) / ticksPerDay)</c>, its hour the
 /// remainder over ticks per hour, and its weekday that day number mod 7 (0001-01-01 is a Monday).
 /// </summary>
@@ -46,7 +47,7 @@ public sealed class ListeningStatsInvariantTests
         {
             var offset = TimeSpan.FromMinutes(minutes);
             var plays = BoundaryPlays(offset);
-            var stats = ListeningStatsCalculator.Compute(plays, [], ListeningRange.Lifetime, Now, offset, null);
+            var stats = PlayRowStats.Compute(plays, [], ListeningRange.Lifetime, Now, offset, null);
 
             var clock = new int[24];
             var weekdays = new int[7];
@@ -87,7 +88,7 @@ public sealed class ListeningStatsInvariantTests
                         for (var k = 0; k <= i % 3; k++)
                             plays.Add(Row(i % 2, anchors[i].AddMinutes(k), seconds: i % 2 == 0 ? 30 : null));
 
-                var stats = ListeningStatsCalculator.Compute(plays, [], ListeningRange.FourWeeks, Now, offset, null);
+                var stats = PlayRowStats.Compute(plays, [], ListeningRange.FourWeeks, Now, offset, null);
                 var what = $"offset {offset} mask {mask:b8}";
                 var f = stats.Facts;
                 Assert.True(stats.Totals.Streams == plays.Count && stats.Days.Sum(d => d.Streams) == plays.Count, $"{what}: streams");
@@ -143,7 +144,7 @@ public sealed class ListeningStatsInvariantTests
     public void Total_minutes_are_not_the_sum_of_the_day_minutes()
     {
         var plays = new[] { Row(1, Now.AddDays(-1), seconds: 30), Row(2, Now, seconds: 30) };
-        var stats = ListeningStatsCalculator.Compute(plays, [], ListeningRange.FourWeeks, Now, TimeSpan.Zero, null);
+        var stats = PlayRowStats.Compute(plays, [], ListeningRange.FourWeeks, Now, TimeSpan.Zero, null);
         Assert.Equal(1, stats.Totals.Minutes);
         Assert.Equal(2, stats.Days.Sum(d => d.Minutes));
     }

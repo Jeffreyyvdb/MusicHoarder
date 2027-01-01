@@ -21,17 +21,6 @@ public static class WishlistEndpoints
     private static readonly ConcurrentDictionary<int, byte> InFlightSnapshots = new();
     private static readonly SemaphoreSlim SnapshotConcurrency = new(4, 4);
 
-    private static CancellationToken TryGetStoppingToken(IServiceProvider services)
-    {
-        try
-        {
-            return services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
-        }
-        catch (InvalidOperationException)
-        {
-            return CancellationToken.None;
-        }
-    }
     public static IEndpointRouteBuilder MapWishlistEndpoints(this IEndpointRouteBuilder app)
     {
         // Every route here but the two the instance's operator runs (album completion, the download
@@ -170,7 +159,7 @@ public static class WishlistEndpoints
                 MusicHoarderDbContext db,
                 IOptionsMonitor<MusicEnricherOptions> options,
                 ILoggerFactory loggerFactory,
-                HttpContext http,
+                IHostApplicationLifetime lifetime,
                 CancellationToken ct) =>
             {
                 // Accept both the Spotify shape ({ type, playlistId }, archived Spotify playlists too) and
@@ -210,7 +199,7 @@ public static class WishlistEndpoints
                     var source = await wishlist.CreateOrUpdateSourceAsync(ownerId, type, playlistId, body.AutoSync ?? false, ct);
 
                     var sourceId = source.Id;
-                    var stopping = TryGetStoppingToken(http.RequestServices);
+                    var stopping = lifetime.ApplicationStopping;
                     // Deduplicate concurrent snapshots for the same source and bound parallel snapshot
                     // work so repeated POSTs cannot fan out unbounded background scrapes.
                     if (InFlightSnapshots.TryAdd(sourceId, 0))

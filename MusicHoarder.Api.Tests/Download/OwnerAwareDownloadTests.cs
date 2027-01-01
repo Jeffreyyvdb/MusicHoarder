@@ -1351,7 +1351,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
     internal static IndexService Index(MusicHoarderDbContext db, MutableOptionsMonitor<MusicEnricherOptions> options, Func<Task>? whileScanning = null)
         => new(
-            new HookedScanner(new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance), whileScanning),
+            new HookedScanner(new FileScanner(new FileSystem(), NullLogger<FileScanner>.Instance), whileScanning),
             db,
             new ScanProgressTracker(),
             new TestOwnerLookupService(),
@@ -1442,18 +1442,18 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     /// <summary>Runs something else after the scan listed its files and before it saves them.</summary>
     private sealed class HookedScanner(IFileScanner scanner, Func<Task>? whileScanning) : IFileScanner
     {
-        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken cancellationToken = default)
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, CancellationToken cancellationToken = default)
         {
             if (whileScanning is not null)
                 await whileScanning();
-            return await scanner.ScanFileAsync(filePath, tagsOnly, cancellationToken);
+            return await scanner.ScanFileAsync(filePath, cancellationToken);
         }
     }
 
     /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
     private sealed class UnreadableScanner : IFileScanner
     {
-        public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default) =>
+        public Task<SongMetadata?> ScanFileAsync(string filePath, CancellationToken ct = default) =>
             Task.FromResult<SongMetadata?>(null);
     }
 
@@ -1549,11 +1549,5 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             _created = eventData.Context!.ChangeTracker.Entries<SongMetadata>().Any(e => e.State == EntityState.Added);
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
-    }
-
-    private sealed class NoFpcalc : IFpcalcService
-    {
-        public Task<FpcalcOutcome> GetFingerprintAsync(string filePath, int? maxLengthSeconds = null, CancellationToken ct = default) =>
-            Task.FromResult(FpcalcOutcome.Failure("tag-only scans never fingerprint"));
     }
 }

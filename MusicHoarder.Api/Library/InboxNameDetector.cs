@@ -50,7 +50,7 @@ public interface IInboxNameDetector
 
 /// <summary>
 /// Runs the three name detectors behind the Inbox's Artist names and Album names pages from one read
-/// of the library, where their own report methods would read it three times.
+/// of the library.
 /// <para>
 /// The stamp covers every table the three detectors read. A song's version there is its
 /// <see cref="RowVersions.Names"/>, which a play, a like, a lyrics fetch or a build leaves alone:

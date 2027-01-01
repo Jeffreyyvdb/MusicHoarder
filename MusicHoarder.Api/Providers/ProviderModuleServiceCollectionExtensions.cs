@@ -10,7 +10,7 @@ namespace MusicHoarder.Api.Providers;
 
 /// <summary>
 /// Registers all provider module implementations (lyrics, album covers, artist portraits),
-/// their <see cref="IProviderDescriptor"/> metadata, and the central <see cref="IProviderRegistry"/>.
+/// their <see cref="ProviderModuleDescriptor"/> metadata, and the central <see cref="IProviderRegistry"/>.
 /// Adding a new provider requires registering its implementation and descriptor here; the registry,
 /// runtime settings bridge, and Settings UI pick it up automatically.
 /// </summary>
@@ -59,7 +59,7 @@ public static class ProviderModuleServiceCollectionExtensions
     private static void AddEnricherDescriptor(
         IServiceCollection services, string id, ProviderCategory category, string name, string description,
         int order, Func<MusicEnricherOptions, bool> enabled, bool supportsOrdering, bool needsSpotifyApp = false) =>
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
             var creds = needsSpotifyApp ? sp.GetRequiredService<ISpotifyAppCredentialsProvider>() : null;
@@ -70,7 +70,7 @@ public static class ProviderModuleServiceCollectionExtensions
 
     private static void AddEnrichmentDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
             return new ProviderModuleDescriptor(
@@ -151,7 +151,7 @@ public static class ProviderModuleServiceCollectionExtensions
 
     private static void AddLyricsDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.LyricsLrcLib,
             ProviderCategory.Lyrics,
             "LRCLIB",
@@ -170,7 +170,7 @@ public static class ProviderModuleServiceCollectionExtensions
             "Plain-text lyrics fallback when synced lyrics aren't available. Off by default: genius.com refuses most hosted servers.",
             300, o => o.EnableGeniusLyrics, supportsOrdering: true);
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var trans = sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>();
             return new ProviderModuleDescriptor(
@@ -190,7 +190,7 @@ public static class ProviderModuleServiceCollectionExtensions
                             settingsGroup: "lyrics")));
         });
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var trans = sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>();
             return new ProviderModuleDescriptor(
@@ -216,7 +216,7 @@ public static class ProviderModuleServiceCollectionExtensions
                 });
         });
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var trans = sp.GetRequiredService<IOptionsMonitor<LyricsTranslationOptions>>();
             var grading = sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>();
@@ -341,7 +341,7 @@ public static class ProviderModuleServiceCollectionExtensions
         Register(ProviderCategory.QualityUpgrade, upgradeId, upgradeDescription);
 
         void Register(ProviderCategory category, string id, string description) =>
-            services.AddSingleton<IProviderDescriptor>(sp =>
+            services.AddSingleton<ProviderModuleDescriptor>(sp =>
             {
                 var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
                 var backend = sp.GetRequiredService<IOptionsMonitor<TOptions>>();
@@ -359,7 +359,7 @@ public static class ProviderModuleServiceCollectionExtensions
 
     private static void AddMediaAndDiscoveryDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.MusicVideoYouTube,
             ProviderCategory.MusicVideo,
             "YouTube (yt-dlp)",
@@ -368,7 +368,7 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.CatalogDeezer,
             ProviderCategory.Catalog,
             "Deezer",
@@ -377,7 +377,7 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.CatalogYouTube,
             ProviderCategory.Catalog,
             "YouTube (yt-dlp)",
@@ -386,7 +386,7 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.ArtistDiscographyDeezer,
             ProviderCategory.ArtistDiscography,
             "Deezer",
@@ -395,7 +395,7 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.CleanEditITunes,
             ProviderCategory.CleanEditReference,
             "Apple Music (iTunes)",
@@ -404,7 +404,7 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.CleanEditDeezer,
             ProviderCategory.CleanEditReference,
             "Deezer",
@@ -416,7 +416,7 @@ public static class ProviderModuleServiceCollectionExtensions
 
     private static void AddGradingAndIntegrationDescriptors(IServiceCollection services)
     {
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var grading = sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>();
             return new ProviderModuleDescriptor(
@@ -436,7 +436,7 @@ public static class ProviderModuleServiceCollectionExtensions
                             settingsGroup: "ai-grading")));
         });
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.IntegrationDiscoverArchive,
             ProviderCategory.Integrations,
             "Spotify Playlist Archive",
@@ -445,7 +445,7 @@ public static class ProviderModuleServiceCollectionExtensions
             () => true,
             supportsOrdering: false));
 
-        services.AddSingleton<IProviderDescriptor>(sp =>
+        services.AddSingleton<ProviderModuleDescriptor>(sp =>
         {
             var navidrome = sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>();
             return new ProviderModuleDescriptor(
@@ -465,7 +465,7 @@ public static class ProviderModuleServiceCollectionExtensions
                             settingsGroup: "navidrome")));
         });
 
-        services.AddSingleton<IProviderDescriptor>(_ => new ProviderModuleDescriptor(
+        services.AddSingleton<ProviderModuleDescriptor>(_ => new ProviderModuleDescriptor(
             ProviderModuleIds.IntegrationSpotifyLikes,
             ProviderCategory.Integrations,
             "Save likes to Spotify",
