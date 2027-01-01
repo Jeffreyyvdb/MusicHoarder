@@ -332,6 +332,17 @@
   // ::before, inset 4px top and bottom, and the input over it is transparent.
   const DATE_TARGET =
     'relative -my-2 flex h-11 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:rounded-lg before:bg-muted has-[input:focus-visible]:before:outline-2 has-[input:focus-visible]:before:outline-offset-2 has-[input:focus-visible]:before:outline-ring';
+  const phoneDateClass = $derived(
+    cn(DATE_TARGET, customRangeInvalid && 'before:border-destructive before:border')
+  );
+  const desktopDateClass = $derived(
+    cn(
+      'bg-input text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3',
+      customRangeInvalid
+        ? 'border-destructive focus-visible:border-destructive'
+        : 'border-control-border focus-visible:border-ring'
+    )
+  );
   const DATE_FIELD = 'relative h-11 bg-transparent px-2.5 text-base focus-visible:outline-hidden';
 
   // An in-row text link (track, album, artist): >=24px desktop target via mh-target-min and 44pt
@@ -353,12 +364,7 @@
       aria-label="From date"
       aria-invalid={customRangeInvalid ? 'true' : undefined}
       aria-describedby={customRangeInvalid ? desktopRangeErrorId : undefined}
-      class={cn(
-        'bg-input text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3',
-        customRangeInvalid
-          ? 'border-destructive focus-visible:border-destructive'
-          : 'border-control-border focus-visible:border-ring'
-      )}
+      class={desktopDateClass}
     />
     <span class="text-muted-foreground text-nav-xs shrink-0" aria-hidden="true">→</span>
     <input
@@ -369,12 +375,7 @@
       aria-label="To date"
       aria-invalid={customRangeInvalid ? 'true' : undefined}
       aria-describedby={customRangeInvalid ? desktopRangeErrorId : undefined}
-      class={cn(
-        'bg-input text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3',
-        customRangeInvalid
-          ? 'border-destructive focus-visible:border-destructive'
-          : 'border-control-border focus-visible:border-ring'
-      )}
+      class={desktopDateClass}
     />
     {#if customRangeError}
       <span id={desktopRangeErrorId} class="text-destructive-text text-nav-xs shrink-0">
@@ -756,12 +757,7 @@
         >
           <GroupedList.Row label="From">
             {#snippet trailing()}
-              <label
-                class={cn(
-                  DATE_TARGET,
-                  customRangeInvalid && 'before:border-destructive before:border'
-                )}
-              >
+              <label class={phoneDateClass}>
                 <input
                   type="date"
                   bind:value={customFrom}
@@ -776,12 +772,7 @@
           </GroupedList.Row>
           <GroupedList.Row label="To">
             {#snippet trailing()}
-              <label
-                class={cn(
-                  DATE_TARGET,
-                  customRangeInvalid && 'before:border-destructive before:border'
-                )}
-              >
+              <label class={phoneDateClass}>
                 <input
                   type="date"
                   bind:value={customTo}

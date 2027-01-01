@@ -35,6 +35,7 @@
     type ProviderCategoryDto,
     type ProviderModuleDto
   } from '#lib/api-client.ts';
+  import { prefersReducedMotion } from '#lib/motion-prefs.ts';
   import { cn } from '#lib/utils.ts';
 
   type Props = {
@@ -115,14 +116,6 @@
       if (found) return found;
     }
     return undefined;
-  }
-
-  function prefersReducedMotion(): boolean {
-    return (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    );
   }
 
   function runWithViewTransition(categoryId: string, update: () => void): void {

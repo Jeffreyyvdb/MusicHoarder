@@ -21,7 +21,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
-  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { liveDynamicTypeScale } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { attachVelocityTracker } from '#lib/viewport-fill.ts';
@@ -150,12 +150,7 @@
   // The row height holds two lines of text, so on a phone it follows the Text Size setting
   // (Dynamic Type): 64pt at the default size, never less. Desktop rows are 56px, title over
   // artist beside a 40px cover, as Spotify's are; the skin keeps that height too.
-  let typeScale = $state(dynamicTypeScale());
-  $effect(() => {
-    const onChange = () => (typeScale = dynamicTypeScale());
-    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-  });
+  const typeScale = $derived(liveDynamicTypeScale());
   const rowH = $derived(compact ? Math.max(64, Math.round(64 * typeScale)) : 56);
   const OVERSCAN = 8;
   // While the list is flung fast, rows that fly past shouldn't each mount a cover: the window

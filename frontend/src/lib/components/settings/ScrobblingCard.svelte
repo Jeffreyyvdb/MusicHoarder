@@ -25,7 +25,7 @@
   } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
-  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
+  import { activeAlertDialog, captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { toast } from 'svelte-sonner';
   import { Loader2, RefreshCw } from '@lucide/svelte';
 
@@ -220,14 +220,10 @@
     }
   }
 
-  // Disconnect runs from its confirm dialog, so the focus to hand on starts there.
-  function activeConfirmDialog() {
-    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]');
-  }
-
   async function handleLastFmDisconnect() {
     if (lastFmBusy) return;
-    const handoff = captureFocusHandoff([lastFmRowEl, activeConfirmDialog()]);
+    // Disconnect runs from its confirm dialog, so the focus to hand on starts there.
+    const handoff = captureFocusHandoff([lastFmRowEl, activeAlertDialog()]);
     lastFmBusy = true;
     lastFmFeedback = null;
     try {
@@ -324,7 +320,7 @@
 
   async function handleListenBrainzDisconnect() {
     if (lbDisconnecting) return;
-    const handoff = captureFocusHandoff([listenBrainzRowEl, activeConfirmDialog()]);
+    const handoff = captureFocusHandoff([listenBrainzRowEl, activeAlertDialog()]);
     lbDisconnecting = true;
     lbFeedback = null;
     try {

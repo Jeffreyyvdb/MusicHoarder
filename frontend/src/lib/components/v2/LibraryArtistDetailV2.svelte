@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { albumHref } from '#lib/library/last-played.ts';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { Disc3, Heart } from '@lucide/svelte';
@@ -21,7 +22,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
-  import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { liveDynamicTypeScale } from '#lib/dynamic-type.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import {
@@ -40,7 +41,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
   import {
-    albumHref,
     playAll,
     playQueue,
     useGridScrollRestoration
@@ -122,12 +122,7 @@
   // slices on desktop) left tens of thousands of nodes and thousands of hardware-skin covers in the
   // page, tanking scroll frames and INP. Only the rows within the viewport + overscan exist in the
   // DOM, positioned inside a full-height <ul> so the page keeps its exact height and scrollbar.
-  let typeScale = $state(dynamicTypeScale());
-  $effect(() => {
-    const onChange = () => (typeScale = dynamicTypeScale());
-    window.addEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-    return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, onChange);
-  });
+  const typeScale = $derived(liveDynamicTypeScale());
   const artistRowH = $derived(compact ? Math.max(64, Math.round(64 * typeScale)) : 56);
   const ARTIST_ROW_OVERSCAN = 8;
 
@@ -612,10 +607,8 @@
         <div class="px-3 md:-mx-1 md:px-0">
           <LibraryAlbumsGridV2
             albums={artistAlbums}
-            hrefFor={albumHref}
             isLoading={isLoading || albumFilterLoading}
             statuses={albumStatuses}
-            menu
             showArtistLink={false}
             empty={artistAlbumsEmpty}
           />

@@ -69,7 +69,6 @@ export interface SeriesPanel {
   caption?: string | null;
   bucket: 'hour' | 'day';
   format: BackgroundFormat;
-  stacked: boolean;
   series: { key: string; label: string; tone: BackgroundTone }[];
   /** `values[i]` belongs to `series[i]`. */
   points: { startUtc: string; values: number[] }[];

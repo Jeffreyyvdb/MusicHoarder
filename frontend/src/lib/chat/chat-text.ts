@@ -89,18 +89,10 @@ export function linkSegments(text: string): TextSegment[] {
 /** "Spotify", "YouTube", or the link's host. */
 export function linkSource(link: Pick<ChatLink, 'url' | 'provider'>): string {
   if (link.provider === 'spotify') return 'Spotify';
-  if (link.provider === 'youtube') {
-    try {
-      return new URL(link.url).hostname === 'music.youtube.com' ? 'YouTube Music' : 'YouTube';
-    } catch {
-      return 'YouTube';
-    }
-  }
-  try {
-    return new URL(link.url).hostname.replace(/^www\./, '');
-  } catch {
-    return link.url;
-  }
+  const host = parseHttpUrl(link.url)?.hostname;
+  if (link.provider === 'youtube')
+    return host === 'music.youtube.com' ? 'YouTube Music' : 'YouTube';
+  return host?.replace(/^www\./, '') ?? link.url;
 }
 
 const KIND_NOUNS: Record<string, string> = {

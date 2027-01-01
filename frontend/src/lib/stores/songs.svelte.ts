@@ -760,12 +760,8 @@ const trackListSongs = $derived.by(() => {
   void trackListMembershipVersion;
   // Read `likeOverrides` untracked so standard track likes (which do not change membership) do not
   // re-filter the entire library; membership-changing likes bump `trackListMembershipVersion`.
-  const overrides = untrack(() => likeOverrides);
-  const likedAt = (s: ApiSong) => {
-    const override = overrides.get(s.id);
-    return override !== undefined ? override : (s.likedAtUtc ?? null);
-  };
-  return songs.filter((s) => isTrackListSong(s, likedAt));
+  const rows = songs;
+  return untrack(() => rows.filter((s) => isTrackListSong(s, likedAtOf)));
 });
 /** The Artists grid's default: built songs grouped by lead artist. */
 const leadArtistGroups = $derived(buildArtistGroups(builtSongs, { primaryOnly: true }));

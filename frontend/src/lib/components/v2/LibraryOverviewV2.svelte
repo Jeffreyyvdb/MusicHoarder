@@ -37,7 +37,6 @@
   import { toPlayerSong } from '#lib/media-urls.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
-  import { albumHref } from '#lib/library/last-played.ts';
   import { artistHref, createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
   import {
     overviewFilterEmptyState,
@@ -560,7 +559,7 @@
                 '/library?filter=local',
                 'overview-local-albums'
               )}
-              <LibraryAlbumsGridV2 albums={localAlbums} hrefFor={albumHref} layout="shelf" menu />
+              <LibraryAlbumsGridV2 albums={localAlbums} layout="shelf" />
             </section>
           {/if}
         {/if}
@@ -706,7 +705,7 @@
         {#if showDiscover && newToYouAlbums.length > 0}
           <section aria-labelledby="overview-new">
             {@render sectionHeader('New to you', '/library?filter=albums', 'overview-new')}
-            <LibraryAlbumsGridV2 albums={newToYouAlbums} hrefFor={albumHref} layout="shelf" menu />
+            <LibraryAlbumsGridV2 albums={newToYouAlbums} layout="shelf" />
           </section>
         {/if}
 
@@ -718,7 +717,7 @@
               '/library?filter=albums',
               'overview-discover'
             )}
-            <LibraryAlbumsGridV2 albums={discoverAlbums} hrefFor={albumHref} layout="shelf" menu />
+            <LibraryAlbumsGridV2 albums={discoverAlbums} layout="shelf" />
           </section>
         {/if}
 
@@ -726,7 +725,7 @@
         {#if showRecents && recentAlbums.length > 0}
           <section aria-labelledby="overview-recent">
             {@render sectionHeader('Recently added', '/library?filter=albums', 'overview-recent')}
-            <LibraryAlbumsGridV2 albums={recentAlbums} hrefFor={albumHref} layout="shelf" menu />
+            <LibraryAlbumsGridV2 albums={recentAlbums} layout="shelf" />
           </section>
         {/if}
 
@@ -854,7 +853,7 @@
               '/library?filter=albums',
               'overview-shelves'
             )}
-            <LibraryAlbumsGridV2 albums={randomAlbums} hrefFor={albumHref} layout="shelf" menu />
+            <LibraryAlbumsGridV2 albums={randomAlbums} layout="shelf" />
           </section>
         {/if}
 

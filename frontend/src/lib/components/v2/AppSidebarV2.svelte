@@ -167,13 +167,7 @@
   const inbox = $derived(inboxCounts());
   const inboxPending = $derived(inbox.total ?? 0);
 
-  const isServerRouteActive = $derived(
-    match !== null &&
-      (match.group.id === 'inbox' ||
-        match.group.id === 'manage' ||
-        (match.group.id === 'add' && match.item?.id !== 'discover')) &&
-      match.item?.id !== 'settings'
-  );
+  const isServerRouteActive = $derived(inboxActive || pipelineActive || addActive || manageActive);
 
   const unreadChats = $derived(chatStore.unreadTotal > 0 ? chatStore.unreadTotal : null);
 

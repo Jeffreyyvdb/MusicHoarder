@@ -5,6 +5,8 @@
  * Opus R128 tags (-23 LUFS) are already converted to the -18 LUFS reference by the scanner.
  */
 
+import { areConsecutiveAlbumTracks } from './transitions.ts';
+
 export type NormalizationMode = 'auto' | 'track' | 'album';
 
 export interface LoudnessMetadata {
@@ -53,11 +55,6 @@ export function dbToLinear(db: number): number {
   return 10 ** (db / 20);
 }
 
-function normalizedAlbum(album: string | null | undefined): string | null {
-  const trimmed = album?.trim().toLowerCase();
-  return trimmed && trimmed.length > 0 ? trimmed : null;
-}
-
 /**
  * In Auto mode, sequential playback of consecutive tracks from the same album uses album gain so
  * quiet interludes preserve their relative dynamics against louder tracks on the same album.
@@ -70,14 +67,10 @@ export function resolveEffectiveMode(
 ): 'track' | 'album' {
   if (mode === 'track') return 'track';
   if (mode === 'album') return 'album';
-  if (context.shuffleOn) return 'track';
-
-  const current = normalizedAlbum(trackAlbum);
-  if (current == null) return 'track';
-
-  const prev = normalizedAlbum(context.previousAlbum);
-  const next = normalizedAlbum(context.nextAlbum);
-  return current === prev || current === next ? 'album' : 'track';
+  const besideSameAlbum = [context.previousAlbum, context.nextAlbum].some((album) =>
+    areConsecutiveAlbumTracks({ album: trackAlbum }, { album }, context.shuffleOn)
+  );
+  return besideSameAlbum ? 'album' : 'track';
 }
 
 function isFiniteNumber(value: number | null | undefined): value is number {

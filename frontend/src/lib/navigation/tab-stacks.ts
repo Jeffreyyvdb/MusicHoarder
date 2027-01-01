@@ -279,19 +279,27 @@ export function hrefForTab(state: TabMemoryState, tab: NavTab): string {
   return state.stacks[tab.id]?.at(-1)?.url ?? tab.root;
 }
 
-/** The last entry recorded for `url` on any stack — the active tab's first. */
-export function findEntry(state: TabMemoryState, url: ReadonlyURL | string): TabEntry | null {
+/** Which stack holds the last entry for `url`, and where: the active tab's stack is asked first. */
+function locate(
+  state: TabMemoryState,
+  url: ReadonlyURL | string
+): { id: string; at: number } | null {
   const key = normUrl(url);
   const order = [
     ...(state.activeTabId ? [state.activeTabId] : []),
     ...Object.keys(state.stacks).filter((id) => id !== state.activeTabId)
   ];
   for (const id of order) {
-    const stack = state.stacks[id] ?? [];
-    const at = lastIndexOfUrl(stack, key);
-    if (at >= 0) return stack[at];
+    const at = lastIndexOfUrl(state.stacks[id] ?? [], key);
+    if (at >= 0) return { id, at };
   }
   return null;
+}
+
+/** The last entry recorded for `url` on any stack — the active tab's first. */
+export function findEntry(state: TabMemoryState, url: ReadonlyURL | string): TabEntry | null {
+  const found = locate(state, url);
+  return found ? state.stacks[found.id][found.at] : null;
 }
 
 /**
@@ -304,25 +312,18 @@ export function patchEntry(
   url: ReadonlyURL | string,
   patch: Partial<Omit<TabEntry, 'url'>>
 ): TabMemoryState {
-  const key = normUrl(url);
-  const order = [
-    ...(state.activeTabId ? [state.activeTabId] : []),
-    ...Object.keys(state.stacks).filter((id) => id !== state.activeTabId)
-  ];
-  for (const id of order) {
-    const stack = state.stacks[id] ?? [];
-    const at = lastIndexOfUrl(stack, key);
-    if (at < 0) continue;
-    const current = stack[at];
-    const changed = (Object.keys(patch) as (keyof typeof patch)[]).some(
-      (k) => current[k] !== patch[k]
-    );
-    if (!changed) return state;
-    const nextStack = stack.slice();
-    nextStack[at] = { ...current, ...patch };
-    return { ...state, stacks: { ...state.stacks, [id]: nextStack } };
-  }
-  return state;
+  const found = locate(state, url);
+  if (!found) return state;
+  const { id, at } = found;
+  const stack = state.stacks[id];
+  const current = stack[at];
+  const changed = (Object.keys(patch) as (keyof typeof patch)[]).some(
+    (k) => current[k] !== patch[k]
+  );
+  if (!changed) return state;
+  const nextStack = stack.slice();
+  nextStack[at] = { ...current, ...patch };
+  return { ...state, stacks: { ...state.stacks, [id]: nextStack } };
 }
 
 /**

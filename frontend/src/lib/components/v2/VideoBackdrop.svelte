@@ -56,12 +56,6 @@
   });
 </script>
 
-{#snippet videoScrim()}
-  <!-- Shared gradient scrim (no backdrop blur — it would mush the video) pinned to the
-       same contrast floor tokens as .np-dim in app.css. -->
-  <div class="mh-video-scrim pointer-events-none absolute inset-0" aria-hidden="true"></div>
-{/snippet}
-
 <!-- A <video> paints nothing until its first frame is decoded, so the cover wash and the dim stay
      mounted under it; without them that window would show the overlay's own black. -->
 {#if ambientUrl}
@@ -90,7 +84,6 @@
       {playback}
       {blurred}
       bind:showing
-      scrim={videoScrim}
     />
   {:catch}
     <!-- Keep the static ambient wash and dim layer if the video backdrop chunk fails to load. -->

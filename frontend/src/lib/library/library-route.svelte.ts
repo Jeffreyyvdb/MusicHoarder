@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
 import { triggerEnrichmentScan } from '#lib/api/enrichment.ts';
-import type { AlbumSummary, ApiSong, GroupSummary } from '#lib/api/songs.ts';
+import type { ApiSong, GroupSummary } from '#lib/api/songs.ts';
 import type { BrowseFilterKey } from '#lib/browse-filter.ts';
 import { toPlayerSong } from '#lib/media-urls.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';
@@ -20,7 +20,7 @@ import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
 import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
 import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
 import { formatGrantorNames } from '#lib/shared-with-me.ts';
-import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
+import { captureActiveOpener, pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
 import { playerStore, type StartQueueOptions } from '#lib/stores/player.svelte.ts';
 import { songDetail } from '#lib/stores/song-detail.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -117,14 +117,7 @@ export function createLibraryScanController() {
 
   async function runScan() {
     if (scanning) return;
-    const opener =
-      typeof document !== 'undefined' &&
-      typeof HTMLElement !== 'undefined' &&
-      document.activeElement instanceof HTMLElement &&
-      document.activeElement !== document.body &&
-      document.activeElement !== document.documentElement
-        ? document.activeElement
-        : null;
+    const opener = captureActiveOpener();
     scanning = true;
     try {
       const res = await triggerEnrichmentScan();
@@ -323,10 +316,6 @@ export function playAll(list: ApiSong[], source?: StartQueueOptions['source']): 
     0,
     { shuffle: playerStore.shuffleFor(shuffleScopes.library), source }
   );
-}
-
-export function albumHref(a: AlbumSummary): string {
-  return `/library?album=${encodeURIComponent(a.key)}`;
 }
 
 export function artistHref(g: GroupSummary): string {

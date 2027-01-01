@@ -73,12 +73,6 @@
   function setOpen(next: boolean) {
     if (next) {
       failedError = null;
-      if (!Loaded) {
-        const cached = getCachedDropdownMenuModule();
-        if (cached) {
-          Loaded = cached;
-        }
-      }
     } else {
       focusCoordinator.setPendingFocusTarget(null);
     }
@@ -176,53 +170,34 @@
     );
   });
 
-  $effect(() => {
-    const onOnline = () => controller.handleOnline();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', onOnline);
-    }
-    return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', onOnline);
+  $effect(() => () => controller.destroy());
+
+  /** The trigger's props until the menu itself is loaded, opening it through `openMenu`. */
+  function triggerProps(
+    openMenu: (target: MenuFocusTarget | null) => void
+  ): Record<string, unknown> {
+    return {
+      'aria-haspopup': 'menu',
+      'aria-expanded': open,
+      [triggerAttachmentKey]: attachTriggerElement,
+      onclick: (e: MouseEvent) => {
+        if (e.defaultPrevented) return;
+        openMenu(e.detail === 0 ? 'first' : null);
+      },
+      onkeydown: (e: KeyboardEvent) => {
+        handleMenuTriggerKeyDown(e, {
+          open,
+          onOpen: openMenu,
+          onCancel: () => setOpen(false)
+        });
       }
-      controller.destroy();
     };
-  });
-
-  const placeholderTriggerProps = $derived<Record<string, unknown>>({
-    'aria-haspopup': 'menu',
-    'aria-expanded': open,
+  }
+  const placeholderTriggerProps = $derived({
     ...prefetchOnIntent(loadDropdownMenuModule),
-    [triggerAttachmentKey]: attachTriggerElement,
-    onclick: (e: MouseEvent) => {
-      if (e.defaultPrevented) return;
-      openWithTarget(e.detail === 0 ? 'first' : null);
-    },
-    onkeydown: (e: KeyboardEvent) => {
-      handleMenuTriggerKeyDown(e, {
-        open,
-        onOpen: (target) => openWithTarget(target),
-        onCancel: () => setOpen(false)
-      });
-    }
+    ...triggerProps(openWithTarget)
   });
-
-  const errorTriggerProps = $derived<Record<string, unknown>>({
-    'aria-haspopup': 'menu',
-    'aria-expanded': open,
-    [triggerAttachmentKey]: attachTriggerElement,
-    onclick: (e: MouseEvent) => {
-      if (e.defaultPrevented) return;
-      retry(e.detail === 0 ? 'first' : null);
-    },
-    onkeydown: (e: KeyboardEvent) => {
-      handleMenuTriggerKeyDown(e, {
-        open,
-        onOpen: (target) => retry(target),
-        onCancel: () => setOpen(false)
-      });
-    }
-  });
+  const errorTriggerProps = $derived(triggerProps(retry));
 
   function withLoadedTriggerProps(props: Record<string, unknown>): Record<string, unknown> {
     const baseOnKeyDown = props.onkeydown as ((e: KeyboardEvent) => void) | undefined;
