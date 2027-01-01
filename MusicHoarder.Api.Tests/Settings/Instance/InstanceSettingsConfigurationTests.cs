@@ -109,7 +109,7 @@ public class InstanceSettingsConfigurationTests
         {
             var nav = app.Services.GetRequiredService<IOptionsMonitor<NavidromeOptions>>().CurrentValue;
             Assert.False(nav.Enabled);
-            Assert.False(nav.IsConfigured);
+            Assert.False(nav.HasConnection);
             Assert.Single(store.Current.Problems);
         }
         finally

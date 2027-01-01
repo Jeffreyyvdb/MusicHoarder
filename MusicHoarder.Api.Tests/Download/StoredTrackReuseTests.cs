@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
@@ -10,9 +8,9 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Wishlist;
 
@@ -855,8 +853,10 @@ public sealed class StoredTrackReuseTests : IDisposable
     {
         var registry = TestAudioAssets.Registry(options);
         var rows = TestDownloadedSongRows.Create();
+        IDownloadProvider[] providers =
+            [new CountingProvider(_downloads, failFirst), new CountingProvider(_downloads, false, "other", "silence.opus")];
         var processor = new WishlistDownloadProcessor(
-            [new CountingProvider(_downloads, failFirst), new CountingProvider(_downloads, false, "other", "silence.opus")],
+            providers,
             new DownloadProgressTracker(),
             new FakeMusicVideoDownloader(),
             new MusicVideoChannel(),
@@ -865,6 +865,7 @@ public sealed class StoredTrackReuseTests : IDisposable
             rows,
             options,
             NullLogger<WishlistDownloadProcessor>.Instance,
+            TestProviderChains.Downloads(options.CurrentValue, providers),
             storedTracks: new StoredTrackReuse(registry, rows, _enrichment, options, NullLogger<StoredTrackReuse>.Instance));
         var owners = await DownloadOwners.EligibleAsync(db, options.Value.StorageMode, default);
         return await processor.ProcessRoundAsync(db, owners, 0, default);

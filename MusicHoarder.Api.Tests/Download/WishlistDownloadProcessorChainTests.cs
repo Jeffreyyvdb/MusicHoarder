@@ -164,31 +164,6 @@ public class WishlistDownloadProcessorChainTests
     }
 
     [Fact]
-    public void ResolveProviders_EmptyChain_FallsBackToLegacySingleProvider()
-    {
-        var slskd = new NamedFakeProvider("slskd", _ => DownloadResult.Missing(""));
-        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Missing(""));
-        var processor = CreateProcessor([slskd, ytdlp], chain: [], legacyName: "yt-dlp");
-
-        var resolved = processor.ResolveProviders();
-
-        Assert.Single(resolved);
-        Assert.Equal("yt-dlp", resolved[0].Name);
-    }
-
-    [Fact]
-    public void ResolveProviders_UnknownNamesSkipped_DuplicatesCollapsed()
-    {
-        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Missing(""));
-        var processor = CreateProcessor([ytdlp], chain: ["slskd", "yt-dlp", "yt-dlp"]);
-
-        var resolved = processor.ResolveProviders();
-
-        Assert.Single(resolved);
-        Assert.Equal("yt-dlp", resolved[0].Name);
-    }
-
-    [Fact]
     public async Task A_reported_source_is_not_fetched_again_for_the_track_it_was_reported_for()
     {
         await using var db = NewContext();

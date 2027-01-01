@@ -1,14 +1,13 @@
-using MusicHoarder.Api.Tests.Download;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.CleanEdits;
 
@@ -75,6 +74,7 @@ public class CleanEditEndpointsTests
             db,
             CleanEditSettings.Enricher(),
             CleanEditSettings.Slskd(),
+            TestProviderChains.Upgrades([new FakeUpgradeProvider(lossyOnly: false)]),
             TimeProvider.System,
             CancellationToken.None,
             upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)]);
@@ -93,6 +93,7 @@ public class CleanEditEndpointsTests
             db,
             CleanEditSettings.Enricher(),
             CleanEditSettings.Slskd(),
+            TestProviderChains.Upgrades(providers ?? []),
             limit,
             offset,
             CancellationToken.None,
@@ -256,7 +257,7 @@ public class CleanEditEndpointsTests
         {
             Task<IResult> RetryAsync(int songId) => CleanEditEndpoints.Retry(
                 songId, db, channel, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
-                TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
+                TestProviderChains.Upgrades(lossyOnly), TimeProvider.System, CancellationToken.None, upgradeProviders: lossyOnly);
 
             var ok = await RetryAsync(eligibleId);
             var accepted = Assert.IsType<Accepted<CleanEditEndpoints.RetryCleanEditResponse>>(ok).Value!;

@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
@@ -46,10 +45,11 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
             new Lifetime(CancellationToken.None),
             NullLogger<CleanEditSweep>.Instance);
         await using var db = contexts();
+        IUpgradeProvider[] providers = provider ? [new FakeUpgradeProvider(lossyOnly)] : [];
         var queued = await new ExplicitUpgradeSweep(
-            db, provider ? [new FakeUpgradeProvider(lossyOnly)] : [], [], _channel, _checks, new OwnerLookupService(),
+            db, providers, _channel, _checks, new OwnerLookupService(),
             CleanEditSettings.Enricher(automatic: automatic), CleanEditSettings.Slskd(), TimeProvider.System,
-            NullLogger<ExplicitUpgradeSweep>.Instance, runtimeSettings: runtimeSettings).SweepAsync(default);
+            NullLogger<ExplicitUpgradeSweep>.Instance, TestProviderChains.Upgrades(providers), runtimeSettings: runtimeSettings).SweepAsync(default);
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (_checks.ProgressFor(Owner).Running)
         {
@@ -244,7 +244,8 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         await using var caller = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var list = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<CleanEditEndpoints.CleanEditListDto>>(
             await CleanEditEndpoints.List(
-                caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None,
+                caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(),
+                TestProviderChains.Upgrades([new FakeUpgradeProvider(lossyOnly: false)]), null, null, CancellationToken.None,
                 upgradeProviders: [new FakeUpgradeProvider(lossyOnly: false)])).Value!;
         Assert.Equal(["searching", "notFound", "ownFile"], list.Items.Select(i => i.ExplicitVersion!.State));
         Assert.Equal("reason", list.Items[1].ExplicitVersion!.Detail);

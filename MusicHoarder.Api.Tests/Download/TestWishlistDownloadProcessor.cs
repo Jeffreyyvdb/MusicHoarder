@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
@@ -10,7 +9,7 @@ internal static class TestWishlistDownloadProcessor
 {
     public static WishlistDownloadProcessor Create(
         MutableOptionsMonitor<MusicEnricherOptions> options,
-        IEnumerable<IDownloadProvider> providers,
+        IReadOnlyList<IDownloadProvider> providers,
         IMusicVideoDownloader? videos = null,
         MusicVideoChannel? videoChannel = null,
         IDownloadArtworkEmbedder? artwork = null,
@@ -24,5 +23,6 @@ internal static class TestWishlistDownloadProcessor
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
             rows ?? TestDownloadedSongRows.Create(),
             options,
-            NullLogger<WishlistDownloadProcessor>.Instance);
+            NullLogger<WishlistDownloadProcessor>.Instance,
+            TestProviderChains.Downloads(options.CurrentValue, providers));
 }

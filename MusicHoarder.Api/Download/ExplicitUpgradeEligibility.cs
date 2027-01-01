@@ -41,15 +41,12 @@ internal sealed class ExplicitUpgradeEligibility
 
     public static async Task<ExplicitUpgradeEligibility> ResolveAsync(
         IEnumerable<IUpgradeProvider> upgradeProviders,
-        IEnumerable<IDownloadProvider> downloadProviders,
         MusicEnricherOptions options,
         SlskdOptions slskd,
-        IProviderRegistry? providerRegistry,
-        ILogger logger,
+        IProviderRegistry providerRegistry,
         CancellationToken ct)
     {
-        var providers = await UpgradeProviders.InOrderAsync(
-            upgradeProviders, downloadProviders, options, providerRegistry, logger, ct);
+        var providers = await UpgradeProviders.InOrderAsync(upgradeProviders, providerRegistry, ct);
         return new ExplicitUpgradeEligibility(providers, options, slskd);
     }
 

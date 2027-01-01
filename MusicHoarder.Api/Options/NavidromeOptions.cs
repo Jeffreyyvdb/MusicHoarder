@@ -53,6 +53,4 @@ public class NavidromeOptions
         !string.IsNullOrWhiteSpace(BaseUrl)
         && !string.IsNullOrWhiteSpace(Username)
         && !string.IsNullOrWhiteSpace(Password);
-
-    public bool IsConfigured => Enabled && HasConnection;
 }

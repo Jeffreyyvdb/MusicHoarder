@@ -11,9 +11,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Soulseek;
-using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
-using MusicHoarder.Api.Tests.Catalog;
 using MusicHoarder.Api.Tests.CleanEdits;
 
 namespace MusicHoarder.Api.Tests.Download;
@@ -132,16 +130,18 @@ public class SpotiflacSessionOutageTests : IDisposable
     /// <summary>One automatic sweep and the worker's pass over what it queued. Null when it queued nothing.</summary>
     private async Task<UpgradeRequestStatus?> SweepAndProcessAsync(MusicHoarderDbContext db)
     {
+        IUpgradeProvider[] providers = [CreateSpotiflac()];
+        var registry = TestProviderChains.Upgrades(providers);
         var sweep = new AutomaticUpgradeSweep(
-            db, [CreateSpotiflac()], [], channel, new OwnerLookupService(), EnricherOptions,
-            NullLogger<AutomaticUpgradeSweep>.Instance);
+            db, providers, channel, new OwnerLookupService(), EnricherOptions,
+            NullLogger<AutomaticUpgradeSweep>.Instance, registry);
         if (await sweep.SweepAsync(default) == 0)
             return null;
 
         Assert.True(channel.Reader.TryRead(out var requestId));
         await new QualityUpgradeService(
-            db, [CreateSpotiflac()], [], new JobManager(), new OwnerLookupService(), EnricherOptions,
-            new AcceptingVerifier(), NullLogger<QualityUpgradeService>.Instance).ProcessRequestAsync(requestId, default);
+            db, providers, new JobManager(), new OwnerLookupService(), EnricherOptions,
+            new AcceptingVerifier(), NullLogger<QualityUpgradeService>.Instance, registry).ProcessRequestAsync(requestId, default);
         return (await db.UpgradeRequests.SingleAsync(r => r.Id == requestId)).Status;
     }
 

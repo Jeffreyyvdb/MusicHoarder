@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
 
@@ -67,7 +68,7 @@ public sealed class CleanEditPostgresTests : IDisposable
 
         await using var caller = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var list = Assert.IsType<Ok<CleanEditEndpoints.CleanEditListDto>>(
-            await CleanEditEndpoints.List(caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None)).Value!;
+            await CleanEditEndpoints.List(caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), new StaticProviderRegistry(), null, null, CancellationToken.None)).Value!;
         Assert.Equal(1, list.Counts["cleanMaster"]);
         Assert.Equal(1, list.Counts["noReference"]);
         Assert.Equal(2, list.Eligible);

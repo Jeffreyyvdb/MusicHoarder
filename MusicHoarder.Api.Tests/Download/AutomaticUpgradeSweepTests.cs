@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
@@ -137,35 +136,24 @@ public class AutomaticUpgradeSweepTests
     private static AutomaticUpgradeSweep CreateSweep(
         MusicHoarderDbContext db, QualityUpgradeChannel channel,
         bool enabled = true, bool providerConfigured = true, int batchSize = 50) =>
-        CreateSweep(
-            db, channel, chain: ["fake"],
-            providers: [new FakeUpgradeProvider("fake", providerConfigured)],
-            downloadProviders: [],
-            enabled: enabled, batchSize: batchSize);
+        CreateSweep(db, channel, [new FakeUpgradeProvider("fake", providerConfigured)], enabled, batchSize);
 
     internal static AutomaticUpgradeSweep CreateSweep(
-        MusicHoarderDbContext db,
-        QualityUpgradeChannel channel,
-        string[] chain,
-        IUpgradeProvider[] providers,
-        IDownloadProvider[] downloadProviders,
-        bool enabled = true,
-        int batchSize = 50,
-        ILogger<AutomaticUpgradeSweep>? logger = null)
+        MusicHoarderDbContext db, QualityUpgradeChannel channel, IUpgradeProvider[] providers,
+        bool enabled = true, int batchSize = 50)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
             SourceDirectory = "/src",
             DestinationDirectory = "/dest",
-            DownloadProviders = chain,
             EnableAutomaticQualityUpgrades = enabled,
             QualityUpgradeCooldownDays = 30,
             QualityUpgradeDeferredRetryHours = 6,
             QualityUpgradeBatchSize = batchSize,
         });
         return new AutomaticUpgradeSweep(
-            db, providers, downloadProviders, channel, new OwnerLookupService(), options,
-            logger ?? NullLogger<AutomaticUpgradeSweep>.Instance);
+            db, providers, channel, new OwnerLookupService(), options,
+            NullLogger<AutomaticUpgradeSweep>.Instance, TestProviderChains.Upgrades(providers));
     }
 
     internal static SongMetadata Song(

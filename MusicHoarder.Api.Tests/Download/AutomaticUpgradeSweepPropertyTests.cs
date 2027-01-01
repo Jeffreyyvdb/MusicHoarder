@@ -1,5 +1,4 @@
 using CsCheck;
-using Microsoft.Extensions.Logging;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Persistence;
 using static MusicHoarder.Api.Tests.Download.AutomaticUpgradeSweepTests;
@@ -17,8 +16,8 @@ public class AutomaticUpgradeSweepPropertyTests
     [Trait("Regression", "#796")]
     public void With_only_streaming_catalog_providers_active_the_sweep_queues_only_released_songs_with_an_id()
     {
-        Gen.Select(Identity.Array[1, 10], Gen.Bool, Gen.Bool)
-            .Sample((identities, unconfiguredSlskd, ytDlpFirst) =>
+        Gen.Select(Identity.Array[1, 10], Gen.Bool)
+            .Sample((identities, unconfiguredSlskd) =>
             {
                 using var db = NewContext();
                 db.Songs.AddRange(identities.Select((identity, i) => SongWith(i + 1, identity)));
@@ -27,11 +26,7 @@ public class AutomaticUpgradeSweepPropertyTests
                 IUpgradeProvider[] providers = unconfiguredSlskd
                     ? [new FakeUpgradeProvider("spotiflac", true, true), new FakeUpgradeProvider("slskd", false, false)]
                     : [new FakeUpgradeProvider("spotiflac", true, true)];
-                var registered = providers.Select(p => p.Name).ToArray();
-                string[] chain = ytDlpFirst ? ["yt-dlp", .. registered] : [.. registered, "yt-dlp"];
-                var logger = new RecordingLogger<AutomaticUpgradeSweep>();
-                CreateSweep(db, new QualityUpgradeChannel(), chain, providers, [new FakeDownloadOnlyProvider("yt-dlp")], logger: logger)
-                    .SweepAsync(default).GetAwaiter().GetResult();
+                CreateSweep(db, new QualityUpgradeChannel(), providers).SweepAsync(default).GetAwaiter().GetResult();
 
                 var expected = identities
                     .Select((identity, i) => (identity, Id: i + 1))
@@ -39,7 +34,6 @@ public class AutomaticUpgradeSweepPropertyTests
                         && (!string.IsNullOrWhiteSpace(s.identity.SpotifyId) || !string.IsNullOrWhiteSpace(s.identity.Isrc)))
                     .Select(s => s.Id);
                 Assert.Equal(expected.Order(), db.UpgradeRequests.Select(r => r.SongId).ToList().Order());
-                Assert.DoesNotContain(logger.Messages, m => m.Level == LogLevel.Warning);
             });
     }
 
@@ -53,9 +47,8 @@ public class AutomaticUpgradeSweepPropertyTests
             db.Songs.AddRange(identities.Select((identity, i) => SongWith(i + 1, identity)));
             db.SaveChanges();
 
-            CreateSweep(db, new QualityUpgradeChannel(), ["spotiflac", "slskd", "yt-dlp"],
-                    [new FakeUpgradeProvider("spotiflac", true, true), new FakeUpgradeProvider("slskd", true, false)],
-                    [new FakeDownloadOnlyProvider("yt-dlp")])
+            CreateSweep(db, new QualityUpgradeChannel(),
+                    [new FakeUpgradeProvider("spotiflac", true, true), new FakeUpgradeProvider("slskd", true, false)])
                 .SweepAsync(default).GetAwaiter().GetResult();
 
             Assert.Equal(identities.Length, db.UpgradeRequests.Count());

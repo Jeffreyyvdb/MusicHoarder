@@ -424,7 +424,6 @@ public class ProviderModulesIntegrationTests
         new(
             db,
             providers,
-            [],
             new JobManager(),
             new TestOwnerLookupService(),
             new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions

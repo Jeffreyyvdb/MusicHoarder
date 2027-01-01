@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
@@ -13,7 +12,6 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
-using MusicHoarder.Api.Tests.Sharing;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -440,7 +438,8 @@ public sealed class PublishWhileFetchingTests : IDisposable
             [provider], new DownloadProgressTracker(), new FakeMusicVideoDownloader(), new MusicVideoChannel(),
             new FakeDownloadArtworkEmbedder(),
             new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance),
-            TestDownloadedSongRows.Create(), options, NullLogger<WishlistDownloadProcessor>.Instance)
+            TestDownloadedSongRows.Create(), options, NullLogger<WishlistDownloadProcessor>.Instance,
+            TestProviderChains.Downloads(options.CurrentValue, [provider]))
         {
             CommitInterval = interval ?? TimeSpan.FromSeconds(30),
         };

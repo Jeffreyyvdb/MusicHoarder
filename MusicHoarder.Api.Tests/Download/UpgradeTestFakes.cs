@@ -3,14 +3,6 @@ using MusicHoarder.Api.Download;
 
 namespace MusicHoarder.Api.Tests.Download;
 
-internal sealed class FakeDownloadOnlyProvider(string name) : IDownloadProvider
-{
-    public string Name => name;
-
-    public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct) =>
-        Task.FromResult(DownloadResult.Missing("unused"));
-}
-
 internal sealed class NamedFakeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider
 {
     private int _calls;

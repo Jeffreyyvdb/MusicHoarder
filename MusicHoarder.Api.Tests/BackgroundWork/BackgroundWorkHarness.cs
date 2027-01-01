@@ -7,6 +7,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Storage;
 using MusicHoarder.Api.Tests.Auth;
@@ -64,9 +65,19 @@ internal sealed class BackgroundWorkHarness : IDisposable
                 ? new DelegateDbContextFactory(contexts)
                 : new ScopedMusicHoarderDbContextFactory(
                     inMemory, caller is null ? null : new TestCurrentUserAccessor(caller)));
+        services.AddSingleton<IProviderRegistry>(new StaticProviderRegistry(
+            [
+                Cover(ProviderModuleIds.CoverSpotify, 100, () => Enricher.EnableSpotifyCovers),
+                Cover(ProviderModuleIds.CoverArtArchive, 200, () => Enricher.EnableCoverArtArchiveCovers),
+            ])
+            .Register(ProviderModuleIds.MusicVideoYouTube, ProviderCategory.MusicVideo)
+            .Register(ProviderModuleIds.ArtistDiscographyDeezer, ProviderCategory.ArtistDiscography));
         services.AddBackgroundWork();
         _provider = services.BuildServiceProvider();
     }
+
+    private ProviderModuleDescriptor Cover(string id, int priority, Func<bool> enabled) =>
+        new(id, ProviderCategory.AlbumCover, id, "", () => priority, () => Enricher.EnableExternalCoverArtFetch && enabled());
 
     public IServiceScope Scope() => _provider.CreateScope();
 

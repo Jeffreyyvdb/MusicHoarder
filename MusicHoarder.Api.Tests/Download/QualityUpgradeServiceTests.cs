@@ -1,7 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
@@ -297,7 +295,8 @@ public class QualityUpgradeServiceTests : IDisposable
             DownloadProviders = chain,
         });
         return new QualityUpgradeService(
-            db, providers, [], new JobManager(), new OwnerLookupService(), options, verifier, NullLogger<QualityUpgradeService>.Instance);
+            db, providers, new JobManager(), new OwnerLookupService(), options, verifier, NullLogger<QualityUpgradeService>.Instance,
+            TestProviderChains.Upgrades(options.CurrentValue, providers));
     }
 
     private string WriteStagingFile(string name)

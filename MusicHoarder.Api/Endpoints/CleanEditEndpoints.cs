@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
@@ -106,23 +105,20 @@ public static class CleanEditEndpoints
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
         IOptionsMonitor<SlskdOptions> slskd,
+        IProviderRegistry providerRegistry,
         int? limit,
         int? offset,
         CancellationToken ct,
         bool? kept = null,
         IRuntimeSettingsService? runtimeSettings = null,
-        IEnumerable<IUpgradeProvider>? upgradeProviders = null,
-        IEnumerable<IDownloadProvider>? downloadProviders = null,
-        IProviderRegistry? providerRegistry = null,
-        ILoggerFactory? loggerFactory = null)
+        IEnumerable<IUpgradeProvider>? upgradeProviders = null)
     {
         var automaticEnabled = runtimeSettings is not null
             ? (await runtimeSettings.GetAsync(ct)).AutomaticExplicitUpgradesEnabled
             : options.Value.EnableAutomaticExplicitUpgrades;
 
-        var logger = loggerFactory?.CreateLogger(typeof(CleanEditEndpoints)) ?? NullLogger.Instance;
         var eligibility = await ExplicitUpgradeEligibility.ResolveAsync(
-            upgradeProviders ?? [], downloadProviders ?? [], options.Value, slskd.CurrentValue, providerRegistry, logger, ct);
+            upgradeProviders ?? [], options.Value, slskd.CurrentValue, providerRegistry, ct);
 
         // The same songs the eligible count reads: a check outlives a song whose build was reset.
         var checks = db.CleanEditChecks.AsNoTracking().Where(c => c.Song.DeletedAtUtc == null
@@ -209,13 +205,11 @@ public static class CleanEditEndpoints
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
         IOptionsMonitor<SlskdOptions> slskd,
+        IProviderRegistry providerRegistry,
         TimeProvider clock,
         CancellationToken ct,
         IRuntimeSettingsService? runtimeSettings = null,
-        IEnumerable<IUpgradeProvider>? upgradeProviders = null,
-        IEnumerable<IDownloadProvider>? downloadProviders = null,
-        IProviderRegistry? providerRegistry = null,
-        ILoggerFactory? loggerFactory = null)
+        IEnumerable<IUpgradeProvider>? upgradeProviders = null)
     {
         var check = await db.CleanEditChecks
             .Include(c => c.Song)
@@ -245,9 +239,8 @@ public static class CleanEditEndpoints
         var automaticEnabled = runtimeSettings is not null
             ? (await runtimeSettings.GetAsync(ct)).AutomaticExplicitUpgradesEnabled
             : options.Value.EnableAutomaticExplicitUpgrades;
-        var logger = loggerFactory?.CreateLogger(typeof(CleanEditEndpoints)) ?? NullLogger.Instance;
         var eligibility = await ExplicitUpgradeEligibility.ResolveAsync(
-            upgradeProviders ?? [], downloadProviders ?? [], options.Value, slskd.CurrentValue, providerRegistry, logger, ct);
+            upgradeProviders ?? [], options.Value, slskd.CurrentValue, providerRegistry, ct);
 
         var latestSearch = await db.UpgradeRequests.AsNoTracking()
             .Where(r => r.SongId == songId && r.Goal == UpgradeGoal.ExplicitEdition)
@@ -269,12 +262,10 @@ public static class CleanEditEndpoints
         QualityUpgradeChannel channel,
         IOptions<MusicEnricherOptions> options,
         IOptionsMonitor<SlskdOptions> slskd,
+        IProviderRegistry providerRegistry,
         TimeProvider clock,
         CancellationToken ct,
-        IEnumerable<IUpgradeProvider>? upgradeProviders = null,
-        IEnumerable<IDownloadProvider>? downloadProviders = null,
-        IProviderRegistry? providerRegistry = null,
-        ILoggerFactory? loggerFactory = null)
+        IEnumerable<IUpgradeProvider>? upgradeProviders = null)
     {
         var check = await db.CleanEditChecks.AsNoTracking()
             .Include(c => c.Song)
@@ -290,9 +281,8 @@ public static class CleanEditEndpoints
         if (check.KeptClean)
             return Results.Conflict(new { error = "Restore this clean edit before retrying." });
 
-        var logger = loggerFactory?.CreateLogger(typeof(CleanEditEndpoints)) ?? NullLogger.Instance;
         var eligibility = await ExplicitUpgradeEligibility.ResolveAsync(
-            upgradeProviders ?? [], downloadProviders ?? [], options.Value, slskd.CurrentValue, providerRegistry, logger, ct);
+            upgradeProviders ?? [], options.Value, slskd.CurrentValue, providerRegistry, ct);
         var status = eligibility.Evaluate(check.Song.SourcePath, check.Song.Extension, check.KeptClean);
         if (status != ExplicitUpgradeEligibilityStatus.Eligible)
         {
