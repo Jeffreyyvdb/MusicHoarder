@@ -1,4 +1,5 @@
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Artwork;
 
@@ -37,6 +38,17 @@ public static class CoverArtSweepRules
         => attempt is null
             || attempt.Status is AlbumCoverFetchStatus.NotFound or AlbumCoverFetchStatus.Failed
             || (attempt.NextRetryAfterUtc is not null && attempt.NextRetryAfterUtc <= now);
+
+    /// <summary>
+    /// Existing Cover Art Archive covers are replaced with Spotify's when Spotify covers are on and either
+    /// the archive is off or Spotify outranks it.
+    /// </summary>
+    public static async Task<bool> SpotifyReplacesArchiveCoversAsync(
+        IProviderRegistry providerRegistry, CancellationToken ct)
+        => await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverSpotify, ct)
+            && (!await providerRegistry.IsEnabledAsync(ProviderModuleIds.CoverArtArchive, ct)
+                || await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverSpotify, ct)
+                    < await providerRegistry.GetPriorityAsync(ProviderModuleIds.CoverArtArchive, ct));
 
     /// <summary>Folders whose newest cover write came from the Cover Art Archive, the ones Spotify may replace.</summary>
     public static HashSet<string> CoverArtArchiveFolders(IEnumerable<CoverWriteRecord> writes)

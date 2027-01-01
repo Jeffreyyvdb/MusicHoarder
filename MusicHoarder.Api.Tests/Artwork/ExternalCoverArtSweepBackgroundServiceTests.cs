@@ -6,7 +6,9 @@ using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Artwork;
 
@@ -464,6 +466,258 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         Assert.All(healed, s => Assert.True(s.HasCoverArt));
     }
 
+    [Fact]
+    public async Task TheFoldersTrackWithASpotifyIdSpeaksForIt_ThenOneWithAReleaseMbid_ThenTheLowestId()
+    {
+        var fs = Fs("/dest/A/Spotify", "/dest/A/Release", "/dest/A/Plain");
+        await using var db = NewContext();
+        db.Songs.AddRange(
+            Song(1, "/dest/A/Spotify/01.mp3", mbReleaseId: "mbid-s", album: "first"),
+            Song(2, "/dest/A/Spotify/02.mp3", spotifyId: "sp-2", album: "second"),
+            Song(3, "/dest/A/Release/01.mp3", spotifyId: "  ", album: "first"),
+            Song(4, "/dest/A/Release/02.mp3", mbReleaseId: "mbid-r", album: "second"),
+            Song(6, "/dest/A/Plain/02.mp3", album: "second"),
+            Song(5, "/dest/A/Plain/01.mp3", album: "first"));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter { OnWrite = _ => new AlbumCoverWriteResult(true, "deezer") };
+        await RunSweepAsync(db, fs, writer);
+
+        var spotify = writer.Calls.Single(c => c.Folder == "/dest/A/Spotify");
+        Assert.Equal("/source/2.mp3", spotify.AudioPath);
+        // The other tracks still lend the identifiers it lacks.
+        Assert.Equal(new ExternalCoverArtQuery("mbid-s", null, "Artist", "second", "sp-2"), spotify.Query);
+        var release = writer.Calls.Single(c => c.Folder == "/dest/A/Release");
+        Assert.Equal("/source/4.mp3", release.AudioPath);
+        Assert.Equal(new ExternalCoverArtQuery("mbid-r", null, "Artist", "second", null), release.Query);
+        Assert.Equal("/source/5.mp3", writer.Calls.Single(c => c.Folder == "/dest/A/Plain").AudioPath);
+
+        var events = await db.LibraryWriteEvents.ToDictionaryAsync(e => e.AlbumFolder!);
+        Assert.Equal((2, "second"), (events["/dest/A/Spotify"].SongId, events["/dest/A/Spotify"].Album));
+        Assert.Equal((5, "first"), (events["/dest/A/Plain"].SongId, events["/dest/A/Plain"].Album));
+        Assert.All(events.Values, e => Assert.Equal(WellKnownUsers.OwnerId, e.OwnerUserId));
+        Assert.Single(events.Values.Select(e => e.RunId).Distinct());
+    }
+
+    [Fact]
+    public async Task ATrackWhoseSourceWasReleasedLendsItsDestinationCopysEmbeddedArt()
+    {
+        var fs = Fs("/dest/A/Released");
+        await using var db = NewContext();
+        db.Songs.Add(Song(1, "/dest/A/Released/01.mp3", sourceReleased: true));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer);
+
+        Assert.Equal("/dest/A/Released/01.mp3", Assert.Single(writer.Calls).AudioPath);
+    }
+
+    [Fact]
+    public async Task ACoverFoundOnDiskCanBeUpgradedInTheSameSweep_AfterTheFlaggedOnes()
+    {
+        var fs = Fs("/dest/A/Healed", "/dest/A/Flagged");
+        fs.AddFile("/dest/A/Healed/cover.jpg", new MockFileData("caa"));
+        fs.AddFile("/dest/A/Flagged/cover.jpg", new MockFileData("caa"));
+        await using var db = NewContext();
+        db.Songs.AddRange(
+            Song(1, "/dest/A/Healed/01.mp3"),
+            Song(2, "/dest/A/Flagged/01.mp3"),
+            // One flagged track is enough for the whole folder to count as covered.
+            Song(3, "/dest/A/Flagged/02.mp3", hasCoverArt: true));
+        db.LibraryWriteEvents.AddRange(
+            CoverEvent("/dest/A/Healed", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)),
+            CoverEvent("/dest/A/Flagged", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer);
+
+        Assert.Empty(writer.Calls);
+        Assert.Equal(["/dest/A/Flagged", "/dest/A/Healed"], writer.ReplaceCalls.Select(c => c.Folder).ToList());
+        Assert.False((await db.Songs.SingleAsync(s => s.Id == 2)).HasCoverArt);
+    }
+
+    [Fact]
+    public async Task MissingFoldersSpendTheBatchBeforeUpgradesDo()
+    {
+        var fs = Fs("/dest/A/Missing", "/dest/A/Caa1", "/dest/A/Caa2");
+        fs.AddFile("/dest/A/Caa1/cover.jpg", new MockFileData("caa"));
+        fs.AddFile("/dest/A/Caa2/cover.jpg", new MockFileData("caa"));
+        await using var db = NewContext();
+        db.Songs.AddRange(
+            Song(1, "/dest/A/Missing/01.mp3"),
+            Song(2, "/dest/A/Caa1/01.mp3", hasCoverArt: true),
+            Song(3, "/dest/A/Caa2/01.mp3", hasCoverArt: true));
+        db.LibraryWriteEvents.AddRange(
+            CoverEvent("/dest/A/Caa1", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)),
+            CoverEvent("/dest/A/Caa2", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer, o => o.ExternalCoverArtSweepBatchSize = 1);
+        Assert.Single(writer.Calls);
+        Assert.Empty(writer.ReplaceCalls);
+
+        // The missing folder is cooling down now, so the next batch goes to the upgrades.
+        writer.Calls.Clear();
+        await RunSweepAsync(db, fs, writer, o => o.ExternalCoverArtSweepBatchSize = 1);
+        Assert.Empty(writer.Calls);
+        Assert.Equal("/dest/A/Caa1", Assert.Single(writer.ReplaceCalls).Folder);
+    }
+
+    // A batch of one shows the gone folder takes no slot; a batch of two leaves one for the upgrade probe.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AFolderThatIsGoneFromDiskIsPassedOverWithoutSpendingTheBatch(int batchSize)
+    {
+        var fs = Fs("/dest/A/Here");
+        await using var db = NewContext();
+        db.Songs.AddRange(
+            Song(1, "/dest/A/Gone/01.mp3"),
+            Song(2, "/dest/A/GoneCaa/01.mp3", hasCoverArt: true),
+            Song(3, "/dest/A/Here/01.mp3"));
+        db.LibraryWriteEvents.Add(CoverEvent("/dest/A/GoneCaa", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer, o => o.ExternalCoverArtSweepBatchSize = batchSize);
+
+        Assert.Equal("/dest/A/Here", Assert.Single(writer.Calls).Folder);
+        Assert.Empty(writer.ReplaceCalls);
+        Assert.Equal("/dest/A/Here", (await db.AlbumCoverFetchAttempts.SingleAsync()).AlbumFolder);
+        Assert.False((await db.Songs.SingleAsync(s => s.Id == 1)).HasCoverArt);
+    }
+
+    [Fact]
+    public async Task ARepeatedMissCountsUpOnTheSameCooldownRow_AndASkippedWriteTouchesNeither()
+    {
+        var fs = Fs("/dest/A/Again", "/dest/A/Skipped");
+        await using var db = NewContext();
+        db.Songs.AddRange(Song(1, "/dest/A/Again/01.mp3"), Song(2, "/dest/A/Skipped/01.mp3"));
+        db.AlbumCoverFetchAttempts.Add(new AlbumCoverFetchAttempt
+        {
+            AlbumFolder = "/dest/A/Again",
+            Status = AlbumCoverFetchStatus.Failed,
+            AttemptCount = 2,
+            NextRetryAfterUtc = DateTime.UtcNow.AddHours(-1),
+        });
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter
+        {
+            OnWrite = folder => new AlbumCoverWriteResult(false, null, Skipped: folder.EndsWith("Skipped")),
+        };
+        Assert.Equal(0, await RunSweepAsync(db, fs, writer));
+
+        Assert.Equal(2, writer.Calls.Count);
+        var attempt = await db.AlbumCoverFetchAttempts.SingleAsync();
+        Assert.Equal(("/dest/A/Again", 3, AlbumCoverFetchStatus.NotFound), (attempt.AlbumFolder, attempt.AttemptCount, attempt.Status));
+        Assert.Empty(await db.LibraryWriteEvents.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ACancelledSweepKeepsWhatItAlreadyWrote()
+    {
+        var fs = Fs("/dest/A/One", "/dest/A/Two");
+        await using var db = NewContext();
+        db.Songs.AddRange(Song(1, "/dest/A/One/01.mp3"), Song(2, "/dest/A/Two/01.mp3"));
+        await db.SaveChangesAsync();
+
+        using var cts = new CancellationTokenSource();
+        var writer = new ScriptedCoverWriter();
+        writer.OnWrite = _ =>
+        {
+            if (writer.Calls.Count == 2)
+                cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+            return new AlbumCoverWriteResult(true, "deezer");
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunSweepAsync(db, fs, writer, ct: cts.Token));
+
+        db.ChangeTracker.Clear();
+        Assert.Equal("/dest/A/One", (await db.LibraryWriteEvents.SingleAsync()).AlbumFolder);
+        Assert.True((await db.Songs.SingleAsync(s => s.Id == 1)).HasCoverArt);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, false, true, false)]
+    public async Task TheRegistryDecidesWhetherSpotifyReplacesArchiveCovers(
+        bool spotifyOn, bool archiveOn, bool spotifyFirst, bool upgrades)
+    {
+        var fs = Fs("/dest/A/Caa");
+        fs.AddFile("/dest/A/Caa/cover.jpg", new MockFileData("caa"));
+        await using var db = NewContext();
+        db.Songs.Add(Song(1, "/dest/A/Caa/01.mp3", hasCoverArt: true));
+        db.LibraryWriteEvents.Add(CoverEvent("/dest/A/Caa", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
+        await db.SaveChangesAsync();
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, spotifyFirst ? 100 : 300, spotifyOn)
+            .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200, archiveOn);
+
+        var writer = new ScriptedCoverWriter();
+        await RunSweepAsync(db, fs, writer, registry: registry);
+
+        Assert.Equal(upgrades ? 1 : 0, writer.ReplaceCalls.Count);
+    }
+
+    [Fact]
+    public async Task OtherLibrariesSongsInTheSameFolderLendNothingAndAreNotFlagged()
+    {
+        await using var db = NewContext();
+        await OtherLibrariesSongsInTheSameFolderLendNothingAsync(db);
+    }
+
+    [PostgresFact]
+    public async Task OnPostgresOtherLibrariesSongsInTheSameFolderLendNothingAndAreNotFlagged()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        await OtherLibrariesSongsInTheSameFolderLendNothingAsync(db);
+    }
+
+    /// <summary>The heal, the fetch and the upgrade over folders the owner shares with a demo and a member row.</summary>
+    private static async Task OtherLibrariesSongsInTheSameFolderLendNothingAsync(MusicHoarderDbContext db)
+    {
+        string[] folders = ["/dest/A/Healed", "/dest/A/Fetched", "/dest/A/Upgraded"];
+        var fs = Fs(folders);
+        fs.AddFile("/dest/A/Healed/cover.jpg", new MockFileData("art"));
+        fs.AddFile("/dest/A/Upgraded/cover.jpg", new MockFileData("caa"));
+        var id = 1;
+        foreach (var folder in folders)
+        {
+            db.Songs.AddRange(
+                Song(id++, $"{folder}/demo.mp3", owner: WellKnownUsers.DemoId, spotifyId: "sp-demo", mbReleaseId: "mbid-demo"),
+                Song(id++, $"{folder}/friend.mp3", owner: TestUsers.FriendId, spotifyId: "sp-friend", mbReleaseId: "mbid-friend"),
+                Song(id++, $"{folder}/own.mp3", hasCoverArt: folder.EndsWith("Upgraded")));
+        }
+        db.LibraryWriteEvents.Add(CoverEvent("/dest/A/Upgraded", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter
+        {
+            OnWrite = _ => new AlbumCoverWriteResult(true, "deezer"),
+            OnReplaceWithSpotify = _ => new AlbumCoverWriteResult(true, "spotify"),
+        };
+        Assert.Equal(2, await RunSweepAsync(db, fs, writer));
+
+        var ownQuery = new ExternalCoverArtQuery(null, null, "Artist", "Album");
+        Assert.Equal(("/dest/A/Fetched", ownQuery, "/source/6.mp3"), Assert.Single(writer.Calls));
+        Assert.Equal(("/dest/A/Upgraded", ownQuery), Assert.Single(writer.ReplaceCalls));
+        db.ChangeTracker.Clear();
+        var songs = await db.Songs.IgnoreQueryFilters().ToListAsync();
+        Assert.All(songs, s => Assert.Equal(s.OwnerUserId == WellKnownUsers.OwnerId, s.HasCoverArt));
+        Assert.All(
+            await db.LibraryWriteEvents.IgnoreQueryFilters().ToListAsync(),
+            e => Assert.Equal(WellKnownUsers.OwnerId, e.OwnerUserId));
+    }
+
     private static LibraryWriteEvent CoverEvent(string folder, string newValue, DateTime writtenAtUtc) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
@@ -480,7 +734,9 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         MusicHoarderDbContext db,
         MockFileSystem fs,
         ScriptedCoverWriter writer,
-        Action<MusicEnricherOptions>? configure = null)
+        Action<MusicEnricherOptions>? configure = null,
+        IProviderRegistry? registry = null,
+        CancellationToken ct = default)
     {
         var options = new MusicEnricherOptions
         {
@@ -493,9 +749,12 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         var service = new ExternalCoverArtSweepBackgroundService(
             new FixedScopeFactory(db, fs, resolver, writer),
             Microsoft.Extensions.Options.Options.Create(options),
+            registry ?? new StaticProviderRegistry()
+                .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, 100)
+                .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200),
             NullLogger<ExternalCoverArtSweepBackgroundService>.Instance);
 
-        return await service.RunSweepAsync(CancellationToken.None);
+        return await service.RunSweepAsync(ct);
     }
 
     private static MockFileSystem Fs(params string[] directories)
@@ -519,7 +778,9 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         LibraryBuildStatus status = LibraryBuildStatus.Done,
         string? mbReleaseId = null,
         string? spotifyId = null,
-        bool hasCoverArt = false) => new()
+        bool hasCoverArt = false,
+        bool sourceReleased = false,
+        string album = "Album") => new()
         {
             Id = id,
             OwnerUserId = owner ?? WellKnownUsers.OwnerId,
@@ -532,7 +793,7 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             Title = "t",
             Artist = "Artist",
             AlbumArtist = "Artist",
-            Album = "Album",
+            Album = album,
             MusicBrainzReleaseId = mbReleaseId,
             SpotifyId = spotifyId,
             DestinationPath = destinationPath,
@@ -541,19 +802,20 @@ public class ExternalCoverArtSweepBackgroundServiceTests
             IsUnreleased = isUnreleased,
             DeletedAtUtc = deleted ? DateTime.UtcNow : null,
             HasCoverArt = hasCoverArt,
+            SourceReleasedAtUtc = sourceReleased ? DateTime.UtcNow : null,
         };
 
     private sealed class ScriptedCoverWriter : IAlbumCoverWriter
     {
         public Func<string, AlbumCoverWriteResult> OnWrite { get; set; } = _ => new AlbumCoverWriteResult(false, null);
         public Func<string, AlbumCoverWriteResult> OnReplaceWithSpotify { get; set; } = _ => new AlbumCoverWriteResult(false, null);
-        public List<(string Folder, ExternalCoverArtQuery? Query)> Calls { get; } = [];
+        public List<(string Folder, ExternalCoverArtQuery? Query, string AudioPath)> Calls { get; } = [];
         public List<(string Folder, ExternalCoverArtQuery Query)> ReplaceCalls { get; } = [];
 
         public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
             string destinationDirectory, string sourceAudioPath, ExternalCoverArtQuery? externalQuery, bool destinationVerified = false, CancellationToken ct = default)
         {
-            Calls.Add((destinationDirectory, externalQuery));
+            Calls.Add((destinationDirectory, externalQuery, sourceAudioPath));
             return Task.FromResult(OnWrite(destinationDirectory));
         }
 
