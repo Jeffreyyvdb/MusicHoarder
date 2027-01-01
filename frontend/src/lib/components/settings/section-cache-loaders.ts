@@ -3,18 +3,7 @@ import type {
   SourcesSectionCache
 } from '#lib/components/settings/settings-state.svelte.ts';
 
-export function syncSourcesLoadedFlag(cache: SourcesSectionCache): boolean {
-  cache.loaded =
-    cache.spotifyCredentialsLoaded &&
-    cache.spotifyStatusLoaded &&
-    cache.stagedStatusLoaded &&
-    cache.soulseekLoaded &&
-    cache.syncLoaded;
-  return cache.loaded;
-}
-
 export function hasUnsettledSourcesEndpoints(cache: SourcesSectionCache): boolean {
-  if (cache.loaded) return false;
   return (
     (!cache.spotifyCredentialsLoaded && !cache.spotifyCredentialsFailed) ||
     (!cache.spotifyStatusLoaded && !cache.spotifyStatusFailed) ||

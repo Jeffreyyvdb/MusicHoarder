@@ -22,9 +22,6 @@
         --muted: #57575c;
         --tint: #006b1f;
         --on-tint: #ffffff;
-        --disc: #000000;
-        --label: #ffffff;
-        --groove: #57575c;
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme='light']) {
@@ -33,9 +30,6 @@
           --muted: #b5b5ba;
           --tint: #36cc5c;
           --on-tint: #000000;
-          --disc: #ffffff;
-          --label: #000000;
-          --groove: #b5b5ba;
         }
       }
       :root[data-theme='dark'] {
@@ -44,9 +38,6 @@
         --muted: #b5b5ba;
         --tint: #36cc5c;
         --on-tint: #000000;
-        --disc: #ffffff;
-        --label: #000000;
-        --groove: #b5b5ba;
       }
       * {
         box-sizing: border-box;
@@ -122,12 +113,12 @@
     <main>
       <svg viewBox="0 0 180 180" aria-hidden="true">
         <g transform="translate(90 90)">
-          <circle fill="var(--disc)" r="70" />
-          <circle fill="none" stroke="var(--groove)" stroke-width="1" opacity="0.5" r="58" />
-          <circle fill="none" stroke="var(--groove)" stroke-width="0.75" opacity="0.35" r="48" />
-          <circle fill="none" stroke="var(--groove)" stroke-width="0.5" opacity="0.25" r="38" />
-          <circle fill="var(--label)" r="22" />
-          <circle fill="var(--disc)" r="8" />
+          <circle fill="var(--fg)" r="70" />
+          <circle fill="none" stroke="var(--muted)" stroke-width="1" opacity="0.5" r="58" />
+          <circle fill="none" stroke="var(--muted)" stroke-width="0.75" opacity="0.35" r="48" />
+          <circle fill="none" stroke="var(--muted)" stroke-width="0.5" opacity="0.25" r="38" />
+          <circle fill="var(--bg)" r="22" />
+          <circle fill="var(--fg)" r="8" />
         </g>
       </svg>
       <h1>You're offline</h1>

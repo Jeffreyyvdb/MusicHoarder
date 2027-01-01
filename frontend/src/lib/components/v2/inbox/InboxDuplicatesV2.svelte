@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, CircleCheck, Loader2, RefreshCw, Pin, Unlink } from '@lucide/svelte';
+  import { Check, CircleCheck, Loader2, Pin, Unlink } from '@lucide/svelte';
   import {
     fetchDuplicates,
     resolveDuplicates,
@@ -16,7 +16,6 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { toast } from 'svelte-sonner';
@@ -266,26 +265,6 @@
   {/each}
 {/snippet}
 
-{#snippet refreshItem()}
-  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.load()}>
-    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
-  </DropdownMenu.Item>
-{/snippet}
-
-{#snippet refreshAction()}
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="Refresh duplicates"
-    title="Refresh"
-    data-queue-fallback=""
-    busy={loader.refreshing}
-    onclick={() => void loader.load()}
-  >
-    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
-  </Button>
-{/snippet}
-
 {#snippet queueStates()}
   {#if loader.loading}
     <InboxQueueStates state="loading" label="Loading duplicates…" {compact} />
@@ -314,12 +293,11 @@
   showDesktopStates={!loader.loading && (loader.error != null || groups.length === 0)}
   refreshError={loader.refreshError}
   refreshing={loader.refreshing}
+  refreshLabel="Refresh duplicates"
   onRetryRefresh={() => void loader.load()}
   onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}
-  compactListMore={refreshItem}
-  desktopActions={refreshAction}
 >
   {#snippet compactDetail()}
     {#if selectedGroup}

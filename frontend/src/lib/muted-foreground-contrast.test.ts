@@ -94,18 +94,14 @@ function resolveToken(themeTokens: Record<string, string>, token: string): strin
 function collectDecls(root: Container): {
   light: Record<string, string>;
   dark: Record<string, string>;
-  darkElevated: Record<string, string>;
   lightHighContrast: Record<string, string>;
   darkHighContrast: Record<string, string>;
-  darkHighContrastElevated: Record<string, string>;
   darkNowPlaying: Record<string, string>;
 } {
   const light: Record<string, string> = {};
   const dark: Record<string, string> = {};
-  const darkElevated: Record<string, string> = {};
   const lightHighContrast: Record<string, string> = {};
   const darkHighContrast: Record<string, string> = {};
-  const darkHighContrastElevated: Record<string, string> = {};
   const darkNowPlaying: Record<string, string> = {};
 
   const recordRule = (rule: Rule, target: Record<string, string>) => {
@@ -114,18 +110,10 @@ function collectDecls(root: Container): {
     });
   };
 
-  const hasDarkElevatedSelector = (selector: string) =>
-    selector
-      .split(',')
-      .some(
-        (part) => part.trim() === '.dark [data-elevated]' || part.trim() === '.dark[data-elevated]'
-      );
-
   root.each((node) => {
     if (node.type === 'rule') {
       if (node.selector === ':root') recordRule(node, light);
       if (node.selector === '.dark') recordRule(node, dark);
-      if (hasDarkElevatedSelector(node.selector)) recordRule(node, darkElevated);
       if (node.selector === '.dark.mh-np') recordRule(node, darkNowPlaying);
     } else if (node.type === 'atrule') {
       const atRule = node as AtRule;
@@ -135,22 +123,17 @@ function collectDecls(root: Container): {
             recordRule(child, lightHighContrast);
           } else if (child.type === 'rule' && child.selector === '.dark') {
             recordRule(child, darkHighContrast);
-          } else if (child.type === 'rule' && hasDarkElevatedSelector(child.selector)) {
-            recordRule(child, darkHighContrastElevated);
           }
         });
       }
     }
   });
 
-  const resolvedDarkHighContrast = { ...dark, ...darkHighContrast };
   return {
     light,
     dark,
-    darkElevated: { ...dark, ...darkElevated },
     lightHighContrast: { ...light, ...lightHighContrast },
-    darkHighContrast: resolvedDarkHighContrast,
-    darkHighContrastElevated: { ...resolvedDarkHighContrast, ...darkHighContrastElevated },
+    darkHighContrast: { ...dark, ...darkHighContrast },
     darkNowPlaying: { ...dark, ...darkNowPlaying }
   };
 }
@@ -196,39 +179,38 @@ describe('muted foreground token contrast on surfaces and fills (WCAG 2.2 SC 1.4
   });
 
   it.each([
-    ['light', tokens.light, tokens.light],
-    ['dark', tokens.dark, tokens.darkElevated],
-    ['light prefers-contrast: more', tokens.lightHighContrast, tokens.lightHighContrast],
-    ['dark prefers-contrast: more', tokens.darkHighContrast, tokens.darkHighContrastElevated]
+    ['light', tokens.light],
+    ['dark', tokens.dark],
+    ['light prefers-contrast: more', tokens.lightHighContrast],
+    ['dark prefers-contrast: more', tokens.darkHighContrast]
   ])(
     'clears 4.5:1 for --muted-foreground-dim on base surfaces, elevated surfaces, and --accent hover fills in %s',
-    (label, baseTokens, elevatedTokens) => {
-      const baseDimFg = toOpaqueRgb(baseTokens['--muted-foreground-dim']);
-      const elevatedDimFg = toOpaqueRgb(elevatedTokens['--muted-foreground-dim']);
+    (label, themeTokens) => {
+      const dimFg = toOpaqueRgb(themeTokens['--muted-foreground-dim']);
 
       for (const surface of BASE_SURFACES) {
-        const surfaceRgb = toOpaqueRgb(baseTokens[surface]);
+        const surfaceRgb = toOpaqueRgb(themeTokens[surface]);
         expect(
-          contrastRatio(baseDimFg, surfaceRgb),
+          contrastRatio(dimFg, surfaceRgb),
           `${label}: --muted-foreground-dim on ${surface}`
         ).toBeGreaterThanOrEqual(4.5);
 
-        const accentBg = compositeOver(parseColor(baseTokens['--accent']), surfaceRgb);
+        const accentBg = compositeOver(parseColor(themeTokens['--accent']), surfaceRgb);
         expect(
-          contrastRatio(baseDimFg, accentBg),
+          contrastRatio(dimFg, accentBg),
           `${label}: --muted-foreground-dim on --accent over ${surface}`
         ).toBeGreaterThanOrEqual(4.5);
       }
 
       for (const surface of ELEVATED_SURFACES) {
-        const surfaceRgb = toOpaqueRgb(elevatedTokens[surface]);
+        const surfaceRgb = toOpaqueRgb(themeTokens[surface]);
         expect(
-          contrastRatio(elevatedDimFg, surfaceRgb),
+          contrastRatio(dimFg, surfaceRgb),
           `${label}: elevated --muted-foreground-dim on ${surface}`
         ).toBeGreaterThanOrEqual(4.5);
       }
 
-      expect(baseTokens['--muted-foreground-dim']).not.toBe(baseTokens['--muted-foreground']);
+      expect(themeTokens['--muted-foreground-dim']).not.toBe(themeTokens['--muted-foreground']);
     }
   );
 

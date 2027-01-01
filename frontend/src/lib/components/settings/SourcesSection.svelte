@@ -28,8 +28,7 @@
     fetchAndCacheStagedPreview,
     fetchAndCacheStagedStatus,
     fetchAndCacheSyncStatus,
-    hasUnsettledSourcesEndpoints,
-    syncSourcesLoadedFlag
+    hasUnsettledSourcesEndpoints
   } from '#lib/components/settings/section-cache-loaders.ts';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -45,12 +44,7 @@
     startStagedSourceRelease,
     sync,
     updateSettings,
-    type SoulseekStatus,
-    type SpotifyCredentialsResponse,
-    type SpotifyStatusResponse,
-    type StagedSourceReleasePreview,
-    type StagedSourceReleaseSnapshot,
-    type SyncStatus
+    type StagedSourceReleaseSnapshot
   } from '#lib/api-client.ts';
   import { formatDate, formatFileSize } from '#lib/formatters.ts';
   import { spotifyLoginNotice } from '#lib/spotify-login.ts';
@@ -70,24 +64,34 @@
   const SUMMARY =
     'text-primary relative w-fit cursor-pointer py-2 select-none after:absolute after:inset-x-0 after:-inset-y-[5px]';
 
+  // The answers live in the settings state, so they outlast this section.
+  const sources = untrack(() => settingsState.sources);
+  const {
+    soulseekStatus,
+    soulseekLoaded,
+    soulseekFailed,
+    syncStatus,
+    syncLoaded,
+    syncFailed,
+    savedCredentials,
+    spotifyCredentialsLoaded,
+    spotifyCredentialsFailed,
+    spotifyStatus,
+    spotifyStatusLoaded,
+    spotifyStatusFailed,
+    stagedPreview,
+    stagedPreviewLoaded,
+    stagedPreviewFailed,
+    stagedSnapshot,
+    stagedStatusFailed
+  } = $derived(sources);
+
   // ── section loading state ──────────────────────────────────────────────────────
-  let isLoading = $state(untrack(() => hasUnsettledSourcesEndpoints(settingsState.sources)));
+  let isLoading = $state(untrack(() => hasUnsettledSourcesEndpoints(sources)));
 
   // ── soulseek & sync status (admin-only, read-only) ────────────────────────────
-  let soulseekStatus = $state<SoulseekStatus | null>(
-    untrack(() => settingsState.sources.soulseekStatus)
-  );
-  let soulseekLoaded = $state(
-    untrack(() => settingsState.sources.loaded || settingsState.sources.soulseekLoaded)
-  );
-  let soulseekFailed = $state(untrack(() => settingsState.sources.soulseekFailed));
   let soulseekRetrying = $state(false);
 
-  let syncStatus = $state<SyncStatus | null>(untrack(() => settingsState.sources.syncStatus));
-  let syncLoaded = $state(
-    untrack(() => settingsState.sources.loaded || settingsState.sources.syncLoaded)
-  );
-  let syncFailed = $state(untrack(() => settingsState.sources.syncFailed));
   let syncRetrying = $state(false);
 
   const soulseekValue = $derived.by(() => {
@@ -105,22 +109,6 @@
   const drafts = untrack(() => settingsState.drafts);
   let isSaving = $state(false);
   let showSecret = $state(false);
-  let savedCredentials = $state<SpotifyCredentialsResponse | null>(
-    untrack(() => settingsState.sources.savedCredentials)
-  );
-  let spotifyCredentialsLoaded = $state(
-    untrack(() => settingsState.sources.loaded || settingsState.sources.spotifyCredentialsLoaded)
-  );
-  let spotifyCredentialsFailed = $state(
-    untrack(() => settingsState.sources.spotifyCredentialsFailed)
-  );
-  let spotifyStatus = $state<SpotifyStatusResponse | null>(
-    untrack(() => settingsState.sources.spotifyStatus)
-  );
-  let spotifyStatusLoaded = $state(
-    untrack(() => settingsState.sources.loaded || settingsState.sources.spotifyStatusLoaded)
-  );
-  let spotifyStatusFailed = $state(untrack(() => settingsState.sources.spotifyStatusFailed));
   let spotifyRetrying = $state(false);
   const spotifyFailed = $derived(spotifyCredentialsFailed || spotifyStatusFailed);
   const spotifyLoaded = $derived(spotifyCredentialsLoaded && spotifyStatusLoaded);
@@ -133,16 +121,7 @@
   // ── staged-source release ─────────────────────────────────────────────────────
   // Downloads are copied into the library; once verified, the staged copy is dead weight.
   // Toggle = hourly sweep; "Release now" = one immediate run with progress.
-  let stagedPreview = $state<StagedSourceReleasePreview | null>(
-    untrack(() => settingsState.sources.stagedPreview)
-  );
-  let stagedPreviewLoaded = $state(untrack(() => settingsState.sources.stagedPreviewLoaded));
-  let stagedPreviewFailed = $state(untrack(() => settingsState.sources.stagedPreviewFailed));
   let stagedPreviewLoading = $state(false);
-  let stagedSnapshot = $state<StagedSourceReleaseSnapshot | null>(
-    untrack(() => settingsState.sources.stagedSnapshot)
-  );
-  let stagedStatusFailed = $state(untrack(() => settingsState.sources.stagedStatusFailed));
   let stagedStatusRetrying = $state(false);
   let stagedToggleBusy = $state(false);
   let stagedToggleError = $state<string | null>(null);
@@ -160,38 +139,13 @@
   );
 
   async function loadSpotifyCredentials(isCancelled?: () => boolean): Promise<void> {
-    const ok = await fetchAndCacheSpotifyCredentials(
-      settingsState.sources,
-      fetchSpotifyCredentials,
-      isCancelled
-    );
-    if (isCancelled?.()) return;
-    if (ok) {
-      savedCredentials = settingsState.sources.savedCredentials;
-      spotifyCredentialsLoaded = true;
-      spotifyCredentialsFailed = false;
-      if (savedCredentials?.clientId && !drafts.clientId) {
-        drafts.clientId = savedCredentials.clientId;
-      }
-    } else {
-      spotifyCredentialsFailed = settingsState.sources.spotifyCredentialsFailed;
-    }
+    const ok = await fetchAndCacheSpotifyCredentials(sources, fetchSpotifyCredentials, isCancelled);
+    const clientId = sources.savedCredentials?.clientId;
+    if (ok && !isCancelled?.() && clientId && !drafts.clientId) drafts.clientId = clientId;
   }
 
   async function loadSpotifyStatus(isCancelled?: () => boolean): Promise<void> {
-    const ok = await fetchAndCacheSpotifyStatus(
-      settingsState.sources,
-      fetchSpotifyStatus,
-      isCancelled
-    );
-    if (isCancelled?.()) return;
-    if (ok) {
-      spotifyStatus = settingsState.sources.spotifyStatus;
-      spotifyStatusLoaded = true;
-      spotifyStatusFailed = false;
-    } else {
-      spotifyStatusFailed = settingsState.sources.spotifyStatusFailed;
-    }
+    await fetchAndCacheSpotifyStatus(sources, fetchSpotifyStatus, isCancelled);
   }
 
   async function retrySpotify() {
@@ -206,25 +160,13 @@
         tasks.push(loadSpotifyStatus());
       }
       await Promise.all(tasks);
-      syncSourcesLoadedFlag(settingsState.sources);
     } finally {
       spotifyRetrying = false;
     }
   }
 
   async function loadStagedStatus(isCancelled?: () => boolean): Promise<void> {
-    const ok = await fetchAndCacheStagedStatus(
-      settingsState.sources,
-      fetchStagedSourceStatus,
-      isCancelled
-    );
-    if (isCancelled?.()) return;
-    if (ok) {
-      stagedSnapshot = settingsState.sources.stagedSnapshot;
-      stagedStatusFailed = false;
-    } else {
-      stagedStatusFailed = settingsState.sources.stagedStatusFailed;
-    }
+    await fetchAndCacheStagedStatus(sources, fetchStagedSourceStatus, isCancelled);
   }
 
   async function retryStagedStatus() {
@@ -232,26 +174,13 @@
     stagedStatusRetrying = true;
     try {
       await loadStagedStatus();
-      syncSourcesLoadedFlag(settingsState.sources);
     } finally {
       stagedStatusRetrying = false;
     }
   }
 
   async function loadSoulseekStatus(isCancelled?: () => boolean): Promise<void> {
-    const ok = await fetchAndCacheSoulseekStatus(
-      settingsState.sources,
-      () => soulseek.getStatus(),
-      isCancelled
-    );
-    if (isCancelled?.()) return;
-    if (ok) {
-      soulseekStatus = settingsState.sources.soulseekStatus;
-      soulseekLoaded = true;
-      soulseekFailed = false;
-    } else {
-      soulseekFailed = settingsState.sources.soulseekFailed;
-    }
+    await fetchAndCacheSoulseekStatus(sources, () => soulseek.getStatus(), isCancelled);
   }
 
   async function retrySoulseek() {
@@ -259,26 +188,13 @@
     soulseekRetrying = true;
     try {
       await loadSoulseekStatus();
-      syncSourcesLoadedFlag(settingsState.sources);
     } finally {
       soulseekRetrying = false;
     }
   }
 
   async function loadSyncStatus(isCancelled?: () => boolean): Promise<void> {
-    const ok = await fetchAndCacheSyncStatus(
-      settingsState.sources,
-      () => sync.getStatus(),
-      isCancelled
-    );
-    if (isCancelled?.()) return;
-    if (ok) {
-      syncStatus = settingsState.sources.syncStatus;
-      syncLoaded = true;
-      syncFailed = false;
-    } else {
-      syncFailed = settingsState.sources.syncFailed;
-    }
+    await fetchAndCacheSyncStatus(sources, () => sync.getStatus(), isCancelled);
   }
 
   async function retrySync() {
@@ -286,7 +202,6 @@
     syncRetrying = true;
     try {
       await loadSyncStatus();
-      syncSourcesLoadedFlag(settingsState.sources);
     } finally {
       syncRetrying = false;
     }
@@ -296,52 +211,44 @@
     if (stagedPreviewLoading) return;
     stagedPreviewLoading = true;
     try {
-      const ok = await fetchAndCacheStagedPreview(settingsState.sources, fetchStagedSourcePreview);
-      if (ok) {
-        stagedPreview = settingsState.sources.stagedPreview;
-        stagedPreviewLoaded = true;
-        stagedPreviewFailed = false;
-      } else {
-        stagedPreviewFailed = settingsState.sources.stagedPreviewFailed;
-      }
+      await fetchAndCacheStagedPreview(sources, fetchStagedSourcePreview);
     } finally {
       stagedPreviewLoading = false;
     }
   }
 
+  // Runs once per visit: the answers it stores must not start it again.
   $effect(() => {
-    if (!hasUnsettledSourcesEndpoints(settingsState.sources)) {
+    if (!untrack(() => hasUnsettledSourcesEndpoints(sources))) {
       isLoading = false;
       return;
     }
     let cancelled = false;
     const isCancelled = () => cancelled;
-    void (async () => {
+    void untrack(async () => {
       isLoading = true;
       try {
-        const s = settingsState.sources;
-        const tasks: Promise<unknown>[] = [untrack(() => settingsState.ensureSettings(true))];
-        if (!s.spotifyCredentialsLoaded && !s.spotifyCredentialsFailed) {
+        const tasks: Promise<unknown>[] = [settingsState.ensureSettings(true)];
+        if (!sources.spotifyCredentialsLoaded && !sources.spotifyCredentialsFailed) {
           tasks.push(loadSpotifyCredentials(isCancelled));
         }
-        if (!s.spotifyStatusLoaded && !s.spotifyStatusFailed) {
+        if (!sources.spotifyStatusLoaded && !sources.spotifyStatusFailed) {
           tasks.push(loadSpotifyStatus(isCancelled));
         }
-        if (!s.stagedStatusLoaded && !s.stagedStatusFailed) {
+        if (!sources.stagedStatusLoaded && !sources.stagedStatusFailed) {
           tasks.push(loadStagedStatus(isCancelled));
         }
-        if (!s.soulseekLoaded && !s.soulseekFailed) {
+        if (!sources.soulseekLoaded && !sources.soulseekFailed) {
           tasks.push(loadSoulseekStatus(isCancelled));
         }
-        if (!s.syncLoaded && !s.syncFailed) {
+        if (!sources.syncLoaded && !sources.syncFailed) {
           tasks.push(loadSyncStatus(isCancelled));
         }
         await Promise.all(tasks);
-        if (!cancelled) syncSourcesLoadedFlag(settingsState.sources);
       } finally {
         if (!cancelled) isLoading = false;
       }
-    })();
+    });
     return () => {
       cancelled = true;
     };
@@ -367,8 +274,7 @@
       try {
         const snap = await fetchStagedSourceStatus();
         if (cancelled) return;
-        stagedSnapshot = snap;
-        settingsState.sources.stagedSnapshot = snap;
+        sources.stagedSnapshot = snap;
         if (snap.status !== 'running') void refreshStagedPreview();
       } catch {
         // keep polling on transient errors
@@ -386,17 +292,14 @@
     const snapshot = stagedSnapshot;
     if (isLoading) return;
     const status = snapshot?.status ?? 'idle';
-    if (
-      settingsState.sources.stagedSeen !== null &&
-      status !== settingsState.sources.stagedSeen &&
-      snapshot
-    ) {
+    const seen = untrack(() => sources.stagedSeen);
+    if (seen !== null && status !== seen && snapshot) {
       const msg = releaseAnnouncement(snapshot);
       if (msg) {
         liveAnnouncer.announce(msg, { politeness: 'polite', channel: 'settings-status' });
       }
     }
-    settingsState.sources.stagedSeen = status;
+    sources.stagedSeen = status;
   });
 
   async function onToggleReleaseStagedSources(next: boolean) {
@@ -453,12 +356,9 @@
       bytesReclaimed: 0,
       error: null
     };
-    stagedSnapshot = runningSnapshot;
-    stagedStatusFailed = false;
-    settingsState.sources.stagedSnapshot = runningSnapshot;
-    settingsState.sources.stagedStatusLoaded = true;
-    settingsState.sources.stagedStatusFailed = false;
-    syncSourcesLoadedFlag(settingsState.sources);
+    sources.stagedSnapshot = runningSnapshot;
+    sources.stagedStatusLoaded = true;
+    sources.stagedStatusFailed = false;
   }
 
   async function handleSaveCredentials() {
@@ -471,13 +371,9 @@
     try {
       await saveSpotifyCredentials(drafts.clientId.trim(), drafts.clientSecret.trim());
       saveResult = { success: true, message: 'Spotify credentials saved.' };
-      savedCredentials = { clientId: drafts.clientId.trim(), hasClientSecret: true };
-      spotifyCredentialsLoaded = true;
-      spotifyCredentialsFailed = false;
-      settingsState.sources.savedCredentials = savedCredentials;
-      settingsState.sources.spotifyCredentialsLoaded = true;
-      settingsState.sources.spotifyCredentialsFailed = false;
-      syncSourcesLoadedFlag(settingsState.sources);
+      sources.savedCredentials = { clientId: drafts.clientId.trim(), hasClientSecret: true };
+      sources.spotifyCredentialsLoaded = true;
+      sources.spotifyCredentialsFailed = false;
       drafts.clientSecret = '';
       void settingsState.refreshProviderModules();
     } catch (err) {
@@ -506,17 +402,16 @@
     spotifyError = null;
     try {
       await disconnectSpotify();
-      spotifyStatus = spotifyStatus
+      sources.spotifyStatus = sources.spotifyStatus
         ? {
-            ...spotifyStatus,
+            ...sources.spotifyStatus,
             connected: false,
             connectedAt: null,
             reconnectNeeded: false,
             loginExpiresAt: null,
             loginExpiresSoon: false
           }
-        : spotifyStatus;
-      settingsState.sources.spotifyStatus = spotifyStatus;
+        : null;
     } catch (err) {
       spotifyError = err instanceof Error ? err.message : 'Could not disconnect Spotify.';
     }

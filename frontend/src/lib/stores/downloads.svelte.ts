@@ -8,6 +8,7 @@ import { createSubscriber } from 'svelte/reactivity';
 import { coverThumbUrl, toPlayerSong } from '#lib/media-urls.ts';
 import type { ApiSong } from '#lib/api/songs.ts';
 import { formatOf, transcodedStreamUrl } from '#lib/audio-formats.ts';
+import { collectionStatus, type DownloadStatus } from '#lib/download-status.ts';
 import { DOWNLOAD_QUALITY_STORAGE_KEY, readDownloadQuality } from '#lib/download-quality.ts';
 import {
   canRetryFailedDownloads,
@@ -35,14 +36,7 @@ import type { StreamQuality } from '#lib/playback-quality.ts';
 import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
 
 export { PICKED_COLLECTION_ID };
-
-export type DownloadStatus =
-  | { kind: 'none' }
-  /** Some songs are on their way. */
-  | { kind: 'working'; ready: number; total: number }
-  /** Nothing is on its way, and some songs are not here: failed, or added to the list since. */
-  | { kind: 'partial'; ready: number; total: number }
-  | { kind: 'ready' };
+export type { DownloadStatus };
 
 /** Where songs downloaded one by one are kept together. */
 const PICKED: DownloadCollection = {
@@ -546,19 +540,7 @@ export const downloadsStore = {
 
   /** How much of the list behind `collectionId`, as it is now, is on the phone. */
   statusOf(collectionId: string, songs: readonly ApiSong[]): DownloadStatus {
-    const kept = library.collections.find((collection) => collection.id === collectionId);
-    if (!kept) return { kind: 'none' };
-    const named = new Set(kept.songIds);
-    let ready = 0;
-    let waiting = 0;
-    for (const { id } of songs) {
-      const state = named.has(id) ? library.songs.get(id)?.state : undefined;
-      if (state === 'ready') ready += 1;
-      else if (state === 'waiting') waiting += 1;
-    }
-    const total = songs.length;
-    if (waiting > 0) return { kind: 'working', ready, total };
-    return ready === total ? { kind: 'ready' } : { kind: 'partial', ready, total };
+    return collectionStatus(library, collectionId, songs);
   },
 
   /** Keep exactly these songs as `collection`. Again for a changed list, or to retry. */

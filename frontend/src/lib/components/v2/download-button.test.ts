@@ -1,7 +1,7 @@
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSong } from '#lib/api-client.ts';
-import { DOWNLOAD_RING_CIRCUMFERENCE } from '#lib/download-status.ts';
+import { DOWNLOAD_RING_CIRCUMFERENCE, collectionStatus } from '#lib/download-status.ts';
 import type { DownloadFailure, DownloadLibrary } from '#lib/native/downloads.ts';
 
 let mockLibrary: DownloadLibrary = {
@@ -28,23 +28,8 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
       return mockLibrary;
     },
     sizeOf: () => 184_000_000,
-    statusOf: (collectionId: string, songs: readonly ApiSong[]) => {
-      const kept = mockLibrary.collections.find((c) => c.id === collectionId);
-      if (!kept) return { kind: 'none' as const };
-      const named = new Set(kept.songIds);
-      let ready = 0;
-      let waiting = 0;
-      for (const { id } of songs) {
-        const state = named.has(id) ? mockLibrary.songs.get(id)?.state : undefined;
-        if (state === 'ready') ready += 1;
-        else if (state === 'waiting') waiting += 1;
-      }
-      const total = songs.length;
-      if (waiting > 0) return { kind: 'working' as const, ready, total };
-      return ready === total
-        ? { kind: 'ready' as const }
-        : { kind: 'partial' as const, ready, total };
-    },
+    statusOf: (collectionId: string, songs: readonly ApiSong[]) =>
+      collectionStatus(mockLibrary, collectionId, songs),
     keep: vi.fn(),
     remove: vi.fn(),
     removeSong: vi.fn(),

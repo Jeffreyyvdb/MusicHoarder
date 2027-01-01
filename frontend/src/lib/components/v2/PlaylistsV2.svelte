@@ -10,7 +10,7 @@
   import OfflineSongsCard from './OfflineSongsCard.svelte';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import NewPlaylistSheet from '#lib/components/v2/NewPlaylistSheet.svelte';
   import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
   import type { LibraryPlaylist, SmartPlaylistRules } from '#lib/api/playlists.ts';
   import { isSmart, isSynced, playlistSubtitle } from '#lib/playlists.ts';
@@ -84,11 +84,6 @@
         : null
       : `${total} ${total === 1 ? 'playlist' : 'playlists'}`
   );
-
-  async function createPlaylist(name: string) {
-    const playlist = await playlistsStore.create(name);
-    void goto(`/playlists/${playlist.id}`);
-  }
 
   async function createSmartPlaylist(name: string, rules: SmartPlaylistRules) {
     const playlist = await playlistsStore.createSmart(name, rules);
@@ -269,12 +264,7 @@
   </div>
 </ScrollArea>
 
-<PlaylistNameSheet
-  bind:open={newOpen}
-  title="New Playlist"
-  actionLabel="Create"
-  onsubmit={createPlaylist}
-/>
+<NewPlaylistSheet bind:open={newOpen} />
 
 <SmartPlaylistBuilderSheet
   bind:open={smartOpen}
