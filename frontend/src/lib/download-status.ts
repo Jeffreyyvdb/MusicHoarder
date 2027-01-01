@@ -310,3 +310,32 @@ export function downloadRingMetrics(
     dashOffset: DOWNLOAD_RING_CIRCUMFERENCE * (1 - progress)
   };
 }
+
+export type DownloadStatus =
+  | { kind: 'none' }
+  /** Some songs are on their way. */
+  | { kind: 'working'; ready: number; total: number }
+  /** Nothing is on its way, and some songs are not here: failed, or added to the list since. */
+  | { kind: 'partial'; ready: number; total: number }
+  | { kind: 'ready' };
+
+/** How much of the list behind `collectionId`, as it is now, is on the phone. */
+export function collectionStatus(
+  library: Pick<DownloadLibrary, 'collections' | 'songs'>,
+  collectionId: string,
+  songs: readonly { id: number }[]
+): DownloadStatus {
+  const kept = library.collections.find((collection) => collection.id === collectionId);
+  if (!kept) return { kind: 'none' };
+  const named = new Set(kept.songIds);
+  let ready = 0;
+  let waiting = 0;
+  for (const { id } of songs) {
+    const state = named.has(id) ? library.songs.get(id)?.state : undefined;
+    if (state === 'ready') ready += 1;
+    else if (state === 'waiting') waiting += 1;
+  }
+  const total = songs.length;
+  if (waiting > 0) return { kind: 'working', ready, total };
+  return ready === total ? { kind: 'ready' } : { kind: 'partial', ready, total };
+}

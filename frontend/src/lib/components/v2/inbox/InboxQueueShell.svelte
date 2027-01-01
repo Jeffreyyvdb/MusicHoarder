@@ -1,6 +1,7 @@
 <script lang="ts">
+  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { untrack, type Snippet } from 'svelte';
-  import { ChevronUp, ChevronDown } from '@lucide/svelte';
+  import { ChevronUp, ChevronDown, RefreshCw } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -24,6 +25,8 @@
     showDesktopStates: boolean;
     refreshError?: string | null;
     refreshing?: boolean;
+    /** Offers Refresh in the page's menu and toolbar, named this for the toolbar's icon button. */
+    refreshLabel?: string;
     onRetryRefresh?: () => void | Promise<void>;
     onDismissRefreshError?: () => void;
     compactListClass?: string;
@@ -56,6 +59,7 @@
     showDesktopStates,
     refreshError = null,
     refreshing = false,
+    refreshLabel,
     onRetryRefresh,
     onDismissRefreshError,
     compactListClass,
@@ -96,6 +100,26 @@
     selection.onRowClick(event, id);
   }
 </script>
+
+{#snippet refreshItem()}
+  <DropdownMenu.Item disabled={refreshing} onSelect={() => void onRetryRefresh?.()}>
+    <RefreshCw class={cn(refreshing && 'animate-spin')} /> Refresh
+  </DropdownMenu.Item>
+{/snippet}
+
+{#snippet refreshAction()}
+  <Button
+    variant="ghost"
+    size="icon"
+    aria-label={refreshLabel}
+    title="Refresh"
+    data-queue-fallback=""
+    busy={refreshing}
+    onclick={() => void onRetryRefresh?.()}
+  >
+    <RefreshCw class={cn(refreshing && 'animate-spin')} />
+  </Button>
+{/snippet}
 
 {#snippet chevrons()}
   <Button
@@ -157,7 +181,11 @@
         class={cn('min-h-0 flex-1', compactListClass)}
         viewportClass="overscroll-contain"
       >
-        <PageToolbarV2 {title} {meta} more={compactListMore} />
+        <PageToolbarV2
+          {title}
+          {meta}
+          more={compactListMore ?? (refreshLabel ? refreshItem : undefined)}
+        />
         {#if refreshError && onRetryRefresh && onDismissRefreshError}
           <div class="px-4 pb-2">
             <InboxRefreshErrorBanner
@@ -180,7 +208,11 @@
 {:else}
   <!-- ── Desktop: list pane + detail pane ─────────────────────────────────────────── -->
   <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
-    <PageToolbarV2 {title} {meta} actions={desktopActions} />
+    <PageToolbarV2
+      {title}
+      {meta}
+      actions={desktopActions ?? (refreshLabel ? refreshAction : undefined)}
+    />
     {#if refreshError && onRetryRefresh && onDismissRefreshError}
       <div class="border-separator bg-background border-b px-4 py-2">
         <InboxRefreshErrorBanner

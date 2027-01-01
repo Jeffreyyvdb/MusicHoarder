@@ -1,5 +1,5 @@
+import { ApiError, isPermissionError } from '#lib/api/core.ts';
 import type {
-  ApiError as ApiErrorClass,
   RecheckLyricsResponse,
   TrackLyricsResponse,
   VerifyLyricsTimingResponse
@@ -15,9 +15,6 @@ export type LyricsDocApi = {
   fetchTrackLyrics: (trackId: number) => Promise<TrackLyricsResponse>;
   recheckSongLyrics: (songId: number) => Promise<RecheckLyricsResponse>;
   verifyLyricsTiming: (songId: number) => Promise<VerifyLyricsTimingResponse>;
-  /** Real api-client error helpers, attached lazily so share routes keep api-client out of their static graph. */
-  ApiError?: typeof ApiErrorClass;
-  isPermissionError?: (err: unknown) => boolean;
 };
 
 export type RecheckLyricsOutcome =
@@ -26,46 +23,15 @@ export type RecheckLyricsOutcome =
   | { status: 'skipped' }
   | { status: 'error'; message: string; retryable: boolean };
 
-const PERMISSION_CODES = new Set([
-  'demo_read_only',
-  'member_write_denied',
-  'capability_required',
-  'admin_required'
-]);
-
 const GENERIC_RECHECK_ERROR = 'Could not search for lyrics right now.';
 const RELOAD_RECHECK_ERROR = 'Lyrics were found, but they could not be loaded right now.';
 
-type ApiErrorLike = Error & { status: number; code: string | null };
-
-function asApiError(err: unknown, api: LyricsDocApi | null): ApiErrorLike | null {
-  if (api?.ApiError) {
-    return err instanceof api.ApiError ? err : null;
-  }
-  if (
-    err instanceof Error &&
-    err.name === 'ApiError' &&
-    typeof (err as { status?: unknown }).status === 'number'
-  ) {
-    return err as ApiErrorLike;
-  }
-  return null;
-}
-
-function checkPermissionError(err: unknown, api: LyricsDocApi | null): boolean {
-  if (api?.isPermissionError) return api.isPermissionError(err);
-  const apiErr = asApiError(err, api);
-  if (!apiErr) return false;
-  return apiErr.status === 403 || (apiErr.code != null && PERMISSION_CODES.has(apiErr.code));
-}
-
 function classifyRecheckError(
   err: unknown,
-  api: LyricsDocApi | null,
   updatedOnServer: boolean
 ): { message: string; retryable: boolean } {
-  const apiErr = asApiError(err, api);
-  if (checkPermissionError(err, api)) {
+  const apiErr = err instanceof ApiError ? err : null;
+  if (isPermissionError(err)) {
     const message = apiErr?.message.trim() || 'You do not have permission to search for lyrics.';
     return { message, retryable: false };
   }
@@ -90,9 +56,7 @@ function loadRealApi(): Promise<LyricsDocApi> {
   realApiPromise ??= import('#lib/api-client.ts').then(
     (mod) => {
       cachedRealApi = {
-        ApiError: mod.ApiError,
         fetchTrackLyrics: mod.fetchTrackLyrics,
-        isPermissionError: mod.isPermissionError,
         recheckSongLyrics: mod.recheckSongLyrics,
         verifyLyricsTiming: mod.verifyLyricsTiming
       };
@@ -365,10 +329,9 @@ export function createLyricsDoc(opts: {
       recheckState = 'checking';
       recheckError = null;
       recheckRetryable = false;
-      let api: LyricsDocApi | null = injectedApi ?? cachedRealApi;
       let updatedOnServer = false;
       try {
-        api = await resolveApi();
+        const api = await resolveApi();
         const result = await api.recheckSongLyrics(songId);
         if (syncedForKey !== key || rechecks !== ticket) return { status: 'skipped' };
         if (!result.updated) {
@@ -387,7 +350,7 @@ export function createLyricsDoc(opts: {
         return { status: 'updated' };
       } catch (err: unknown) {
         if (syncedForKey !== key || rechecks !== ticket) return { status: 'skipped' };
-        const { message, retryable } = classifyRecheckError(err, api, updatedOnServer);
+        const { message, retryable } = classifyRecheckError(err, updatedOnServer);
         recheckState = 'error';
         recheckError = message;
         recheckRetryable = retryable;
