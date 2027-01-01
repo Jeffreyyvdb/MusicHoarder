@@ -101,11 +101,6 @@ export function dragDismiss(
 
   // ── Touch ────────────────────────────────────────────────────────────────────
 
-  function touchOf(list: TouchList, id: number): Touch | null {
-    for (const t of list) if (t.identifier === id) return t;
-    return null;
-  }
-
   function onTouchStart(e: TouchEvent): void {
     // A second finger is a pinch, not a pull. A gesture still held under one finger is a touch
     // whose end never reached us (its element left the page): this touch replaces it.
@@ -119,7 +114,7 @@ export function dragDismiss(
   function onTouchMove(e: TouchEvent): void {
     const g = gesture;
     if (!g || g.handle) return;
-    const touch = touchOf(e.changedTouches, g.id);
+    const touch = findTouch(e.changedTouches, g.id);
     if (!touch) return;
     const dx = touch.clientX - g.x0;
     const dy = touch.clientY - g.y0;
@@ -146,7 +141,7 @@ export function dragDismiss(
   function onTouchEnd(e: TouchEvent): void {
     const g = gesture;
     if (!g || g.handle) return;
-    const touch = touchOf(e.changedTouches, g.id);
+    const touch = findTouch(e.changedTouches, g.id);
     if (!touch) return;
     if (e.type === 'touchcancel') cancel();
     else release(g, touch.clientY, e.timeStamp);
@@ -228,4 +223,10 @@ export function dragDismiss(
       gesture = null;
     }
   };
+}
+
+/** Looks up a touch by its identifier in a TouchList. */
+export function findTouch(touches: TouchList, id: number): Touch | null {
+  for (const t of touches) if (t.identifier === id) return t;
+  return null;
 }

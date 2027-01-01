@@ -40,7 +40,6 @@ const SENDERS: Record<string, string | undefined> = {
 
 /** Calls whose path comes in as an argument: `METHOD` and the function that makes them. */
 const PATH_FROM_CALLER: Record<string, string[]> = {
-  triggerEnrichmentJob: ['POST /api/enrichment/scan'],
   startPurge: ['POST /api/enrichment/purge-post-fingerprint', 'POST /api/enrichment/purge-all']
 };
 

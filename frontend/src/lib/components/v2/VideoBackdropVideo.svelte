@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { getSongVideoStreamUrl } from '#lib/media-urls.ts';
   import { cropMatte } from '#lib/actions/crop-matte.ts';
@@ -18,8 +17,7 @@
     isCurrent,
     playback,
     blurred = false,
-    showing = $bindable(false),
-    scrim
+    showing = $bindable(false)
   }: {
     songId: number;
     video: VideoBackdropSource;
@@ -28,7 +26,6 @@
     playback?: SharePlaybackBridge;
     blurred?: boolean;
     showing?: boolean;
-    scrim: Snippet;
   } = $props();
 
   const player = $derived(playback ?? playerStore);
@@ -179,6 +176,8 @@
       onended={() => (videoEnded = true)}
       onerror={videoRetry.onError}
     ></video>
-    {@render scrim()}
+    <!-- Shared gradient scrim (no backdrop blur — it would mush the video) pinned to the
+         same contrast floor tokens as .np-dim in app.css. -->
+    <div class="mh-video-scrim pointer-events-none absolute inset-0" aria-hidden="true"></div>
   </div>
 {/if}

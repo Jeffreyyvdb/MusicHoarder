@@ -65,7 +65,6 @@ describe('formatTick', () => {
 
 describe('series geometry', () => {
   const panel = {
-    stacked: true,
     points: [
       { startUtc: '2026-11-25T00:00:00Z', values: [100, 50] },
       { startUtc: '2026-11-25T01:00:00Z', values: [300, 100] }
@@ -76,7 +75,6 @@ describe('series geometry', () => {
   it('uses the stack total, and the limit when it is higher', () => {
     expect(seriesMax(panel)).toBe(400);
     expect(seriesMax({ ...panel, limits: [{ label: 'x', value: 900, tone: 'bad' }] })).toBe(900);
-    expect(seriesMax({ ...panel, stacked: false })).toBe(350);
   });
 
   it('stacks from the baseline, drops zeros and caps the highest part', () => {

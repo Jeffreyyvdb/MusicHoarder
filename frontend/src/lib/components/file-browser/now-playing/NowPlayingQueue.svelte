@@ -104,23 +104,16 @@
    * Stable row keys while the queue changes under them: a song's id and which copy of it this is
    * (a song can be queued twice), so moving or removing one row does not rebuild the others.
    */
-  const keys = $derived.by(() => {
+  function occurrenceKeys(songs: readonly { id: number }[], prefix = ''): string[] {
     const seen = new Map<number, number>();
-    return upNext.map((song) => {
+    return songs.map((song) => {
       const n = seen.get(song.id) ?? 0;
       seen.set(song.id, n + 1);
-      return `${song.id}:${n}`;
+      return `${prefix}${song.id}:${n}`;
     });
-  });
-
-  const loopKeys = $derived.by(() => {
-    const seen = new Map<number, number>();
-    return repeatLoop.map((song) => {
-      const n = seen.get(song.id) ?? 0;
-      seen.set(song.id, n + 1);
-      return `loop:${song.id}:${n}`;
-    });
-  });
+  }
+  const keys = $derived(occurrenceKeys(upNext));
+  const loopKeys = $derived(occurrenceKeys(repeatLoop, 'loop:'));
 
   const allKeys = $derived([...keys, ...loopKeys]);
 

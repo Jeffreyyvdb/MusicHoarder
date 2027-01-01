@@ -55,10 +55,7 @@
         label: s.label,
         value: formatValue(panel.format, point.values[i] ?? 0)
       })),
-      total:
-        panel.stacked && panel.series.length > 1
-          ? formatValue(panel.format, columns[selected].total)
-          : null
+      total: panel.series.length > 1 ? formatValue(panel.format, columns[selected].total) : null
     };
   });
 
@@ -147,32 +144,20 @@
         <div class="absolute inset-0 flex items-end" style:gap="{gap}px" aria-hidden="true">
           {#each panel.points as point, p (point.startUtc)}
             <div class="flex h-full min-w-0 flex-1 items-end justify-center">
-              {#if panel.stacked}
-                <div
-                  class="flex w-full max-w-6 flex-col-reverse"
-                  style:height="{heightPct(columns[p].total, scale.top, 1.2)}%"
-                  style:gap="{count <= 48 ? 1 : 0}px"
-                >
-                  {#each columns[p].segments as segment (segment.series)}
-                    <div
-                      class={segment.top ? 'rounded-t-[3px]' : ''}
-                      style:flex="{segment.value} 1 0"
-                      style:min-height="1px"
-                      style:background-color={fills[segment.series]}
-                    ></div>
-                  {/each}
-                </div>
-              {:else}
-                <div class="flex h-full w-full max-w-6 items-end gap-px">
-                  {#each point.values as value, s (s)}
-                    <div
-                      class="min-w-0 flex-1 rounded-t-[3px]"
-                      style:height="{heightPct(value, scale.top, 1.2)}%"
-                      style:background-color={fills[s]}
-                    ></div>
-                  {/each}
-                </div>
-              {/if}
+              <div
+                class="flex w-full max-w-6 flex-col-reverse"
+                style:height="{heightPct(columns[p].total, scale.top, 1.2)}%"
+                style:gap="{count <= 48 ? 1 : 0}px"
+              >
+                {#each columns[p].segments as segment (segment.series)}
+                  <div
+                    class={segment.top ? 'rounded-t-[3px]' : ''}
+                    style:flex="{segment.value} 1 0"
+                    style:min-height="1px"
+                    style:background-color={fills[segment.series]}
+                  ></div>
+                {/each}
+              </div>
             </div>
           {/each}
         </div>

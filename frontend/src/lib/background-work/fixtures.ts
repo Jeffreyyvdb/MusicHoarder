@@ -53,7 +53,6 @@ function dailySeries(
     caption,
     bucket: 'day',
     format,
-    stacked: true,
     series,
     points: dayStarts(14).map((start, i) => {
       const day = base * (0.6 + wobble(seed + i) * 0.8) * (i === 13 ? 0.45 : 1);
@@ -259,7 +258,6 @@ function allowanceHours(): SeriesPanel {
     caption: 'The last 72 hours, by what the audio was for, against the hourly ceilings.',
     bucket: 'hour',
     format: 'duration',
-    stacked: true,
     series: ALLOWANCE_SERIES,
     points: hourStarts(72).map((start, i) => {
       const busy = wobble(i + 5) > 0.18 ? 1 : 0.1;
@@ -580,7 +578,6 @@ const videosDetail: BackgroundJobDetail = {
         'A song counts on the day of its latest search, so a day that was later searched again reads lower than it was.',
       bucket: 'day',
       format: 'count',
-      stacked: true,
       series: OUTCOME_SERIES,
       points: dayPoints(startOfUtcDay(NOW) - 29 * DAY, SEARCHES_PER_DAY.map(byOutcome)),
       limits: []
@@ -592,7 +589,6 @@ const videosDetail: BackgroundJobDetail = {
         'When each searched song is searched again, by what its last search found: a clip every 30 or 180 days, no clip every 7 or 120, nothing found on a back-off from 1 to 180. Searches already due are counted on today.',
       bucket: 'day',
       format: 'count',
-      stacked: true,
       series: OUTCOME_SERIES,
       points: dayPoints(startOfUtcDay(NOW), COMING_DUE),
       limits: []
@@ -712,7 +708,6 @@ const downloadsDetail: BackgroundJobDetail = {
         'A video counts on the day it was last fetched. A failed fetch carries no date, so failures are in the counts below, not on this chart.',
       bucket: 'day',
       format: 'count',
-      stacked: true,
       series: [
         { key: 'automatic', label: 'Downloaded automatically', tone: 'good' },
         { key: 'requested', label: 'Picked by a person', tone: 'good' }

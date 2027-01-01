@@ -16,6 +16,7 @@
   import { easeInOut, easeOut, prefersReducedMotion } from '#lib/motion.ts';
   import type { AlbumStatusInfo } from '#lib/api/album-status.ts';
   import type { AlbumSummary } from '#lib/api/songs.ts';
+  import { albumHref } from '#lib/library/last-played.ts';
   import { toPlayerSong } from '#lib/media-urls.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -24,23 +25,17 @@
   import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
   import { albumTileAccessibleName, badgeFor } from './album-tile-a11y.ts';
 
-  // Safe to server-render: everything interactive is opt-in and browser-only — the menu is off
-  // unless asked for, and the long-press action and the menu's DOM only exist in the browser.
+  // Safe to server-render: the long-press action and the menu's DOM only exist in the browser. A
+  // touch-and-hold (and right-click) menu on each tile has Play, Shuffle and Go to artist; its
+  // visible twin is the album page's own Play / Shuffle.
   type Props = {
     albums: AlbumSummary[];
-    /** href builder for an album card (keeps deep-linkable `?album=` URLs). */
-    hrefFor: (album: AlbumSummary) => string;
     /** Whether the underlying songs are still loading (controls the empty/skeleton copy). */
     isLoading?: boolean;
     /** Per-album provider-link status (keyed by `artistLower::titleLower`) for the corner badge. */
     statuses?: Map<string, AlbumStatusInfo>;
     /** `shelf`: one sideways-scrolling row (the Overview's shelves) instead of the wrapping grid. */
     layout?: 'grid' | 'shelf';
-    /**
-     * A touch-and-hold (and right-click) menu on each tile: Play, Shuffle, Go to artist. Its
-     * visible twin is the album page's own Play / Shuffle. Off by default.
-     */
-    menu?: boolean;
     /** Off on an artist's own view, where "Go to artist" would go nowhere. */
     showArtistLink?: boolean;
     /**
@@ -51,11 +46,9 @@
   };
   const {
     albums,
-    hrefFor,
     isLoading = false,
     statuses,
     layout = 'grid',
-    menu = false,
     showArtistLink = true,
     empty
   }: Props = $props();
@@ -74,7 +67,7 @@
       shuffle: shuffled ?? playerStore.shuffleFor(shuffleScope),
       source: {
         label: album.title,
-        href: `/library?album=${encodeURIComponent(album.key)}`,
+        href: albumHref(album),
         shuffleScope
       }
     });
@@ -197,7 +190,7 @@
   <div
     data-album-tile=""
     data-album-key={shelf ? undefined : album.key}
-    oncontextmenu={menu ? (e) => tileMenu.openFromContextMenu(e, album) : undefined}
+    oncontextmenu={(e) => tileMenu.openFromContextMenu(e, album)}
     class={cn(
       'group relative flex flex-col rounded-lg',
       shelf
@@ -207,7 +200,7 @@
     )}
   >
     <a
-      href={hrefFor(album)}
+      href={albumHref(album)}
       aria-label={albumTileAccessibleName(album, badge)}
       class="focus-visible:ring-ring flex flex-col rounded-lg after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
     >
@@ -228,8 +221,7 @@
         <div
           class="flex flex-col gap-2"
           use:longpress={{
-            onlongpress: (p) => tileMenu.openFromLongPress(album, p),
-            disabled: !menu
+            onlongpress: (p) => tileMenu.openFromLongPress(album, p)
           }}
         >
           <div class="relative">
@@ -269,14 +261,12 @@
           shelf ? 'inset-x-0 top-0' : 'inset-x-1 top-1'
         )}
       >
-        {#if menu}
-          <MoreActionsButton
-            label={`More actions for ${album.title}`}
-            expanded={tileMenu.open && tileMenu.item?.key === album.key}
-            onclick={(e) => tileMenu.openFromButton(e, album)}
-            class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
-          />
-        {/if}
+        <MoreActionsButton
+          label={`More actions for ${album.title}`}
+          expanded={tileMenu.open && tileMenu.item?.key === album.key}
+          onclick={(e) => tileMenu.openFromButton(e, album)}
+          class="pointer-events-auto absolute top-2 right-2 z-10 bg-black/55 text-white shadow-sm hover:bg-black/75 hover:text-white focus-visible:ring-offset-2"
+        />
         <button
           type="button"
           aria-label={`Play ${album.title}`}
@@ -337,39 +327,37 @@
   </div>
 {/if}
 
-{#if menu}
-  <LazyDropdownMenu bind:open={tileMenu.open}>
-    {#snippet content(DropdownMenu)}
-      <DropdownMenu.Content
-        customAnchor={tileMenu.anchor}
-        detached
-        side="bottom"
-        align="start"
-        class="w-60 pointer-coarse:w-72"
-        onCloseAutoFocus={tileMenu.restoreFocus}
-      >
-        {#if tileMenu.item}
-          {@const album = tileMenu.item}
-          <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
-          <DropdownMenu.Group>
-            <DropdownMenu.Item onSelect={() => playAlbum(album)}><Play /> Play</DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
-              <Shuffle /> Shuffle
-            </DropdownMenu.Item>
-          </DropdownMenu.Group>
-          {#if showArtistLink}
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item
-              onSelect={() => void goto(`/library?artist=${encodeURIComponent(album.artist)}`)}
-            >
-              <Mic2 /> Go to artist
-            </DropdownMenu.Item>
-          {/if}
+<LazyDropdownMenu bind:open={tileMenu.open}>
+  {#snippet content(DropdownMenu)}
+    <DropdownMenu.Content
+      customAnchor={tileMenu.anchor}
+      detached
+      side="bottom"
+      align="start"
+      class="w-60 pointer-coarse:w-72"
+      onCloseAutoFocus={tileMenu.restoreFocus}
+    >
+      {#if tileMenu.item}
+        {@const album = tileMenu.item}
+        <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
+        <DropdownMenu.Group>
+          <DropdownMenu.Item onSelect={() => playAlbum(album)}><Play /> Play</DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
+            <Shuffle /> Shuffle
+          </DropdownMenu.Item>
+        </DropdownMenu.Group>
+        {#if showArtistLink}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item
+            onSelect={() => void goto(`/library?artist=${encodeURIComponent(album.artist)}`)}
+          >
+            <Mic2 /> Go to artist
+          </DropdownMenu.Item>
         {/if}
-      </DropdownMenu.Content>
-    {/snippet}
-  </LazyDropdownMenu>
-{/if}
+      {/if}
+    </DropdownMenu.Content>
+  {/snippet}
+</LazyDropdownMenu>
 
 <style>
   /* Below-the-fold album tiles skip off-screen layout/paint; older browsers keep containment. */

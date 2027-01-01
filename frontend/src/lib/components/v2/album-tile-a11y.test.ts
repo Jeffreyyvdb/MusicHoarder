@@ -118,8 +118,7 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     const rendered = render(LibraryAlbumsGridV2, {
       props: {
         albums: [normal, wrong, localOnly, multiEdition, combined],
-        statuses,
-        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+        statuses
       }
     });
 
@@ -159,8 +158,7 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     const rendered = render(LibraryAlbumsGridV2, {
       props: {
         albums: [...filler, deferredTile],
-        statuses,
-        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+        statuses
       }
     });
 
@@ -172,7 +170,7 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     expect(rendered.body).not.toContain('aria-label="Play Deep Cut"');
   });
 
-  it('renders More actions button on built tiles only when menu is enabled, in grid and shelf layouts', () => {
+  it('renders More actions button on built tiles only, in grid and shelf layouts', () => {
     const deferredTile = makeAlbum({
       key: 'deferred-37',
       title: 'Deep Cut',
@@ -182,9 +180,7 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
 
     const gridWithMenu = render(LibraryAlbumsGridV2, {
       props: {
-        albums: [...filler, deferredTile],
-        menu: true,
-        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+        albums: [...filler, deferredTile]
       }
     });
 
@@ -201,21 +197,10 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     expect(gridWithMenu.body).not.toMatch(/<a\b(?:(?!<\/a>)[\s\S])*<button/);
     expect(moreButtonMatch?.[0]).not.toContain('pointer-coarse:hidden');
 
-    const gridWithoutMenu = render(LibraryAlbumsGridV2, {
-      props: {
-        albums: [filler[0]],
-        menu: false,
-        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
-      }
-    });
-    expect(gridWithoutMenu.body).not.toContain('aria-label="More actions for Album 0"');
-
     const shelfWithMenu = render(LibraryAlbumsGridV2, {
       props: {
         albums: [deferredTile],
-        layout: 'shelf',
-        menu: true,
-        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
+        layout: 'shelf'
       }
     });
     expect(shelfWithMenu.body).toContain('aria-label="More actions for Deep Cut"');

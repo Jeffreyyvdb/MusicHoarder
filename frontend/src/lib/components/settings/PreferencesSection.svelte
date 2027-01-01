@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toastPushResult } from '#lib/push/push-toast.ts';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -97,13 +98,7 @@
         const result = await enablePush(userId);
         pushStatus = result;
         settingsState.account.pushStatus = result;
-        if (result === 'on') {
-          toast.success('Notifications are on');
-        } else if (result === 'denied') {
-          toast.error(`Notifications are blocked. ${unblockHint}`);
-        } else if (result === 'unavailable') {
-          toast.error('Notifications are turned off.');
-        }
+        toastPushResult(result);
       } else {
         await disablePush(userId);
         pushStatus = 'off';

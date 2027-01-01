@@ -47,7 +47,11 @@
   import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
   import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
-  import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
+  import {
+    captureActiveOpener,
+    pipelineOverlay,
+    type StageKey
+  } from '#lib/stores/pipeline-overlay.svelte.ts';
   import PipelineConfirmDialog from '#lib/components/pipeline/PipelineConfirmDialog.svelte';
   import {
     createPipelineConfirm,
@@ -376,15 +380,7 @@
     }
 
     if (st.count != null) lines.push({ label: 'Processed', value: st.count.toLocaleString() });
-    const rate =
-      st.id === 'scan'
-        ? rates.scan
-        : st.id === 'fingerprint'
-          ? rates.fingerprint
-          : st.id === 'match'
-            ? rates.enrich
-            : rates.build;
-    if (anyRunning && rate > 0) lines.push({ label: 'Throughput', value: `${rate.toFixed(1)}/s` });
+    if (st.rate != null) lines.push({ label: 'Throughput', value: `${st.rate.toFixed(1)}/s` });
     if (st.id === 'library' && inLibrary != null)
       lines.push({ label: 'In library', value: inLibrary.toLocaleString() });
     return lines;
@@ -412,14 +408,7 @@
 
   async function handleRescan() {
     if (rescanning) return;
-    const opener =
-      typeof document !== 'undefined' &&
-      typeof HTMLElement !== 'undefined' &&
-      document.activeElement instanceof HTMLElement &&
-      document.activeElement !== document.body &&
-      document.activeElement !== document.documentElement
-        ? document.activeElement
-        : null;
+    const opener = captureActiveOpener();
     rescanning = true;
     try {
       await runMutation(() => triggerEnrichmentScan(), {

@@ -46,7 +46,10 @@ vi.mock('#lib/api/enrichment.ts', async (importOriginal) => {
   };
 });
 
-vi.mock('#lib/stores/pipeline-overlay.svelte.ts', () => ({
+vi.mock('#lib/stores/pipeline-overlay.svelte.ts', async (importOriginal) => ({
+  captureActiveOpener: (
+    await importOriginal<typeof import('#lib/stores/pipeline-overlay.svelte.ts')>()
+  ).captureActiveOpener,
   pipelineOverlay: {
     setOpen: mocks.setPipelineOpen
   }

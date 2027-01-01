@@ -61,7 +61,6 @@ import {
   landedCommands,
   mayAutoResume,
   nowPlayingElsewhere,
-  playbackTransferAnnouncement,
   resolveAdoptQueue,
   sessionLine,
   sessionPlace,
@@ -402,8 +401,7 @@ function claiming(): boolean {
   return claimPending || adopting !== null;
 }
 
-function announceTransfer(statusLine: string | null): void {
-  const message = playbackTransferAnnouncement(statusLine);
+function announceTransfer(message: string | null): void {
   if (!message || message === lastAnnouncedTransfer) return;
   lastAnnouncedTransfer = message;
   liveAnnouncer.announce(message, {
@@ -444,7 +442,7 @@ function applySession(
   settleCommands();
   checkSuperseded();
   if (isInitialSnapshot) {
-    lastAnnouncedTransfer = mode === 'remote' ? playbackTransferAnnouncement(line) : null;
+    lastAnnouncedTransfer = mode === 'remote' ? line : null;
   } else if (transferringTo === null) {
     if (
       mode === 'remote' &&

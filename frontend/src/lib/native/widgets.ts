@@ -10,7 +10,7 @@
 import { coverThumbUrl } from '#lib/media-urls.ts';
 import type { AlbumSummary, ApiSong } from '#lib/api/songs.ts';
 import { albumHref, lastPlayedAlbums } from '#lib/library/last-played.ts';
-import { appPathname, nativePlugin } from './shell.ts';
+import { appPathname, nativePlugin, onTapMailbox } from './shell.ts';
 
 /** One album tile of the Last played widget. */
 export interface ShelfItem {
@@ -106,27 +106,8 @@ export function onLaunchAction(
 ): () => void {
   const plugin = nativePlugin('Widgets');
   if (!plugin) return () => {};
-  let stopped = false;
-  // The bridge offers no way to take a listener off, so a stopped one must not read the mailbox:
-  // the read is destructive, and the live subscription would lose the tap.
-  const pull = () => {
-    if (stopped) return;
-    plugin.call('takeLaunchAction').then(
-      (answer) => {
-        const action = parseLaunchAction((answer as { action?: unknown } | null)?.action, allowed);
-        if (action && !stopped) handle(action);
-      },
-      () => {}
-    );
-  };
-  const onVisible = () => {
-    if (document.visibilityState === 'visible') pull();
-  };
-  plugin.listen('launchAction', pull);
-  document.addEventListener('visibilitychange', onVisible);
-  pull();
-  return () => {
-    stopped = true;
-    document.removeEventListener('visibilitychange', onVisible);
-  };
+  return onTapMailbox(plugin, 'takeLaunchAction', 'launchAction', (answer) => {
+    const action = parseLaunchAction((answer as { action?: unknown } | null)?.action, allowed);
+    if (action) handle(action);
+  });
 }

@@ -1,3 +1,4 @@
+import { formatDayLabel } from '#lib/formatters.ts';
 import type { ReadonlyURL } from '$app/state';
 import type { ShareDailyPoint, ShareStatsRow } from '#lib/api-client.ts';
 
@@ -86,17 +87,7 @@ export function parseDay(day: string): Date {
 
 /** The chart's tooltip/axis name for a day: "Today", "Yesterday", "Tue 12 Aug". */
 export function dayLabel(day: string, now: Date = new Date()): string {
-  const date = parseDay(day);
-  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((midnight(now) - midnight(date)) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return date.toLocaleDateString([], {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
-  });
+  return formatDayLabel(parseDay(day), now);
 }
 
 /** Totals over a daily series (the window the chart shows, not all time). */

@@ -1,3 +1,4 @@
+import { createSubscriber } from 'svelte/reactivity';
 import { isIosDevice } from '#lib/ios-safari.ts';
 
 /**
@@ -108,4 +109,15 @@ export function installDynamicType(): () => void {
     probe.remove();
     root.style.removeProperty('--mh-dt');
   };
+}
+
+const onTypeChange = createSubscriber((update) => {
+  window.addEventListener(DYNAMIC_TYPE_CHANGE, update);
+  return () => window.removeEventListener(DYNAMIC_TYPE_CHANGE, update);
+});
+
+/** {@link dynamicTypeScale}, kept current in whatever `$derived` or effect reads it. */
+export function liveDynamicTypeScale(): number {
+  onTypeChange();
+  return dynamicTypeScale();
 }

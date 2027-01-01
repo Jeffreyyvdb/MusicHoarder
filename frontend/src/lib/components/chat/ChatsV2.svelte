@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { toastPushResult } from '#lib/push/push-toast.ts';
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -33,14 +34,7 @@
   import { isDemo } from '#lib/auth/capabilities.ts';
   import { conversationTitle, listTimeLabel, messagePreview } from '#lib/chat/chat-text.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { isNativeShell } from '#lib/native/shell.ts';
-  import {
-    disablePush,
-    enablePush,
-    pushState,
-    pushUnblockHint,
-    type PushState
-  } from '#lib/push/web-push.ts';
+  import { disablePush, enablePush, pushState, type PushState } from '#lib/push/web-push.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import { cn } from '#lib/utils.ts';
@@ -88,7 +82,6 @@
   });
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────
-  const unblockHint = pushUnblockHint(isNativeShell());
   let push = $state<PushState | null>(lastPush);
   $effect(() => {
     lastPush = push;
@@ -116,13 +109,7 @@
       // Called directly inside the menu click handler so iOS Safari accepts the user gesture.
       const next = await enablePush(userId);
       push = next;
-      if (next === 'on') {
-        toast.success('Notifications are on');
-      } else if (next === 'denied') {
-        toast.error(`Notifications are blocked. ${unblockHint}`);
-      } else if (next === 'unavailable') {
-        toast.error('Notifications are turned off.');
-      }
+      toastPushResult(next);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not turn on notifications.');
     } finally {

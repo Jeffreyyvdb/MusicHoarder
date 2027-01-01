@@ -2604,16 +2604,7 @@ function queueEditable(): boolean {
  * add to, so the song simply plays — what someone adding the first song wants to hear next.
  */
 function addToQueue(song: PlayerSong, where: 'next' | 'last' = 'last'): QueueAddOutcome {
-  if (!canPlay(song)) return 'unavailable';
-  if (remoteView()) return 'elsewhere';
-  if (queueIndex < 0 || !currentSong) {
-    void startQueue([song], 0);
-    return 'started';
-  }
-  const entry = { ...song };
-  addedByHand.add(entry);
-  applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, [entry], where));
-  return 'queued';
+  return addManyToQueue([song], where);
 }
 
 function addManyToQueue(

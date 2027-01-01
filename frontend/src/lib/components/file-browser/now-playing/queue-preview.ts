@@ -31,25 +31,21 @@ export function buildQueuePreview({
 }: BuildQueuePreviewOptions): QueuePreviewEntry[] {
   if (!enabled) return [];
   const limit = wide ? 5 : 3;
-  const entries: QueuePreviewEntry[] = upNext.slice(0, limit).map((entry, index) => ({
+  const toEntry = (
+    entry: QueuePreviewSourceEntry,
+    onSelectEntry: () => void
+  ): QueuePreviewEntry => ({
     id: entry.id,
     title: entry.title,
     artist: entry.artist,
-    ...(durationOf ? { durationSeconds: durationOf(entry.id) } : {}),
-    onSelect: () => onSelect(index)
-  }));
-  const remaining = limit - entries.length;
-  if (remaining > 0 && repeatLoop.length > 0 && onSelectRepeatLoop) {
-    for (let index = 0; index < Math.min(remaining, repeatLoop.length); index++) {
-      const entry = repeatLoop[index];
-      entries.push({
-        id: entry.id,
-        title: entry.title,
-        artist: entry.artist,
-        ...(durationOf ? { durationSeconds: durationOf(entry.id) } : {}),
-        onSelect: () => onSelectRepeatLoop(index)
-      });
-    }
-  }
-  return entries;
+    durationSeconds: durationOf?.(entry.id),
+    onSelect: onSelectEntry
+  });
+  const next = upNext.slice(0, limit).map((entry, index) => toEntry(entry, () => onSelect(index)));
+  if (!onSelectRepeatLoop) return next;
+  return next.concat(
+    repeatLoop
+      .slice(0, limit - next.length)
+      .map((entry, index) => toEntry(entry, () => onSelectRepeatLoop(index)))
+  );
 }

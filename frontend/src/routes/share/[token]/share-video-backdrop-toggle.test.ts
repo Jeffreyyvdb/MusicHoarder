@@ -194,8 +194,7 @@ describe('public share header background video toggle', () => {
           video,
           streamUrl: '/api/mh/api/share/tok-video/songs/42/video',
           isCurrent: true,
-          playback,
-          scrim: (() => {}) as never
+          playback
         }
       }).body;
 
