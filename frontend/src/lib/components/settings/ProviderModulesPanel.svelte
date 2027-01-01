@@ -546,9 +546,11 @@
               variant="link"
               size="xs"
               class="text-primary focus-visible:outline-ring aria-disabled:text-muted-foreground-dim inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-              busy={resetting ||
+              busy={
+                resetting ||
                 orderBusy ||
-                category.providers.some((provider) => savingModules[provider.id])}
+                category.providers.some((provider) => savingModules[provider.id])
+              }
               aria-label={`Reset defaults for ${category.label}`}
               onclick={() => void handleResetCategory(category.id)}
             >

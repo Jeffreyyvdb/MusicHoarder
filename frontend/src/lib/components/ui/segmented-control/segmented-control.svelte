@@ -143,9 +143,11 @@
         role={role === 'radiogroup' ? 'radio' : 'tab'}
         aria-checked={role === 'radiogroup' ? selected : undefined}
         aria-selected={role === 'tablist' ? selected : undefined}
-        aria-controls={role === 'tablist' && idPrefix && selected
-          ? segmentedPanelId(prefix, item.value)
-          : undefined}
+        aria-controls={
+          role === 'tablist' && idPrefix && selected
+            ? segmentedPanelId(prefix, item.value)
+            : undefined
+        }
         tabindex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
         disabled={disabled || item.disabled}
         data-state={selected ? 'active' : 'inactive'}

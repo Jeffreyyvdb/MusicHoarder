@@ -101,7 +101,8 @@
       <div class="flex items-center justify-between gap-2">
         <span class="text-body text-foreground font-medium tabular-nums md:text-sm">
           {#if run.progress}
-            Grading {run.progress.processed.toLocaleString()} of {run.progress.total.toLocaleString()}
+            Grading {run.progress.processed.toLocaleString()} of
+            {run.progress.total.toLocaleString()}
           {:else if run.busy}
             Queuing…
           {:else}

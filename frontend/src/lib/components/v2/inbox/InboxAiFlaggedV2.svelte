@@ -356,9 +356,7 @@
      the item. -->
 {#snippet detailMore()}
   {#if selected}
-    <DropdownMenu.Item onSelect={() => (editOpen = true)}>
-      <Pencil /> Edit tags
-    </DropdownMenu.Item>
+    <DropdownMenu.Item onSelect={() => (editOpen = true)}><Pencil /> Edit tags</DropdownMenu.Item>
     <InboxTrackDetailMenu songId={selected.songId} />
   {/if}
 {/snippet}
@@ -379,9 +377,11 @@
       busy={reenriching != null}
       onclick={() => void reenrich(songId)}
     >
-      {#if reenriching === songId}<Loader2 class="{iconCls} animate-spin" />{:else}<RefreshCw
-          class={iconCls}
-        />{/if}
+      {#if reenriching === songId}
+        <Loader2 class="{iconCls} animate-spin" />
+      {:else}
+        <RefreshCw class={iconCls} />
+      {/if}
       <span class="truncate">Re-enrich</span>
     </Button>
   {/if}
@@ -402,8 +402,8 @@
         The quality grader hasn't marked any tracks Wrong or Questionable.
       {:else}
         Run AI quality grading from the
-        <a href="/quality" class="mh-inline-link">AI quality</a> page to surface enrichments that look
-        wrong.
+        <a href="/quality" class="mh-inline-link">AI quality</a> page to surface enrichments that
+        look wrong.
       {/if}
     </InboxQueueStates>
   {/if}

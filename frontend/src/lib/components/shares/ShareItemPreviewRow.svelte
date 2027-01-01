@@ -38,10 +38,13 @@
       />
     {:else}
       <span class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-md">
-        {#if isPlaylist}<ListMusic class="size-5" aria-hidden="true" />{:else if isAlbum}<Disc3
-            class="size-5"
-            aria-hidden="true"
-          />{:else}<Music class="size-5" aria-hidden="true" />{/if}
+        {#if isPlaylist}
+          <ListMusic class="size-5" aria-hidden="true" />
+        {:else if isAlbum}
+          <Disc3 class="size-5" aria-hidden="true" />
+        {:else}
+          <Music class="size-5" aria-hidden="true" />
+        {/if}
       </span>
     {/if}
   {/snippet}

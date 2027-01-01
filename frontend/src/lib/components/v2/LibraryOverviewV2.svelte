@@ -390,9 +390,11 @@
   <ScrollArea class="min-h-0 flex-1">
     <PageToolbarV2
       title={greeting}
-      meta={songsStore.loaded
-        ? `${formatCount(trackCount, 'track')} · ${formatCount(allAlbums.length, 'album')} · ${formatCount(artistGroups.length, 'artist')}`
-        : null}
+      meta={
+        songsStore.loaded
+          ? `${formatCount(trackCount, 'track')} · ${formatCount(allAlbums.length, 'album')} · ${formatCount(artistGroups.length, 'artist')}`
+          : null
+      }
       metaFrom="lg"
       filters={homeFilterPills}
     />
@@ -405,7 +407,9 @@
             href="/pipeline"
             class="bg-card dark:bg-card hover:bg-accent md:text-nav h-auto max-w-full gap-2.5 rounded-full px-3.5 py-2 text-xs"
           >
-            <span class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full" aria-hidden="true"
+            <span
+              class="bg-primary mh-v2-pulse size-2 shrink-0 rounded-full"
+              aria-hidden="true"
             ></span>
             <span class="truncate">Pipeline running</span>
             <ChevronRight class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
@@ -686,9 +690,11 @@
             icon={ListVideo}
             iconClass="size-12 text-muted-foreground-dim"
             title="No playlists yet"
-            hint={offersMusicSources()
-              ? 'Create a playlist from Your Library or sync one from Spotify, Deezer, or YouTube.'
-              : 'Create a playlist from Your Library.'}
+            hint={
+              offersMusicSources()
+                ? 'Create a playlist from Your Library or sync one from Spotify, Deezer, or YouTube.'
+                : 'Create a playlist from Your Library.'
+            }
             action={{ label: 'Open Playlists', href: '/playlists' }}
             secondaryActions={[{ label: 'Show all', onclick: () => setFilter('all') }]}
             class="py-12 md:py-24"

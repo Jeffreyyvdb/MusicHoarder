@@ -240,9 +240,8 @@
       </span>
       <span class={secondLine}>
         <span class="truncate">
-          {track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
-            track.durationMs / 1000
-          )}
+          {track.artist}{track.album ? ` · ${track.album}` : ''} ·
+          {formatDuration(track.durationMs / 1000)}
         </span>
         {#if inLibrary}
           <span class="shrink-0">· In library</span>

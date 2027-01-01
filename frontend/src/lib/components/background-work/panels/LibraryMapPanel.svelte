@@ -176,11 +176,13 @@
         <span
           class="text-caption-2 text-muted-foreground absolute whitespace-nowrap tabular-nums"
           style:left="{tick.position * 100}%"
-          style:transform={tick.position === 0
-            ? 'none'
-            : tick.position === 1
-              ? 'translateX(-100%)'
-              : 'translateX(-50%)'}
+          style:transform={
+            tick.position === 0
+              ? 'none'
+              : tick.position === 1
+                ? 'translateX(-100%)'
+                : 'translateX(-50%)'
+          }
         >
           {tick.label}
         </span>
@@ -202,7 +204,9 @@
 
   {#snippet table()}
     <table>
-      <caption>{panel.title}</caption>
+      <caption>
+        {panel.title}
+      </caption>
       <thead>
         <tr>
           <th scope="col">Slice of the library</th>

@@ -296,9 +296,11 @@
       {#if glassOverlay.on}
         <span
           aria-hidden="true"
-          class={compact
-            ? 'pointer-events-none absolute inset-0 -z-[3] rounded-[inherit] shadow-[0_-8px_32px_rgb(0_0_0/0.12)]'
-            : PANE_SHADOW_CLASS}
+          class={
+            compact
+              ? 'pointer-events-none absolute inset-0 -z-[3] rounded-[inherit] shadow-[0_-8px_32px_rgb(0_0_0/0.12)]'
+              : PANE_SHADOW_CLASS
+          }
         ></span>
       {/if}
       {#if compact}

@@ -73,10 +73,11 @@
     <span
       class="bg-muted text-muted-foreground grid size-14 shrink-0 place-items-center rounded-lg"
     >
-      {#if isAlbum}<Disc3 class="size-6" aria-hidden="true" />{:else}<Music
-          class="size-6"
-          aria-hidden="true"
-        />{/if}
+      {#if isAlbum}
+        <Disc3 class="size-6" aria-hidden="true" />
+      {:else}
+        <Music class="size-6" aria-hidden="true" />
+      {/if}
     </span>
   {/if}
 

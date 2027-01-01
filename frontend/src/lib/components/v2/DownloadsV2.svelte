@@ -271,7 +271,8 @@
                           downloadsStore.removeSong
                         ),
                       'Couldn’t clear unavailable songs'
-                    )}
+                    )
+                  }
                 >
                   {formatClearUnavailableLabel(failureSummary.goneCount)}
                 </Button>
@@ -347,7 +348,8 @@
             retryFailed: (known) => downloadsStore.retryFailed(known, quality)
           }),
         'Couldn’t retry your downloads'
-      )}
+      )
+    }
   />
 {/if}
 

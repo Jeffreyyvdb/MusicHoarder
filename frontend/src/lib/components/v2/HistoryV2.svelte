@@ -699,8 +699,11 @@
                     ? 'text-muted-foreground'
                     : 'text-primary'}"
                 >
-                  {#if loadingMore}<Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading…{:else}Load
-                    older{/if}
+                  {#if loadingMore}
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading…
+                  {:else}
+                    Load older
+                  {/if}
                 </span>
               </GroupedList.Row>
             {/if}

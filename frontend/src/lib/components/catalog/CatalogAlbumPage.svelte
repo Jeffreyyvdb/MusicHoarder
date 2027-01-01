@@ -318,9 +318,11 @@
           icon={Disc3}
           title="No tracks listed"
           hint="The catalog lists this album without a tracklist."
-          action={album.artistId
-            ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
-            : retry}
+          action={
+            album.artistId
+              ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
+              : retry
+          }
           secondaryActions={album.artistId ? [retry, elsewhere] : [elsewhere]}
         />
       {:else}

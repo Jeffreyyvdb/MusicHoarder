@@ -175,9 +175,11 @@
         {:else if group === 'add'}
           {#if canRequest}
             <GroupedList.Section
-              footer={admin
-                ? 'Paste a Spotify track, YouTube video, or playlist link, import a list of songs, or upload local audio files.'
-                : 'Paste a Spotify track, YouTube video, or playlist link, or import a list of songs.'}
+              footer={
+                admin
+                  ? 'Paste a Spotify track, YouTube video, or playlist link, import a list of songs, or upload local audio files.'
+                  : 'Paste a Spotify track, YouTube video, or playlist link, or import a list of songs.'
+              }
             >
               <GroupedList.Row icon={Link} onclick={() => addLinkDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Add from link…</span>
@@ -232,9 +234,11 @@
                     <GroupedList.Row
                       href={item.href}
                       icon={item.icon}
-                      iconClass={pipelineState === 'running'
-                        ? 'bg-primary text-primary-foreground'
-                        : undefined}
+                      iconClass={
+                        pipelineState === 'running'
+                          ? 'bg-primary text-primary-foreground'
+                          : undefined
+                      }
                       label={item.label}
                       value={PIPELINE_LABEL[pipelineState]}
                       chevron

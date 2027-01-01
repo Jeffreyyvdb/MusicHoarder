@@ -217,8 +217,8 @@
       {/if}
       {#if atLimit}
         <p role="status" class="text-footnote text-muted-foreground px-1">
-          Maximum of {MAX_PLAYLIST_ADD_SONGS.toLocaleString()} tracks per addition reached. Add these
-          first to pick more.
+          Maximum of {MAX_PLAYLIST_ADD_SONGS.toLocaleString()} tracks per addition reached. Add
+          these first to pick more.
         </p>
       {/if}
     </div>

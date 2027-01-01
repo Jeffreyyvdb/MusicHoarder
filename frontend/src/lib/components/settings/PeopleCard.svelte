@@ -677,15 +677,19 @@
     {@const name = formatFriendName(friend)}
     <!-- Who they are: the nav bar carries the name, so the cell carries how to reach them. -->
     <GroupedList.Section
-      footer={friend.isDisabled
-        ? 'Their access was removed: their devices are signed out and nothing is shared with them. A fresh invite brings them back.'
-        : undefined}
+      footer={
+        friend.isDisabled
+          ? 'Their access was removed: their devices are signed out and nothing is shared with them. A fresh invite brings them back.'
+          : undefined
+      }
     >
       <GroupedList.Row
         label={friend.email}
-        sublabel={friend.lastLoginAtUtc
-          ? `Last seen ${formatDate(friend.lastLoginAtUtc)}`
-          : 'Hasn’t signed in yet'}
+        sublabel={
+          friend.lastLoginAtUtc
+            ? `Last seen ${formatDate(friend.lastLoginAtUtc)}`
+            : 'Hasn’t signed in yet'
+        }
       >
         {#snippet leading()}
           {@render avatar(name, friend.email, 'size-12 text-headline')}
@@ -698,9 +702,11 @@
 
     {#if friend.deletionRequestedAtUtc}
       <GroupedList.Section
-        footer={checkedPersonId !== friend.id
-          ? 'They may have taken this back since. Wait for this page to load, or reload it, before you act on it.'
-          : `${friend.isAdmin ? 'They are an administrator, and the server can’t run without one. Make sure another one stays before you delete them. ' : ''}They can take this back until it is done. Delete the account within 30 days of this date, with the button at the bottom of this page; they get an email when it is done. Removing access deletes nothing, and stops them from taking it back.`}
+        footer={
+          checkedPersonId !== friend.id
+            ? 'They may have taken this back since. Wait for this page to load, or reload it, before you act on it.'
+            : `${friend.isAdmin ? 'They are an administrator, and the server can’t run without one. Make sure another one stays before you delete them. ' : ''}They can take this back until it is done. Delete the account within 30 days of this date, with the button at the bottom of this page; they get an email when it is done. Removing access deletes nothing, and stops them from taking it back.`
+        }
       >
         <GroupedList.Row
           label="Asked for their account to be deleted"
@@ -716,11 +722,17 @@
       <GroupedList.Section
         headingLevel={2}
         header="Permissions"
-        footer={administers
-          ? 'Administrators have every permission, so the others stay on until you turn Administrator off.'
-          : undefined}
+        footer={
+          administers
+            ? 'Administrators have every permission, so the others stay on until you turn Administrator off.'
+            : undefined
+        }
       >
-        {#each capabilities.filter((c) => c.key !== 'Administer' || friend.canBeAdmin !== false) as capability (capability.key)}
+        {#each
+          capabilities.filter(
+            (c) => c.key !== 'Administer' || friend.canBeAdmin !== false
+          ) as capability (capability.key)
+        }
           {@const key = `${friend.id}:${capability.key}`}
           <!-- An administrator holds every other permission by implication: those switches show
                on and are held (the footer says why) instead of offering a flip the server would
@@ -794,9 +806,9 @@
           <FieldRow
             label={activeScope === 'album' ? 'Album' : 'Artist'}
             for="grant-picker-{friend.id}"
-            error={activeScope === 'album'
-              ? grantAlbumError[friend.id]
-              : grantArtistError[friend.id]}
+            error={
+              activeScope === 'album' ? grantAlbumError[friend.id] : grantArtistError[friend.id]
+            }
           >
             {#snippet control({ describedBy, invalid })}
               <PeopleLibraryPicker
@@ -1020,14 +1032,16 @@
                      for new invites only. -->
                 <DropdownMenu.Item
                   onclick={() =>
-                    handleCreateInvite(invite.email, { sendEmail: false, rotate: true })}
+                    handleCreateInvite(invite.email, { sendEmail: false, rotate: true })
+                  }
                 >
                   <RefreshCw />
                   New link
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   onclick={() =>
-                    handleCreateInvite(invite.email, { sendEmail: true, rotate: true })}
+                    handleCreateInvite(invite.email, { sendEmail: true, rotate: true })
+                  }
                 >
                   <Mail />
                   Email a new link
@@ -1057,9 +1071,9 @@
                 variant="ghost"
                 size="icon"
                 class="shrink-0 pointer-coarse:size-11"
-                aria-label={copiedId === invite.id
-                  ? 'Copied'
-                  : `Copy the invite link for ${invite.email}`}
+                aria-label={
+                  copiedId === invite.id ? 'Copied' : `Copy the invite link for ${invite.email}`
+                }
                 onclick={() => copyLink(invite.id)}
               >
                 {#if copiedId === invite.id}

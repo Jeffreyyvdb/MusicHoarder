@@ -12,7 +12,9 @@
 <span class="inline-flex items-center gap-2">
   <span class="relative inline-flex size-2 shrink-0" aria-hidden="true">
     {#if state === 'working'}
-      <span class="absolute -inset-[2px] rounded-full opacity-25" style:background-color={color}
+      <span
+        class="absolute -inset-[2px] rounded-full opacity-25"
+        style:background-color={color}
       ></span>
     {/if}
     <span

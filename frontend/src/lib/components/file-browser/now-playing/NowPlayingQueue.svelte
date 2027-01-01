@@ -325,9 +325,11 @@
       <EmptyState
         icon={ListMusic}
         title="Nothing up next"
-        hint={editable
-          ? 'Swipe right on a song, or choose Add to queue in its menu, to play it next.'
-          : 'This music is playing on another device, and its queue is there.'}
+        hint={
+          editable
+            ? 'Swipe right on a song, or choose Add to queue in its menu, to play it next.'
+            : 'This music is playing on another device, and its queue is there.'
+        }
       />
     </div>
   {/if}

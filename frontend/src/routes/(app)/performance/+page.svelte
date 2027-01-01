@@ -289,9 +289,11 @@
   <ScrollArea class="min-h-0 flex-1">
     <PageToolbarV2
       title="Performance"
-      meta={loading
-        ? null
-        : `${snapshots.length.toLocaleString()} version${snapshots.length === 1 ? '' : 's'} captured`}
+      meta={
+        loading
+          ? null
+          : `${snapshots.length.toLocaleString()} version${snapshots.length === 1 ? '' : 's'} captured`
+      }
       grouped
     >
       {#snippet actions()}
@@ -452,9 +454,9 @@
                 <span class={s.failed > 0 ? 'text-destructive-text' : 'text-muted-foreground'}>
                   {s.failed} failed
                 </span>
-                {#if s.avgAiScore != null}<span class="text-muted-foreground">
-                    AI {Math.round(s.avgAiScore)}
-                  </span>{/if}
+                {#if s.avgAiScore != null}
+                  <span class="text-muted-foreground">AI {Math.round(s.avgAiScore)}</span>
+                {/if}
               </span>
               {#snippet trailing()}
                 <span class="flex items-center gap-1.5">
@@ -517,7 +519,7 @@
                           {d.from ?? '∅'}
                         </span>
                         <span class="text-muted-foreground">
-                          <span aria-hidden="true">→</span><span class="sr-only"> changed to </span>
+                          <span aria-hidden="true">→</span><span class="sr-only">changed to</span>
                         </span>
                         <span class="text-foreground font-semibold">{d.to ?? '∅'}</span>
                       </li>

@@ -118,9 +118,11 @@
     headingLevel={2}
     header="Delete account"
     headerTabIndex={-1}
-    footer={request.onlyAdmin
-      ? 'You are now the only administrator who is staying, so your account can’t be deleted now: the server can’t run without one. Choose Keep my account to withdraw the request.'
-      : `An administrator of this server deletes your account and its data within 30 days of your request, and emails ${email} when it is done. Until then your account works as before.`}
+    footer={
+      request.onlyAdmin
+        ? 'You are now the only administrator who is staying, so your account can’t be deleted now: the server can’t run without one. Choose Keep my account to withdraw the request.'
+        : `An administrator of this server deletes your account and its data within 30 days of your request, and emails ${email} when it is done. Until then your account works as before.`
+    }
   >
     <GroupedList.Row
       label="Deletion requested"
@@ -135,7 +137,8 @@
           () => withdrawDeletionRequest(userId),
           'Your account stays. The request is withdrawn.',
           'Could not withdraw the request.'
-        )}
+        )
+      }
     />
   </GroupedList.Section>
 {:else if request.onlyAdmin}

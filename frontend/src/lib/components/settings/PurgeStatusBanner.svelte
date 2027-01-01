@@ -55,7 +55,8 @@
           <span class="tabular-nums">{snapshot.filesDeleted.toLocaleString()}</span> of
           <span class="tabular-nums">{snapshot.filesTotal.toLocaleString()}</span> destination files
           deleted{#if snapshot.filesFailed > 0}
-            &nbsp;(<span class="tabular-nums">{snapshot.filesFailed.toLocaleString()}</span> failed){/if}.
+            &nbsp;(<span class="tabular-nums">{snapshot.filesFailed.toLocaleString()}</span> failed)
+          {/if}.
         {:else}
           Preparing <span class="tabular-nums">{snapshot.songsTotal.toLocaleString()}</span> songs…
         {/if}
@@ -69,12 +70,13 @@
       <p class="text-body md:text-sm">{modeLabel} complete</p>
       <p class="text-subheadline text-muted-foreground md:text-xs">
         {prefix}
-        {snapshot.songsProcessed.toLocaleString()} songs, removed {snapshot.filesDeleted.toLocaleString()}
-        destination files, cleared {snapshot.spotifyMatchesCleared.toLocaleString()} Spotify matches.
+        {snapshot.songsProcessed.toLocaleString()} songs, removed
+        {snapshot.filesDeleted.toLocaleString()} destination files, cleared
+        {snapshot.spotifyMatchesCleared.toLocaleString()} Spotify matches.
         {#if snapshot.filesFailed > 0}
           <span class="text-warning-text mt-1 block">
-            {snapshot.filesFailed.toLocaleString()} file{snapshot.filesFailed === 1 ? '' : 's'} could
-            not be deleted (see server logs).
+            {snapshot.filesFailed.toLocaleString()} file{snapshot.filesFailed === 1 ? '' : 's'}
+            could not be deleted (see server logs).
           </span>
         {/if}
       </p>

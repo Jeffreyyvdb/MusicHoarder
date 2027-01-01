@@ -99,9 +99,9 @@
           Pair this device?
         </h1>
         <p class="text-muted-foreground text-sm">
-          Confirm to sign in to <span class="text-foreground font-medium">{originLabel}</span> with this
-          one-time pairing code. Continue only if you scanned or pasted it yourself: it signs you in to
-          the account that made it.
+          Confirm to sign in to <span class="text-foreground font-medium">{originLabel}</span> with
+          this one-time pairing code. Continue only if you scanned or pasted it yourself: it signs
+          you in to the account that made it.
         </p>
       </div>
       <div class="space-y-3">

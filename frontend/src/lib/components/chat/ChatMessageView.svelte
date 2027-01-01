@@ -74,7 +74,7 @@
     use:swipeReply={{ onreply: () => onreply?.(), disabled: !onreply }}
   >
     {#if !continues}
-      <span class="sr-only">{senderLabel}: </span>
+      <span class="sr-only">{senderLabel}:</span>
     {/if}
     {#if quoted}
       <button
@@ -126,7 +126,9 @@
                 >
                   {segment.value}
                 </a>
-              {:else}{segment.value}{/if}
+              {:else}
+                {segment.value}
+              {/if}
             {/each}
           </p>
         {/if}

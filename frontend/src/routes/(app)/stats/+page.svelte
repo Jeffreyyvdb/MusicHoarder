@@ -411,7 +411,8 @@
                 <GroupedList.Row label={s.status} value={fmt(s.count)}>
                   {#snippet leading()}
                     <span class="flex w-3 justify-center" aria-hidden="true">
-                      <span class="size-2 rounded-full {ENRICH_COLORS[s.status] ?? 'bg-primary'}"
+                      <span
+                        class="size-2 rounded-full {ENRICH_COLORS[s.status] ?? 'bg-primary'}"
                       ></span>
                     </span>
                   {/snippet}

@@ -290,7 +290,8 @@
         <span class="w-8 text-right">#</span>
         <span class="size-10"></span>
         <span class="flex-1">
-          Title · {searchQuery
+          Title ·
+          {searchQuery
             ? `${filteredTracks.length} of ${tracks.length}${tracks.length < total ? ' on this page' : ''}`
             : total}
         </span>
@@ -317,9 +318,11 @@
             role={null}
             icon={ListMusic}
             title={tracks.length < total ? 'No matches on this page' : 'No matching tracks'}
-            hint={tracks.length < total
-              ? `The search covers this page only — try another page for “${searchQuery}”.`
-              : `Nothing matches “${searchQuery}”.`}
+            hint={
+              tracks.length < total
+                ? `The search covers this page only — try another page for “${searchQuery}”.`
+                : `Nothing matches “${searchQuery}”.`
+            }
             action={{ label: 'Clear search', onclick: () => (searchQuery = '') }}
           />
         {:else}

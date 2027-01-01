@@ -631,9 +631,8 @@
     <div class="flex flex-col items-center gap-2 px-6 pt-3 pb-5 text-center">
       {#if likedSearchQuery}
         <p class="text-footnote text-muted-foreground">
-          Searched the first {likedSongs.length.toLocaleString()} of {(
-            likedTotal ?? 0
-          ).toLocaleString()} liked songs.
+          Searched the first {likedSongs.length.toLocaleString()} of
+          {(likedTotal ?? 0).toLocaleString()} liked songs.
         </p>
       {/if}
       <Button variant="gray" class="h-11 rounded-full px-5" onclick={loadMoreLiked}>
@@ -650,11 +649,13 @@
     <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
       <PageToolbarV2
         title="Spotify"
-        meta={isLoadingStatus || statusLoadFailed
-          ? null
-          : status?.reconnectNeeded
-            ? 'Reconnect needed'
-            : 'Not connected'}
+        meta={
+          isLoadingStatus || statusLoadFailed
+            ? null
+            : status?.reconnectNeeded
+              ? 'Reconnect needed'
+              : 'Not connected'
+        }
       />
       {#if statusLoadFailed}
         <LoadErrorState
@@ -742,12 +743,16 @@
       wishlistSource={selectedWishlistSource}
       isAdding={addingPlaylistId === selectedPlaylist.spotifyId}
       onAddToWishlist={() => addPlaylistToWishlist(selectedPlaylist)}
-      onToggleAutoSync={selectedWishlistSource
-        ? (autoSync) => togglePlaylistAutoSync(selectedWishlistSource, autoSync)
-        : undefined}
-      onRemoveFromWishlist={selectedWishlistSource
-        ? () => removePlaylistFromWishlist(selectedPlaylist, selectedWishlistSource)
-        : undefined}
+      onToggleAutoSync={
+        selectedWishlistSource
+          ? (autoSync) => togglePlaylistAutoSync(selectedWishlistSource, autoSync)
+          : undefined
+      }
+      onRemoveFromWishlist={
+        selectedWishlistSource
+          ? () => removePlaylistFromWishlist(selectedPlaylist, selectedWishlistSource)
+          : undefined
+      }
     />
   {:else}
     <!-- A pushed playlist whose list is still loading or failed to load (a deep link or a reload). -->
@@ -885,9 +890,11 @@
                   role={null}
                   icon={Heart}
                   title={compact ? 'No matches' : 'No matches on this page'}
-                  hint={compact
-                    ? `No loaded song matches “${likedSearchQuery}”.`
-                    : `The search covers this page only — try another page for “${likedSearchQuery}”.`}
+                  hint={
+                    compact
+                      ? `No loaded song matches “${likedSearchQuery}”.`
+                      : `The search covers this page only — try another page for “${likedSearchQuery}”.`
+                  }
                   action={{ label: 'Clear search', onclick: () => (likedSearchQuery = '') }}
                 />
               {/if}

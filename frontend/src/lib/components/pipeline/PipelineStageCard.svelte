@@ -62,7 +62,7 @@
     </div>
     <div class="min-w-0 flex-1 truncate text-xs font-medium">{label}</div>
     <div class="text-nav-xs font-semibold tabular-nums">
-      {rateLabel}<span class="text-muted-foreground font-normal"> files/s</span>
+      {rateLabel}<span class="text-muted-foreground font-normal">files/s</span>
     </div>
   </div>
   <!-- A progressbar needs a name of its own (axe: aria-progressbar-name); the card's label is the

@@ -292,13 +292,15 @@
   {/snippet}
   <div class="flex flex-col gap-6 pb-2">
     <GroupedList.Section
-      footer={info?.status === 'Failed' && info.lastError
-        ? info.lastError
-        : info?.status === 'Ready' && info.fileMissing
-          ? offersMusicSources()
-            ? 'The saved video file is missing — download it again to restore it.'
-            : 'The saved video file is missing.'
-          : undefined}
+      footer={
+        info?.status === 'Failed' && info.lastError
+          ? info.lastError
+          : info?.status === 'Ready' && info.fileMissing
+            ? offersMusicSources()
+              ? 'The saved video file is missing — download it again to restore it.'
+              : 'The saved video file is missing.'
+            : undefined
+      }
       footerRole={info?.status === 'Failed' && info.lastError ? 'alert' : undefined}
     >
       <GroupedList.Row label="Status">
@@ -311,10 +313,9 @@
           {statusText}
         </span>
         {#snippet trailing()}
-          {#if problem?.busy}<Loader2
-              class="text-muted-foreground size-4 animate-spin"
-              aria-hidden="true"
-            />{/if}
+          {#if problem?.busy}
+            <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+          {/if}
         {/snippet}
       </GroupedList.Row>
       {#if video.playable}
@@ -379,10 +380,9 @@
           </GroupedList.Row>
         {:else if candidatesLoading}
           <GroupedList.Row label="Searching YouTube…" role="status" aria-live="off">
-            {#snippet trailing()}<Loader2
-                class="text-muted-foreground size-4 animate-spin"
-                aria-hidden="true"
-              />{/snippet}
+            {#snippet trailing()}
+              <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+            {/snippet}
           </GroupedList.Row>
         {:else if candidatesError}
           <GroupedList.Row onclick={onBrowse}>
@@ -426,7 +426,8 @@
               <span class="text-footnote text-muted-foreground truncate">
                 {candidate.channel}{candidate.durationSeconds
                   ? ` · ${formatDuration(candidate.durationSeconds)}`
-                  : ''} · {formatBytes(candidate.estimatedBytes)}
+                  : ''}
+                · {formatBytes(candidate.estimatedBytes)}
               </span>
               <span class="mt-1 flex flex-wrap items-center gap-1">
                 {#if candidate.motion !== 'Unknown'}
@@ -485,9 +486,11 @@
 
       <GroupedList.Section
         header="From a link"
-        footer={video.infoUnavailable && !info
-          ? 'Video status is unavailable right now — retrying before a fetch is allowed.'
-          : undefined}
+        footer={
+          video.infoUnavailable && !info
+            ? 'Video status is unavailable right now — retrying before a fetch is allowed.'
+            : undefined
+        }
       >
         <!-- The field IS the cell, as in iOS Settings: no fill of its own on the cell's fill,
              and the action sits inside it at the trailing edge. -->

@@ -69,7 +69,8 @@
          is a 44pt target in the corner. -->
     <div class="relative px-4 py-3 pr-12">
       <p class="text-headline flex items-center gap-2 md:text-sm md:font-semibold">
-        <HousePlus class="size-5 shrink-0" aria-hidden="true" /> Add MusicHoarder to your Home Screen
+        <HousePlus class="size-5 shrink-0" aria-hidden="true" /> Add MusicHoarder to your Home
+        Screen
       </p>
       <p class="text-subheadline text-muted-foreground mt-0.5 md:text-xs">
         It opens full screen with its own icon, like an app — no Safari toolbar.
@@ -78,8 +79,8 @@
         <li>
           In Safari, tap
           <Share class="inline size-4 align-text-bottom" aria-hidden="true" />
-          <span class="font-semibold">Share</span> — in the toolbar, or under ••• when the toolbar is
-          compact.
+          <span class="font-semibold">Share</span> — in the toolbar, or under ••• when the toolbar
+          is compact.
         </li>
         <li>
           Choose <span class="font-semibold">Add to Home Screen</span>, then tap

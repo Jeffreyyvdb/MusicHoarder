@@ -444,14 +444,18 @@
   {hasUnsavedChanges}
   saveBusy={busy || (activeTab === 'tags' && uploadingCover)}
   saveDisabled={activeTab === 'lyrics' && (lyricsLoad !== 'ready' || lyricsOverLimit)}
-  footerNote={activeTab === 'tags'
-    ? 'Saving locks manual approval and re-tags the library file.'
-    : 'Saving updates stored lyrics and queues library re-tagging.'}
+  footerNote={
+    activeTab === 'tags'
+      ? 'Saving locks manual approval and re-tags the library file.'
+      : 'Saving updates stored lyrics and queues library re-tagging.'
+  }
   saveLabel={activeTab === 'lyrics' ? 'Save lyrics' : 'Save changes'}
   panel={tabpanelProps(`${uid}-tabs`, activeTab)}
-  discardDescription={discardTrackName
-    ? `You have unsaved edits for ${discardTrackName}. Closing now will lose those changes.`
-    : 'You have unsaved edits. Closing now will lose those changes.'}
+  discardDescription={
+    discardTrackName
+      ? `You have unsaved edits for ${discardTrackName}. Closing now will lose those changes.`
+      : 'You have unsaved edits. Closing now will lose those changes.'
+  }
   onsubmit={activeTab === 'tags' ? handleSaveTags : handleSaveLyrics}
 >
   {#snippet header()}

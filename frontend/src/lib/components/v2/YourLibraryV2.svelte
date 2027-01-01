@@ -698,9 +698,11 @@
       {size}
       {corner}
       dprCap={mode === 'list' ? 3 : 2}
-      class={mode === 'grid'
-        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
-        : 'shrink-0'}
+      class={
+        mode === 'grid'
+          ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+          : 'shrink-0'
+      }
     />
   {:else if item.kind === 'spotify-liked'}
     <div
@@ -720,9 +722,11 @@
       {size}
       {corner}
       dprCap={mode === 'list' ? 3 : 2}
-      class={mode === 'grid'
-        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
-        : 'shrink-0'}
+      class={
+        mode === 'grid'
+          ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+          : 'shrink-0'
+      }
     />
   {:else if item.kind === 'downloaded-songs'}
     <div
@@ -743,9 +747,11 @@
       {size}
       {corner}
       dprCap={mode === 'list' ? 3 : 2}
-      class={mode === 'grid'
-        ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
-        : 'shrink-0'}
+      class={
+        mode === 'grid'
+          ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
+          : 'shrink-0'
+      }
     />
   {:else}
     <Cover
@@ -1166,12 +1172,16 @@
             role={null}
             icon={Search}
             title={`No results for “${query.trim()}”`}
-            hint={effectiveFilter
-              ? 'Nothing matches both the search and the active filter.'
-              : 'Check the spelling or try another search.'}
-            action={effectiveFilter
-              ? { label: 'Clear filter', onclick: () => void setFilter(null) }
-              : { label: 'Clear search', onclick: () => (query = '') }}
+            hint={
+              effectiveFilter
+                ? 'Nothing matches both the search and the active filter.'
+                : 'Check the spelling or try another search.'
+            }
+            action={
+              effectiveFilter
+                ? { label: 'Clear filter', onclick: () => void setFilter(null) }
+                : { label: 'Clear search', onclick: () => (query = '') }
+            }
           />
         {:else if effectiveFilter && !playlistsOnlyLoadError}
           <EmptyState

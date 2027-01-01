@@ -258,15 +258,19 @@
     {title}
     coverUrl={coverOf(songId)}
     size={44}
-    class={playable
-      ? 'size-11! shrink-0 rounded-md!'
-      : 'size-11! shrink-0 rounded-md! opacity-50 grayscale'}
+    class={
+      playable
+        ? 'size-11! shrink-0 rounded-md!'
+        : 'size-11! shrink-0 rounded-md! opacity-50 grayscale'
+    }
   />
   <span class="min-w-0 flex-1">
     <span
-      class={playable
-        ? 'text-body block truncate md:text-sm'
-        : 'text-body text-muted-foreground block truncate md:text-sm'}
+      class={
+        playable
+          ? 'text-body block truncate md:text-sm'
+          : 'text-body text-muted-foreground block truncate md:text-sm'
+      }
     >
       {title}
     </span>
@@ -286,9 +290,11 @@
   </span>
   {#if trailing}
     <span
-      class={playable
-        ? 'text-footnote text-muted-foreground shrink-0 text-right tabular-nums md:text-xs'
-        : 'text-footnote text-muted-foreground-dim shrink-0 text-right tabular-nums md:text-xs'}
+      class={
+        playable
+          ? 'text-footnote text-muted-foreground shrink-0 text-right tabular-nums md:text-xs'
+          : 'text-footnote text-muted-foreground-dim shrink-0 text-right tabular-nums md:text-xs'
+      }
     >
       {trailing}
     </span>
@@ -403,9 +409,11 @@
               {#each stats.topTracks as track, i (track.songId)}
                 <li class="flex items-center gap-2">
                   <span
-                    class={songs.has(track.songId)
-                      ? 'text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums'
-                      : 'text-footnote text-muted-foreground-dim w-6 shrink-0 text-center tabular-nums'}
+                    class={
+                      songs.has(track.songId)
+                        ? 'text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums'
+                        : 'text-footnote text-muted-foreground-dim w-6 shrink-0 text-center tabular-nums'
+                    }
                   >
                     {i + 1}
                   </span>
@@ -504,9 +512,11 @@
                 {#each skips.topTracks as track, i (track.songId)}
                   <li class="flex items-center gap-2">
                     <span
-                      class={songs.has(track.songId)
-                        ? 'text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums'
-                        : 'text-footnote text-muted-foreground-dim w-6 shrink-0 text-center tabular-nums'}
+                      class={
+                        songs.has(track.songId)
+                          ? 'text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums'
+                          : 'text-footnote text-muted-foreground-dim w-6 shrink-0 text-center tabular-nums'
+                      }
                     >
                       {i + 1}
                     </span>

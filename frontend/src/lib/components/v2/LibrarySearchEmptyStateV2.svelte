@@ -25,13 +25,19 @@
   role={null}
   icon={Search}
   title={`No results for “${trimmedQuery}”`}
-  hint={filtersActive
-    ? 'Nothing matches both the search and the filters.'
-    : 'Check the spelling or try another search.'}
-  action={filtersActive
-    ? { label: 'Clear filters', onclick: onClearFilters }
-    : { label: 'Clear search', onclick: onClearSearch }}
-  secondaryActions={filtersActive && showSecondaryClearSearch
-    ? [{ label: 'Clear search', onclick: onClearSearch }]
-    : undefined}
+  hint={
+    filtersActive
+      ? 'Nothing matches both the search and the filters.'
+      : 'Check the spelling or try another search.'
+  }
+  action={
+    filtersActive
+      ? { label: 'Clear filters', onclick: onClearFilters }
+      : { label: 'Clear search', onclick: onClearSearch }
+  }
+  secondaryActions={
+    filtersActive && showSecondaryClearSearch
+      ? [{ label: 'Clear search', onclick: onClearSearch }]
+      : undefined
+  }
 />

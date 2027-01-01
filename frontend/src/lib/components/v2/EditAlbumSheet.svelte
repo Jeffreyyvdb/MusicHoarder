@@ -256,9 +256,11 @@
   saveBusy={saving}
   saveDisabled={uploadingCover || !hasUnsavedChanges}
   footerNote={`Only modified fields are updated across all ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}. Saving locks manual approval and queues re-tagging.`}
-  discardDescription={snapshotTitle
-    ? `You have unsaved album tag edits for ${snapshotTitle}. Closing now will lose those changes.`
-    : 'You have unsaved album tag edits. Closing now will lose those changes.'}
+  discardDescription={
+    snapshotTitle
+      ? `You have unsaved album tag edits for ${snapshotTitle}. Closing now will lose those changes.`
+      : 'You have unsaved album tag edits. Closing now will lose those changes.'
+  }
   onsubmit={handleSave}
 >
   <CoverUploadField

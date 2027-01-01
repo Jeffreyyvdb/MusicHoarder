@@ -422,7 +422,9 @@
         >
           {#each heroSegs as s (s.key)}
             {#if s.n > 0}
-              <span class={cn('h-full', s.cls)} style="width: {(s.n / Math.max(total, 1)) * 100}%"
+              <span
+                class={cn('h-full', s.cls)}
+                style="width: {(s.n / Math.max(total, 1)) * 100}%"
               ></span>
             {/if}
           {/each}
@@ -458,7 +460,9 @@
                       onclick={() => (filter = target)}
                       class="mh-target-min text-foreground focus-ring relative gap-1.5 rounded-sm font-medium hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
                     >
-                      <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
+                      <span
+                        class={cn('size-2 shrink-0 rounded-full', s.cls)}
+                        aria-hidden="true"
                       ></span>
                       {s.label}
                       <span class="tabular-nums">{s.n.toLocaleString()}</span>
@@ -471,7 +475,9 @@
                     </button>
                   {:else}
                     <span class="text-muted-foreground inline-flex items-center gap-1.5">
-                      <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
+                      <span
+                        class={cn('size-2 shrink-0 rounded-full', s.cls)}
+                        aria-hidden="true"
                       ></span>
                       {s.label}
                       <span class="text-foreground tabular-nums">{s.n.toLocaleString()}</span>
@@ -566,12 +572,16 @@
             role={query.trim() ? null : undefined}
             icon={FolderSearch}
             title={query.trim() ? 'No matching folders' : 'No folders in this filter'}
-            hint={query.trim()
-              ? `Nothing here matches “${query.trim()}”.`
-              : 'Pick another filter to see the rest.'}
-            action={query.trim()
-              ? { label: 'Clear search', onclick: () => (query = '') }
-              : { label: 'Show all', onclick: () => (filter = 'all') }}
+            hint={
+              query.trim()
+                ? `Nothing here matches “${query.trim()}”.`
+                : 'Pick another filter to see the rest.'
+            }
+            action={
+              query.trim()
+                ? { label: 'Clear search', onclick: () => (query = '') }
+                : { label: 'Show all', onclick: () => (filter = 'all') }
+            }
           />
         {/if}
       {:else}

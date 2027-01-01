@@ -61,16 +61,16 @@
       <p class="text-body md:text-sm">Staged downloads released</p>
       <p class="text-subheadline text-muted-foreground md:text-xs">
         Released {snapshot.released.toLocaleString()} staged
-        {snapshot.released === 1 ? 'copy' : 'copies'} and reclaimed {formatBytes(
-          snapshot.bytesReclaimed
-        )}.
+        {snapshot.released === 1 ? 'copy' : 'copies'} and reclaimed
+        {formatBytes(snapshot.bytesReclaimed)}.
         {#if snapshot.alreadyMissing > 0}
           {snapshot.alreadyMissing.toLocaleString()} were already gone.
         {/if}
         {#if skipped > 0}
           <span class="mt-1 block">
-            {skipped.toLocaleString()} left in place — {snapshot.skippedVerification.toLocaleString()}
-            failed verification, {snapshot.raced.toLocaleString()} changed mid-run, {snapshot.failed.toLocaleString()}
+            {skipped.toLocaleString()} left in place —
+            {snapshot.skippedVerification.toLocaleString()} failed verification,
+            {snapshot.raced.toLocaleString()} changed mid-run, {snapshot.failed.toLocaleString()}
             could not be deleted (see server logs).
           </span>
         {/if}

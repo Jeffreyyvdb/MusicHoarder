@@ -500,8 +500,8 @@
           </p>
         {:else}
           <p>
-            Optional. Set a local password (at least {MIN_PASSWORD_LENGTH} characters) to sign in without
-            an email link or passkey.
+            Optional. Set a local password (at least {MIN_PASSWORD_LENGTH} characters) to sign in
+            without an email link or passkey.
           </p>
         {/if}
       </div>
@@ -537,9 +537,9 @@
                 <button
                   type="button"
                   onclick={() => (showCurrentPassword = !showCurrentPassword)}
-                  aria-label={showCurrentPassword
-                    ? 'Hide current password'
-                    : 'Show current password'}
+                  aria-label={
+                    showCurrentPassword ? 'Hide current password' : 'Show current password'
+                  }
                   class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center px-3 focus-visible:ring-2 focus-visible:outline-hidden"
                 >
                   {#if showCurrentPassword}
@@ -749,8 +749,8 @@
           <StatusLine id="passkey-name-error" tone="error">{passkeyError}</StatusLine>
         {/if}
         <p>
-          Sign in with {passkeyUnlockPhrase(platform)} — no email needed. Add one on each device you use.
-          Keep an email that can receive sign-in links so you can always get back in.
+          Sign in with {passkeyUnlockPhrase(platform)} — no email needed. Add one on each device you
+          use. Keep an email that can receive sign-in links so you can always get back in.
         </p>
       </div>
     {/snippet}
@@ -763,9 +763,11 @@
     >
       {#if !passkeySupported}
         <GroupedList.Row
-          label={inApp
-            ? 'Passkeys work in your browser, not in this app'
-            : 'This browser doesn’t support passkeys'}
+          label={
+            inApp
+              ? 'Passkeys work in your browser, not in this app'
+              : 'This browser doesn’t support passkeys'
+          }
         />
       {:else}
         {#if passkeysFailed}

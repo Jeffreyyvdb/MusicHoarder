@@ -274,8 +274,8 @@
                   <span class="flex min-w-0 flex-1 flex-col">
                     <span class="text-body truncate">{group.label}</span>
                     <span class="text-subheadline text-muted-foreground truncate tabular-nums">
-                      {group.albumCount} album{group.albumCount === 1 ? '' : 's'} · {group.trackCount}
-                      track{group.trackCount === 1 ? '' : 's'}
+                      {group.albumCount} album{group.albumCount === 1 ? '' : 's'} ·
+                      {group.trackCount} track{group.trackCount === 1 ? '' : 's'}
                     </span>
                   </span>
                 </a>
@@ -412,10 +412,8 @@
             <!-- No `truncate` here on purpose (vis-10): the album count alone reads as the whole
                  story when the track count clips off, so this wraps to a second line instead. -->
             <p class="text-muted-foreground text-[0.71875rem] tabular-nums">
-              {group.albumCount} album{group.albumCount === 1 ? '' : 's'} · {group.trackCount} track{group.trackCount ===
-              1
-                ? ''
-                : 's'}
+              {group.albumCount} album{group.albumCount === 1 ? '' : 's'} ·
+              {group.trackCount} track{group.trackCount === 1 ? '' : 's'}
             </p>
           </div>
         </a>
