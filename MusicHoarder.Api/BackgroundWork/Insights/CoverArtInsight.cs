@@ -13,7 +13,7 @@ public sealed class CoverArtInsight(
     IOptions<MusicEnricherOptions> options,
     BackgroundWorkStatus status,
     TimeProvider time,
-    IProviderRegistry? providerRegistry = null) : IBackgroundJobInsight
+    IProviderRegistry providerRegistry) : IBackgroundJobInsight
 {
     private const int DailyBuckets = 30;
 
@@ -63,10 +63,8 @@ public sealed class CoverArtInsight(
         var since = TimeBuckets.Starts(now, hourly: false, TimeBuckets.TrendDays)[0];
         var recent = await CoverWrites(context).Where(e => e.WrittenAtUtc >= since).Select(e => e.WrittenAtUtc).ToListAsync(ct);
         var last = await CoverWrites(context).MaxAsync(e => (DateTime?)e.WrittenAtUtc, ct);
-        var coversEnabled = providerRegistry is not null
-            ? await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, ct)
-            : options.Value.EnableExternalCoverArtFetch;
-        var spotifyUpgrades = await CoverArtSweepRules.SpotifyReplacesArchiveCoversAsync(providerRegistry, options.Value, ct);
+        var coversEnabled = await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, ct);
+        var spotifyUpgrades = await CoverArtSweepRules.SpotifyReplacesArchiveCoversAsync(providerRegistry, ct);
         return new Library(now, coversEnabled, spotifyUpgrades, hasCover, recent, last);
     }
 

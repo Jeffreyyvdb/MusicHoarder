@@ -19,9 +19,9 @@ namespace MusicHoarder.Api.Artwork;
 public sealed class ExternalCoverArtSweepBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<MusicEnricherOptions> options,
+    IProviderRegistry providerRegistry,
     ILogger<ExternalCoverArtSweepBackgroundService> logger,
-    BackgroundWorkStatus? status = null,
-    IProviderRegistry? providerRegistry = null) : BackgroundService
+    BackgroundWorkStatus? status = null) : BackgroundService
 {
     // Let startup work (migrations, demo seeding) settle first.
     private static readonly TimeSpan InitialDelay = TimeSpan.FromMinutes(5);
@@ -29,28 +29,21 @@ public sealed class ExternalCoverArtSweepBackgroundService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var opts = options.Value;
-        if (providerRegistry is null && !opts.EnableExternalCoverArtFetch)
-        {
-            logger.LogInformation("External cover art sweep disabled (EnableExternalCoverArtFetch=false)");
-            return;
-        }
-
         logger.LogInformation(
             "External cover art sweep started. Interval={IntervalMinutes}m, BatchSize={BatchSize}",
             opts.ExternalCoverArtSweepIntervalMinutes, opts.ExternalCoverArtSweepBatchSize);
 
         status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + InitialDelay);
-        if (!await WaitForNextSweepAsync(InitialDelay, stoppingToken))
+        if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, InitialDelay, stoppingToken))
             return;
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            var observedChange = providerRegistry?.ObserveChanges(ProviderCategory.AlbumCover);
+            var observedChange = providerRegistry.ObserveChanges(ProviderCategory.AlbumCover);
             var interval = TimeSpan.FromMinutes(options.Value.ExternalCoverArtSweepIntervalMinutes);
             try
             {
-                if (providerRegistry is not null
-                    && !await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, stoppingToken))
+                if (!await providerRegistry.HasAnyEnabledAsync(ProviderCategory.AlbumCover, stoppingToken))
                 {
                     status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + interval);
                     if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken, observedChange))
@@ -76,7 +69,7 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                 status?.Failing(BackgroundJobIds.CoverArt, ex, DateTime.UtcNow + interval);
             }
 
-            if (!await WaitForNextSweepAsync(interval, stoppingToken, observedChange))
+            if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken, observedChange))
                 break;
         }
     }
@@ -93,27 +86,5 @@ public sealed class ExternalCoverArtSweepBackgroundService(
             options.Value,
             providerRegistry);
         return await sweep.RunAsync(ct);
-    }
-
-    private async Task<bool> WaitForNextSweepAsync(
-        TimeSpan delay,
-        CancellationToken stoppingToken,
-        Task? observedChange = null)
-    {
-        if (providerRegistry is not null)
-        {
-            return await providerRegistry.WaitForChangeOrDelayAsync(
-                ProviderCategory.AlbumCover, delay, stoppingToken, observedChange);
-        }
-
-        try
-        {
-            await Task.Delay(delay, stoppingToken);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
     }
 }
