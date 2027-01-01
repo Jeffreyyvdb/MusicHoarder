@@ -6,9 +6,9 @@ using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Sharing;
-using MusicHoarder.Api.Tests.Audio;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -54,6 +54,14 @@ public class SongMediaEndpointsTests : IDisposable
         {
             ResolveCalled = true;
             return cover;
+        }
+
+        public bool FolderResolveCalled { get; private set; }
+
+        public ResolvedCover? ResolveFolderCover(string audioFilePath)
+        {
+            FolderResolveCalled = true;
+            return null;
         }
 
         public bool DirectoryHasCoverImage(string? directory) => false;
@@ -506,9 +514,7 @@ public class SongMediaEndpointsTests : IDisposable
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        var resolver = new TrackingCoverArtResolver(
-            folderCover: new ResolvedCover { FilePath = TempFile("cover.jpg"), ContentType = "image/jpeg" },
-            embeddedCover: null);
+        var resolver = new FakeCoverArtResolver(new ResolvedCover { FilePath = TempFile("cover.jpg"), ContentType = "image/jpeg" });
         var thumbs = new FakeThumbnailService(null);
 
         using var cts = new CancellationTokenSource();
@@ -531,41 +537,13 @@ public class SongMediaEndpointsTests : IDisposable
             cts.Cancel();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-            Assert.Equal(0, resolver.ResolveFolderCoverCalls);
-            Assert.Equal(0, resolver.ResolveEmbeddedCoverCalls);
-            Assert.Equal(0, resolver.ResolveCalls);
+            Assert.False(resolver.ResolveCalled);
+            Assert.False(resolver.FolderResolveCalled);
         }
         finally
         {
             if (held > 0)
                 SongsEndpoints.CoverIoGate.Release(held);
         }
-    }
-
-    private sealed class TrackingCoverArtResolver(ResolvedCover? folderCover, ResolvedCover? embeddedCover) : ICoverArtResolver
-    {
-        public int ResolveCalls { get; private set; }
-        public int ResolveFolderCoverCalls { get; private set; }
-        public int ResolveEmbeddedCoverCalls { get; private set; }
-
-        public ResolvedCover? Resolve(string audioFilePath)
-        {
-            ResolveCalls++;
-            return folderCover ?? embeddedCover;
-        }
-
-        public ResolvedCover? ResolveFolderCover(string audioFilePath)
-        {
-            ResolveFolderCoverCalls++;
-            return folderCover;
-        }
-
-        public ResolvedCover? ResolveEmbeddedCover(string audioFilePath)
-        {
-            ResolveEmbeddedCoverCalls++;
-            return embeddedCover;
-        }
-
-        public bool DirectoryHasCoverImage(string? directory) => folderCover is not null;
     }
 }

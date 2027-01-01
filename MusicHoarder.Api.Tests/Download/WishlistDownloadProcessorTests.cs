@@ -1,6 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Options;
@@ -29,7 +27,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         });
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/src/wishlist/x.opus"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/src/wishlist/x.opus"));
         var processor = CreateProcessor(provider);
 
         var (_, downloaded) = await processor.ProcessBatchAsync(db, Owner, default);
@@ -51,7 +49,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
 
         var embedder = new FakeDownloadArtworkEmbedder();
         var processor = CreateProcessor(
-            new FakeDownloadProvider(_ => DownloadResult.Ok("/src/wishlist/song.opus")),
+            new NamedFakeProvider("fake", _ => DownloadResult.Ok("/src/wishlist/song.opus")),
             artworkEmbedder: embedder);
 
         await processor.ProcessBatchAsync(db, Owner, default);
@@ -72,7 +70,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Failed("still broken"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Failed("still broken"));
         var (processed, _) = await CreateProcessor(provider).ProcessBatchAsync(db, Owner, default);
 
         Assert.Equal(1, processed);
@@ -97,7 +95,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.AddRange(scheduled, parked);
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/x.opus"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/x.opus"));
         var (processed, _) = await CreateProcessor(provider).ProcessBatchAsync(db, Owner, default);
 
         Assert.Equal(0, processed);
@@ -115,7 +113,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
 
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Failed("nope")))
+        await CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Failed("nope")))
             .ProcessBatchAsync(db, Owner, default);
 
         var after = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
@@ -137,7 +135,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.AddRange(retry, fresh);
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/x.opus"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/x.opus"));
         await CreateProcessor(provider, batchSize: 1).ProcessBatchAsync(db, Owner, default);
 
         var done = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Status == WishlistItemStatus.Downloaded);
@@ -156,7 +154,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.AddRange(stuck, pending, downloaded);
         await db.SaveChangesAsync();
 
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Ok("x")));
+        var processor = CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Ok("x")));
         var reset = await processor.ResetStaleDownloadingAsync(db, Owner, default);
 
         Assert.Equal(1, reset);
@@ -183,7 +181,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
 
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Ok("x")));
+        var processor = CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Ok("x")));
         var linked = await processor.LinkDownloadedItemsAsync(db, Owner, default);
 
         Assert.Equal(1, linked);
@@ -206,7 +204,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
 
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Ok("x")));
+        var processor = CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Ok("x")));
         var linked = await processor.LinkDownloadedItemsAsync(db, Owner, default);
 
         Assert.Equal(0, linked);
@@ -222,7 +220,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(MakeLinkable(song.SourcePath, WishlistItemOrigin.AlbumCompletion));
         await db.SaveChangesAsync();
 
-        var linked = await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()))
+        var linked = await CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Missing()))
             .LinkDownloadedItemsAsync(db, Owner, default);
 
         Assert.Equal(1, linked);
@@ -241,7 +239,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(MakeLinkable(song.SourcePath, WishlistItemOrigin.UserRequested, "track-liked"));
         await db.SaveChangesAsync();
 
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()))
+        await CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Missing()))
             .LinkDownloadedItemsAsync(db, Owner, default);
 
         var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == song.Id);
@@ -255,7 +253,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
         var videos = new FakeMusicVideoDownloader
         {
             OnDownload = req => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", req.PinnedIdOrUrl ?? "vid-1", 212),
@@ -282,7 +280,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.flac"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.flac"));
         var videos = new FakeMusicVideoDownloader
         {
             OnDownload = _ => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", "vid-9", null),
@@ -305,7 +303,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(MakePending("track-1"));
         await db.SaveChangesAsync();
 
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
         var videos = new FakeMusicVideoDownloader
         {
             OnDownload = _ => MusicVideoDownloadResult.Failed("yt-dlp exploded"),
@@ -329,7 +327,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
 
         var videos = new FakeMusicVideoDownloader();
         var processor = CreateProcessor(
-            new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
+            new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
             videoDownloader: videos);
 
         await processor.ProcessBatchAsync(db, Owner, default);
@@ -352,7 +350,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
             OnDownload = _ => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", "vid-1", null),
         };
         var processor = CreateProcessor(
-            new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
+            new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
             videoDownloader: videos); // downloadMusicVideos stays false
 
         await processor.ProcessBatchAsync(db, Owner, default);
@@ -373,7 +371,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
 
         var videos = new FakeMusicVideoDownloader();
         var processor = CreateProcessor(
-            new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
+            new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1")),
             downloadMusicVideos: true,
             videoDownloader: videos);
 
@@ -398,7 +396,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         {
             OnDownload = _ => MusicVideoDownloadResult.Ok("/downloads/videos/clip.mp4", "vid-1", null),
         };
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
+        var provider = new NamedFakeProvider("fake", _ => DownloadResult.Ok("/downloads/audio.opus", sourceId: "vid-1"));
         var processor = CreateProcessor(provider, downloadMusicVideos: true, videoDownloader: videos);
 
         var result = await processor.ProcessBatchAsync(db, TestUsers.FriendId, default);
@@ -423,7 +421,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         await db.SaveChangesAsync();
 
         var channel = new MusicVideoChannel();
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()), videoChannel: channel)
+        await CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Missing()), videoChannel: channel)
             .LinkDownloadedItemsAsync(db, Owner, default);
 
         var row = await db.SongMusicVideos.IgnoreQueryFilters().SingleAsync();
@@ -451,7 +449,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         await db.SaveChangesAsync();
 
         var channel = new MusicVideoChannel();
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()), videoChannel: channel)
+        await CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Missing()), videoChannel: channel)
             .LinkDownloadedItemsAsync(db, Owner, default);
 
         var row = await db.SongMusicVideos.IgnoreQueryFilters().SingleAsync();
@@ -481,7 +479,7 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
 
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()))
+        await CreateProcessor(new NamedFakeProvider("fake", _ => DownloadResult.Missing()))
             .LinkDownloadedItemsAsync(db, Owner, default);
 
         var row = await db.SongMusicVideos.IgnoreQueryFilters().SingleAsync();
@@ -571,20 +569,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         foreach (var f in tempFiles)
         {
             try { File.Delete(f); } catch { /* best effort */ }
-        }
-    }
-
-    private sealed class FakeDownloadProvider(Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider
-    {
-        private int _calls;
-        public int Calls => _calls;
-
-        public string Name => "fake";
-
-        public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
-        {
-            Interlocked.Increment(ref _calls);
-            return Task.FromResult(fn(req));
         }
     }
 }

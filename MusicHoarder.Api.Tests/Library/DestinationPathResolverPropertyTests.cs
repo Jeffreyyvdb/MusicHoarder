@@ -8,8 +8,6 @@ namespace MusicHoarder.Api.Tests.Library;
 
 public class DestinationPathResolverPropertyTests
 {
-    private const string DestinationRoot = "/dest-root";
-
     private static readonly Gen<string> Word =
         Gen.String[Gen.Char['a', 'z'], 2, 8].Select(s => char.ToUpperInvariant(s[0]) + s[1..]);
 
@@ -21,34 +19,15 @@ public class DestinationPathResolverPropertyTests
     [Trait("Regression", "#143")]
     public void A_compilation_flagged_track_with_a_named_album_artist_files_under_that_artist()
     {
-        var resolver = new DestinationPathResolver(new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = DestinationRoot,
-        }));
-
         Gen.Select(ArtistName, Word, Word)
             .Sample((albumArtist, album, title) =>
             {
-                var song = new SongMetadata
-                {
-                    OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-                    SourcePath = "/source/x.mp3",
-                    FileName = "x.mp3",
-                    Extension = ".mp3",
-                    FileSizeBytes = 1,
-                    LastModifiedUtc = DateTime.UtcNow,
-                    IndexedAtUtc = DateTime.UtcNow,
-                    Artist = albumArtist,
-                    AlbumArtist = albumArtist,
-                    Album = album,
-                    Title = title,
-                    IsCompilation = true,
-                };
+                var song = Song(albumArtist, album, "x.mp3", title, unreleased: false);
+                song.IsCompilation = true;
 
-                var path = resolver.ResolvePath(song);
+                var path = Resolver.ResolvePath(song);
 
-                Assert.StartsWith(Path.Combine(DestinationRoot, albumArtist) + Path.DirectorySeparatorChar, path);
+                Assert.StartsWith(Path.Combine("/dest", albumArtist) + Path.DirectorySeparatorChar, path);
             });
     }
 

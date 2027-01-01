@@ -8,7 +8,6 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Sync;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -536,7 +535,7 @@ public class MusicVideoCandidateCacheTests
 
     private static SongVideoCandidateSet RankedBefore(SongMetadata song)
     {
-        var set = StoredUnconfidentSet(song, Now.AddDays(-10), Now.AddDays(110));
+        var set = StoredSet(song, Now.AddDays(-10), Now.AddDays(110), motion: MusicVideoMotion.Static);
         set.QueryKey = MusicVideoCandidateCache.QueryKeyFor(
             song.Artist, song.Title, song.DurationMs, song.DurationSeconds, MusicVideoCandidateCache.RankingVersion - 1);
         return set;
@@ -587,7 +586,7 @@ public class MusicVideoCandidateCacheTests
         var stale = RankedBefore(renamed);
         stale.QueryKey = "searched under another title";
         db.SongVideoCandidateSets.AddRange(
-            stale, StoredConfidentSet(waiting, Now.AddDays(-1), Now.AddDays(180)));
+            stale, StoredSet(waiting, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
         _downloader.OnSuggest = _ => [new MusicVideoCandidate("vid-lyric", "Song (Lyrics)", "Fan", 201, 60, null)];
 
@@ -845,8 +844,9 @@ public class MusicVideoCandidateCacheTests
         return song;
     }
 
-    private static SongVideoCandidateSet StoredConfidentSet(
-        SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, long estimatedBytes = 50_000_000) => new()
+    private static SongVideoCandidateSet StoredSet(
+        SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, long estimatedBytes = 50_000_000,
+        MusicVideoMotion motion = MusicVideoMotion.RealVideo, int score = 90) => new()
         {
             SongId = song.Id,
             QueryKey = MusicVideoCandidateCache.QueryKeyFor(song),
@@ -856,25 +856,8 @@ public class MusicVideoCandidateCacheTests
             new[]
             {
                 new CachedVideoCandidate(
-                    $"vid-{song.Id:00000}", "Song (Official Video)", "Artist", 200, 90, true,
-                    MusicVideoMotion.RealVideo, estimatedBytes, false),
-            },
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-        };
-
-    private static SongVideoCandidateSet StoredUnconfidentSet(
-        SongMetadata song, DateTime searchedAt, DateTime nextSearchAt, MusicVideoMotion motion = MusicVideoMotion.Static) => new()
-        {
-            SongId = song.Id,
-            QueryKey = MusicVideoCandidateCache.QueryKeyFor(song),
-            SearchedAtUtc = searchedAt,
-            NextSearchAtUtc = nextSearchAt,
-            CandidatesJson = System.Text.Json.JsonSerializer.Serialize(
-            new[]
-            {
-                new CachedVideoCandidate(
-                    $"vid-{song.Id:00000}", "Song (Official Video)", "Artist", 200, 90, true,
-                    motion, motion == MusicVideoMotion.Unknown ? null : 50_000_000, false),
+                    $"vid-{song.Id:00000}", "Song (Official Video)", "Artist", 200, score, true,
+                    motion, motion == MusicVideoMotion.Unknown ? null : estimatedBytes, false),
             },
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
         };
@@ -987,7 +970,7 @@ public class MusicVideoCandidateCacheTests
         dueUnbuilt.SourcePath = "/dl/3.opus";
 
         db.Songs.AddRange(dueMyTrack, storedOtherBuilt, dueUnbuilt);
-        db.SongVideoCandidateSets.Add(StoredConfidentSet(storedOtherBuilt, Now.AddDays(-1), Now.AddDays(180)));
+        db.SongVideoCandidateSets.Add(StoredSet(storedOtherBuilt, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
         _options.MusicVideoCandidatePrefetchBatchSize = 2;
@@ -1008,7 +991,7 @@ public class MusicVideoCandidateCacheTests
         var newerDue = BuiltSong(1, Now.AddDays(-1), sourcePath: "/src/1.opus");
         var olderStored = BuiltSong(2, Now.AddDays(-10), sourcePath: "/src/2.opus");
         db.Songs.AddRange(newerDue, olderStored);
-        db.SongVideoCandidateSets.Add(StoredConfidentSet(olderStored, Now.AddDays(-1), Now.AddDays(180)));
+        db.SongVideoCandidateSets.Add(StoredSet(olderStored, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
         _options.MusicVideoCandidatePrefetchBatchSize = 2;
@@ -1029,7 +1012,7 @@ public class MusicVideoCandidateCacheTests
             db.Songs.Add(BuiltSong(i, Now.AddDays(-i), sourcePath: $"/src/{i}.opus"));
         var storedFill = BuiltSong(5, Now.AddHours(-1), sourcePath: "/dl/5.opus", intent: SongAcquisitionIntent.AlbumFill);
         db.Songs.Add(storedFill);
-        db.SongVideoCandidateSets.Add(StoredConfidentSet(storedFill, Now.AddDays(-1), Now.AddDays(180)));
+        db.SongVideoCandidateSets.Add(StoredSet(storedFill, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
         _downloader.OnSuggest = _ => throw new MusicVideoSearchRefusedException("yt-dlp exited 1");
@@ -1090,10 +1073,10 @@ public class MusicVideoCandidateCacheTests
         db.Songs.AddRange(oldMyTrack, newerMyTrack, newestFill, failedMyTrack);
         // Already searched (not due for 180 days), e.g. from when automatic downloads were off.
         db.SongVideoCandidateSets.AddRange(
-            StoredConfidentSet(oldMyTrack, Now.AddDays(-1), Now.AddDays(180)),
-            StoredConfidentSet(newerMyTrack, Now.AddDays(-1), Now.AddDays(180)),
-            StoredConfidentSet(newestFill, Now.AddDays(-1), Now.AddDays(180)),
-            StoredConfidentSet(failedMyTrack, Now.AddDays(-1), Now.AddDays(180)));
+            StoredSet(oldMyTrack, Now.AddDays(-1), Now.AddDays(180)),
+            StoredSet(newerMyTrack, Now.AddDays(-1), Now.AddDays(180)),
+            StoredSet(newestFill, Now.AddDays(-1), Now.AddDays(180)),
+            StoredSet(failedMyTrack, Now.AddDays(-1), Now.AddDays(180)));
         // A song whose earlier video failed must still never be queued automatically.
         db.SongMusicVideos.Add(new SongMusicVideo { SongId = 4, Status = MusicVideoStatus.Failed, LastError = "403" });
         await db.SaveChangesAsync();
@@ -1132,7 +1115,7 @@ public class MusicVideoCandidateCacheTests
         var myTrack2 = BuiltSong(2, Now.AddDays(-2), sourcePath: "/src/2.opus");
         var searchedFill = BuiltSong(3, Now.AddHours(-1), sourcePath: "/dl/3.opus", intent: SongAcquisitionIntent.AlbumFill);
         db.Songs.AddRange(myTrack1, myTrack2, searchedFill);
-        db.SongVideoCandidateSets.Add(StoredConfidentSet(searchedFill, Now.AddDays(-1), Now.AddDays(180)));
+        db.SongVideoCandidateSets.Add(StoredSet(searchedFill, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
         _options.MusicVideoCandidatePrefetchBatchSize = 1;
@@ -1175,8 +1158,8 @@ public class MusicVideoCandidateCacheTests
         var dueFill = BuiltSong(3, Now.AddHours(-1), sourcePath: "/dl/3.opus", intent: SongAcquisitionIntent.AlbumFill);
         db.Songs.AddRange(myTrack1, myTrack2, dueFill);
         db.SongVideoCandidateSets.AddRange(
-            StoredConfidentSet(myTrack1, Now.AddDays(-1), Now.AddDays(180)),
-            StoredConfidentSet(myTrack2, Now.AddDays(-1), Now.AddDays(180)));
+            StoredSet(myTrack1, Now.AddDays(-1), Now.AddDays(180)),
+            StoredSet(myTrack2, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
         _options.MusicVideoCandidatePrefetchBatchSize = 1;
@@ -1204,7 +1187,7 @@ public class MusicVideoCandidateCacheTests
         db.SongMusicVideos.AddRange(
             new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Fetching, Pick = MusicVideoPick.Automatic },
             new SongMusicVideo { SongId = 2, Status = MusicVideoStatus.Fetching, Pick = MusicVideoPick.Requested });
-        db.SongVideoCandidateSets.Add(StoredConfidentSet(waiting, Now.AddDays(-1), Now.AddDays(180)));
+        db.SongVideoCandidateSets.Add(StoredSet(waiting, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
         _options.MusicVideoCandidatePrefetchBatchSize = 1;
@@ -1232,8 +1215,8 @@ public class MusicVideoCandidateCacheTests
         var song2 = BuiltSong(2, Now.AddDays(-2), sourcePath: "/src/2.opus");
         db.Songs.AddRange(song1, song2);
         db.SongVideoCandidateSets.AddRange(
-            StoredConfidentSet(song1, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000),
-            StoredConfidentSet(song2, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000));
+            StoredSet(song1, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000),
+            StoredSet(song2, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000));
         await db.SaveChangesAsync();
 
         _options.MusicVideoCandidatePrefetchBatchSize = 4;
@@ -1270,8 +1253,8 @@ public class MusicVideoCandidateCacheTests
         var knownStatic = BuiltSong(2, Now.AddDays(-2), sourcePath: "/src/2.opus");
         db.Songs.AddRange(unprobed, knownStatic);
         db.SongVideoCandidateSets.AddRange(
-            StoredUnconfidentSet(unprobed, Now.AddDays(-1), Now.AddDays(180), MusicVideoMotion.Unknown),
-            StoredUnconfidentSet(knownStatic, Now.AddDays(-1), Now.AddDays(180), MusicVideoMotion.Static));
+            StoredSet(unprobed, Now.AddDays(-1), Now.AddDays(180), motion: MusicVideoMotion.Unknown),
+            StoredSet(knownStatic, Now.AddDays(-1), Now.AddDays(180), motion: MusicVideoMotion.Static));
         await db.SaveChangesAsync();
 
         _settings.AutoDownloadMusicVideos = true;
@@ -1341,7 +1324,7 @@ public class MusicVideoCandidateCacheTests
         var waiting = BuiltSong(2, Now.AddDays(-2), sourcePath: "/src/2.opus");
         db.Songs.AddRange(activeDeleted, waiting);
         db.SongMusicVideos.Add(new SongMusicVideo { SongId = 1, Status = MusicVideoStatus.Fetching, Pick = MusicVideoPick.Automatic });
-        db.SongVideoCandidateSets.Add(StoredConfidentSet(waiting, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000));
+        db.SongVideoCandidateSets.Add(StoredSet(waiting, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000));
         await db.SaveChangesAsync();
 
         _channel.ReserveBytes(1, 60_000_000);
@@ -1374,17 +1357,8 @@ public class MusicVideoCandidateCacheTests
             SongId = 1, Status = MusicVideoStatus.Fetching, Pick = MusicVideoPick.Automatic, YouTubeVideoId = "vid-00001",
         });
         db.SongVideoCandidateSets.AddRange(
-            StoredConfidentSet(inFlight, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000),
-            new SongVideoCandidateSet
-            {
-                SongId = 2,
-                QueryKey = MusicVideoCandidateCache.QueryKeyFor(waiting),
-                SearchedAtUtc = Now.AddDays(-1),
-                NextSearchAtUtc = Now.AddDays(180),
-                CandidatesJson = System.Text.Json.JsonSerializer.Serialize(
-                    new[] { new CachedVideoCandidate("vid-00002", "Song (Official Video)", "Artist", 200, 99, true, MusicVideoMotion.RealVideo, 60_000_000, false) },
-                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-            });
+            StoredSet(inFlight, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000),
+            StoredSet(waiting, Now.AddDays(-1), Now.AddDays(180), estimatedBytes: 60_000_000, score: 99));
         await db.SaveChangesAsync();
 
         _options.MusicVideoAutoDownloadMinScore = 95;

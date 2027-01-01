@@ -26,7 +26,7 @@ internal sealed class InertServices(IServiceProvider inner) : IServiceProvider
         if (real is not null) return real;
         if (serviceType.IsInterface)
             return DispatchProxy.Create(serviceType, typeof(ThrowingProxy));
-        if (serviceType.IsClass && !serviceType.IsAbstract)
+        if (serviceType.IsClass && !serviceType.IsAbstract && serviceType != typeof(string))
             return RuntimeHelpers.GetUninitializedObject(serviceType);
         return null;
     }

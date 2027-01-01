@@ -1691,7 +1691,7 @@ public class WishlistServiceTests
         return new MusicHoarderDbContext(options);
     }
 
-    private sealed class FakeSpotifyApi : ISpotifyApiService
+    internal sealed class FakeSpotifyApi : ISpotifyApiService
     {
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
@@ -1699,9 +1699,15 @@ public class WishlistServiceTests
         public List<SpotifyTrackItem> PlaylistTracks { get; set; } = [];
         public List<SpotifyPlaylistItem> Playlists { get; set; } = [];
         public bool PlaylistLookupFails { get; set; }
+        public bool ThrowRateLimit { get; set; }
+        public bool TimesOut { get; set; }
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
         {
+            if (ThrowRateLimit)
+                throw new SpotifyRateLimitException("rate limited");
+            if (TimesOut)
+                throw new TaskCanceledException("timeout", new TimeoutException());
             // Like the real parser: an entry with no id (an unavailable track) is sent but not listed.
             var entries = LikedSongs.Skip(offset).Take(limit).ToList();
             var page = entries.Where(t => !string.IsNullOrEmpty(t.SpotifyId)).ToList();

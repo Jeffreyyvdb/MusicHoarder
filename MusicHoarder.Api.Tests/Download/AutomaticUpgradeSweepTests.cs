@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
@@ -144,7 +143,7 @@ public class AutomaticUpgradeSweepTests
             downloadProviders: [],
             enabled: enabled, batchSize: batchSize);
 
-    private static AutomaticUpgradeSweep CreateSweep(
+    internal static AutomaticUpgradeSweep CreateSweep(
         MusicHoarderDbContext db,
         QualityUpgradeChannel channel,
         string[] chain,
@@ -169,7 +168,7 @@ public class AutomaticUpgradeSweepTests
             logger ?? NullLogger<AutomaticUpgradeSweep>.Instance);
     }
 
-    private static SongMetadata Song(
+    internal static SongMetadata Song(
         int id, string extension, LibraryBuildStatus build = LibraryBuildStatus.Done,
         bool synthetic = false, bool duplicate = false, Guid? owner = null, string artist = "Artist",
         string? spotifyId = null, string? isrc = null, bool isUnreleased = false) => new()
@@ -207,7 +206,7 @@ public class AutomaticUpgradeSweepTests
         };
     }
 
-    private sealed class FakeUpgradeProvider(
+    internal sealed class FakeUpgradeProvider(
         string name, bool configured, bool requiresStreamingIdentity = false) : IUpgradeProvider
     {
         public string Name => name;

@@ -11,6 +11,20 @@ internal sealed class FakeDownloadOnlyProvider(string name) : IDownloadProvider
         Task.FromResult(DownloadResult.Missing("unused"));
 }
 
+internal sealed class NamedFakeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider
+{
+    private int _calls;
+    public int Calls => _calls;
+
+    public string Name => name;
+
+    public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _calls);
+        return Task.FromResult(fn(req));
+    }
+}
+
 internal sealed class RecordingLogger<T> : ILogger<T>
 {
     public List<(LogLevel Level, string Message)> Messages { get; } = [];

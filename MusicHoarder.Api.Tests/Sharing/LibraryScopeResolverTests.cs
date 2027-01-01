@@ -274,196 +274,97 @@ public class LibraryScopeResolverTests
     }
 
     [Fact]
-    public async Task ResolveSongMediaAsync_matches_ResolveSongAsync_across_self_grants_revocation_duplicates_and_tenants()
-    {
-        var options = NewDb();
-        var builtGranted = Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time");
-        builtGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        builtGranted.DestinationPath = "/dest/1.flac";
-
-        var unbuiltGranted = Song(2, TestUsers.OwnerId, "Daft Punk", "Homework", "Around the World");
-
-        var duplicateGranted = Song(3, TestUsers.OwnerId, "Daft Punk", "Discovery", "Duplicate Copy");
-        duplicateGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        duplicateGranted.DestinationPath = "/dest/3.flac";
-        duplicateGranted.IsDuplicate = true;
-
-        var otherTenantLookalike = Song(4, SecondAdminId, "Daft Punk", "Discovery", "One More Time");
-        otherTenantLookalike.LibraryBuildStatus = LibraryBuildStatus.Done;
-        otherTenantLookalike.DestinationPath = "/dest/4.flac";
-
-        await Seed(options, builtGranted, unbuiltGranted, duplicateGranted, otherTenantLookalike);
-
-        // Library grant (built: false so unbuilt song 2 stays unbuilt)
-        await Grant(options, ShareGrantScope.Library, granteeId: TestUsers.FriendId, built: false);
-
-        // Self owner sees own songs (including unbuilt and duplicate) and never another tenant's song
-        await using (var ownerDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new SharedLibraryGrantResolver());
-            foreach (var id in new[] { 1, 2, 3, 4 })
-            {
-                var full = await resolver.ResolveSongAsync(ownerDb, id, CancellationToken.None);
-                var media = await resolver.ResolveSongMediaAsync(ownerDb, id, CancellationToken.None);
-                Assert.Equal(full?.Song.Id, media?.Song.Id);
-                Assert.Equal(full?.Slice.IsSelf, media?.Slice.IsSelf);
-            }
-        }
-
-        // Grantee with library grant sees built non-duplicate (1), not unbuilt (2), not duplicate (3), not other tenant (4)
-        await using (var friendDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
-            Assert.Equal(1, (await resolver.ResolveSongMediaAsync(friendDb, 1, CancellationToken.None))?.Song.Id);
-            Assert.Null(await resolver.ResolveSongMediaAsync(friendDb, 2, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongMediaAsync(friendDb, 3, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongMediaAsync(friendDb, 4, CancellationToken.None));
-        }
-
-        // Revoke library grant, add Album grant for Homework (covers unbuilt song 2, drops song 1)
-        await using (var adminDb = new MusicHoarderDbContext(options))
-        {
-            var grant = await adminDb.LibraryShareGrants.SingleAsync();
-            grant.RevokedAtUtc = DateTime.UtcNow;
-            await adminDb.SaveChangesAsync();
-        }
-        await Grant(options, ShareGrantScope.Album, artistKey: "daft punk", albumKey: "homework", granteeId: TestUsers.FriendId);
-
-        await using (var friendDb2 = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
-            Assert.Null(await resolver.ResolveSongMediaAsync(friendDb2, 1, CancellationToken.None));
-            Assert.Equal(2, (await resolver.ResolveSongMediaAsync(friendDb2, 2, CancellationToken.None))?.Song.Id);
-            Assert.Null(await resolver.ResolveSongMediaAsync(friendDb2, 4, CancellationToken.None));
-        }
-    }
+    public async Task ResolveSongMediaAsync_matches_ResolveSongAsync_across_self_grants_revocation_duplicates_synthetic_and_tenants()
+        => await AssertSameScopeAsResolveSong(async (resolver, db, id) =>
+            await resolver.ResolveSongMediaAsync(db, id, CancellationToken.None) is { } media
+                ? new ScopedLookup(media.Song.Id, media.Slice)
+                : null);
 
     [Fact]
-    public async Task ResolveSongForPlayAsync_matches_ResolveSongAsync_across_self_grants_revocation_duplicates_and_tenants()
+    public async Task ResolveSongForPlayAsync_matches_ResolveSongAsync_across_self_grants_revocation_duplicates_synthetic_and_tenants()
     {
-        var options = NewDb();
-        var builtGranted = Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time");
-        builtGranted.Genre = "House";
-        builtGranted.DurationSeconds = 320;
-        builtGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        builtGranted.DestinationPath = "/dest/1.flac";
+        var phases = await AssertSameScopeAsResolveSong(async (resolver, db, id) =>
+            await resolver.ResolveSongForPlayAsync(db, id, CancellationToken.None) is { } play
+                ? new ScopedLookup(play.Song.Id, play.Slice, play.Song.Tags)
+                : null);
 
-        var unbuiltGranted = Song(2, TestUsers.OwnerId, "Daft Punk", "Homework", "Around the World");
-
-        var duplicateGranted = Song(3, TestUsers.OwnerId, "Daft Punk", "Discovery", "Duplicate Copy");
-        duplicateGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        duplicateGranted.DestinationPath = "/dest/3.flac";
-        duplicateGranted.IsDuplicate = true;
-
-        var otherTenantLookalike = Song(4, SecondAdminId, "Daft Punk", "Discovery", "One More Time");
-        otherTenantLookalike.LibraryBuildStatus = LibraryBuildStatus.Done;
-        otherTenantLookalike.DestinationPath = "/dest/4.flac";
-
-        await Seed(options, builtGranted, unbuiltGranted, duplicateGranted, otherTenantLookalike);
-        await Grant(options, ShareGrantScope.Library, granteeId: TestUsers.FriendId, built: false);
-
-        await using (var ownerDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new SharedLibraryGrantResolver());
-            foreach (var id in new[] { 1, 2, 3, 4 })
-            {
-                var full = await resolver.ResolveSongAsync(ownerDb, id, CancellationToken.None);
-                var play = await resolver.ResolveSongForPlayAsync(ownerDb, id, CancellationToken.None);
-                Assert.Equal(full?.Song.Id, play?.Song.Id);
-                Assert.Equal(full?.Slice.IsSelf, play?.Slice.IsSelf);
-                if (full is not null)
-                    Assert.Equal(SongTags.Of(full.Value.Song), play!.Value.Song.Tags);
-            }
-        }
-
-        await using (var friendDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
-            var granted = await resolver.ResolveSongForPlayAsync(friendDb, 1, CancellationToken.None);
-            Assert.NotNull(granted);
-            Assert.False(granted.Value.Slice.IsSelf);
-            Assert.Equal(new SongTags("One More Time", "Daft Punk", null, "Discovery", "House", 320), granted.Value.Song.Tags);
-            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb, 2, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb, 3, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb, 4, CancellationToken.None));
-        }
-
-        await using (var adminDb = new MusicHoarderDbContext(options))
-        {
-            var grant = await adminDb.LibraryShareGrants.SingleAsync();
-            grant.RevokedAtUtc = DateTime.UtcNow;
-            await adminDb.SaveChangesAsync();
-        }
-        await Grant(options, ShareGrantScope.Album, artistKey: "daft punk", albumKey: "homework", granteeId: TestUsers.FriendId);
-
-        await using (var friendDb2 = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
-            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb2, 1, CancellationToken.None));
-            Assert.Equal(2, (await resolver.ResolveSongForPlayAsync(friendDb2, 2, CancellationToken.None))?.Song.Id);
-            Assert.Null(await resolver.ResolveSongForPlayAsync(friendDb2, 4, CancellationToken.None));
-        }
+        Assert.All(phases.Owned, own => Assert.Equal(SongTags.Of(own.Song), own.Found.Tags));
+        Assert.Equal(new SongTags("One More Time", "Daft Punk", null, "Discovery", "House", 320), phases.LibraryGranted.Tags);
     }
 
     [Fact]
     public async Task ResolveSongSliceAsync_matches_ResolveSongAsync_across_self_grants_revocation_duplicates_synthetic_and_tenants()
     {
+        var phases = await AssertSameScopeAsResolveSong(async (resolver, db, id) =>
+            await resolver.ResolveSongSliceAsync(db, id, CancellationToken.None) is { } slice
+                ? new ScopedLookup(id, slice)
+                : null);
+
+        Assert.All(phases.Owned, own =>
+        {
+            Assert.Equal(own.Slice.GrantorUserId, own.Found.Slice.GrantorUserId);
+            Assert.Equal(own.Slice.ShowsHostDetails, own.Found.Slice.ShowsHostDetails);
+        });
+        Assert.False(phases.LibraryGranted.Slice.ShowsHostDetails);
+        // The slice lookup skips the grantor's display name.
+        Assert.All([phases.LibraryGranted.Slice, phases.AlbumGranted.Slice], slice =>
+        {
+            Assert.Equal(TestUsers.OwnerId, slice.GrantorUserId);
+            Assert.Null(slice.GrantorDisplayName);
+        });
+    }
+
+    /// <summary>What a narrow song lookup found: the song's id, the slice it came from, and its tags when it reads them.</summary>
+    private sealed record ScopedLookup(int SongId, LibrarySlice Slice, SongTags? Tags = null);
+
+    private sealed record OwnedLookup(SongMetadata Song, LibrarySlice Slice, ScopedLookup Found);
+
+    private sealed record ScopePhases(IReadOnlyList<OwnedLookup> Owned, ScopedLookup LibraryGranted, ScopedLookup AlbumGranted);
+
+    /// <summary>
+    /// Runs a narrow lookup as the owner, then as a friend with a library grant, then as that friend
+    /// with only an album grant, and checks that it finds the songs <c>ResolveSongAsync</c> may find.
+    /// Returns what it found, for the fields only one lookup reads.
+    /// </summary>
+    private static async Task<ScopePhases> AssertSameScopeAsResolveSong(
+        Func<LibraryScopeResolver, MusicHoarderDbContext, int, Task<ScopedLookup?>> lookup)
+    {
         var options = NewDb();
-        var builtGranted = Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time");
-        builtGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        builtGranted.DestinationPath = "/dest/1.flac";
-
+        var builtGranted = Built(Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time"));
+        builtGranted.Genre = "House";
+        builtGranted.DurationSeconds = 320;
         var unbuiltGranted = Song(2, TestUsers.OwnerId, "Daft Punk", "Homework", "Around the World");
-
-        var duplicateGranted = Song(3, TestUsers.OwnerId, "Daft Punk", "Discovery", "Duplicate Copy");
-        duplicateGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        duplicateGranted.DestinationPath = "/dest/3.flac";
+        var duplicateGranted = Built(Song(3, TestUsers.OwnerId, "Daft Punk", "Discovery", "Duplicate Copy"));
         duplicateGranted.IsDuplicate = true;
-
-        var syntheticGranted = Song(4, TestUsers.OwnerId, "Daft Punk", "Discovery", "Synthetic Demo");
-        syntheticGranted.LibraryBuildStatus = LibraryBuildStatus.Done;
-        syntheticGranted.DestinationPath = "/dest/4.flac";
+        var syntheticGranted = Built(Song(4, TestUsers.OwnerId, "Daft Punk", "Discovery", "Synthetic Demo"));
         syntheticGranted.IsSynthetic = true;
-
-        var otherTenantLookalike = Song(5, SecondAdminId, "Daft Punk", "Discovery", "One More Time");
-        otherTenantLookalike.LibraryBuildStatus = LibraryBuildStatus.Done;
-        otherTenantLookalike.DestinationPath = "/dest/5.flac";
-
+        var otherTenantLookalike = Built(Song(5, SecondAdminId, "Daft Punk", "Discovery", "One More Time"));
         await Seed(options, builtGranted, unbuiltGranted, duplicateGranted, syntheticGranted, otherTenantLookalike);
+
+        // built: false so unbuilt song 2 stays unbuilt
         await Grant(options, ShareGrantScope.Library, granteeId: TestUsers.FriendId, built: false);
 
-        // Self owner sees own songs (including unbuilt, duplicate, synthetic) and never another tenant's song
-        await using (var ownerDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)))
+        // The owner sees their own songs (unbuilt, duplicate and synthetic too), never another tenant's.
+        var owned = new List<OwnedLookup>();
+        var owner = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
+        await using (var ownerDb = new MusicHoarderDbContext(options, owner))
         {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new SharedLibraryGrantResolver());
+            var resolver = new LibraryScopeResolver(owner, new SharedLibraryGrantResolver());
             foreach (var id in new[] { 1, 2, 3, 4, 5 })
             {
                 var full = await resolver.ResolveSongAsync(ownerDb, id, CancellationToken.None);
-                var slice = await resolver.ResolveSongSliceAsync(ownerDb, id, CancellationToken.None);
-                Assert.Equal(full?.Slice.IsSelf, slice?.IsSelf);
-                Assert.Equal(full?.Slice.GrantorUserId, slice?.GrantorUserId);
-                Assert.Equal(full?.Slice.ShowsHostDetails, slice?.ShowsHostDetails);
+                var found = await lookup(resolver, ownerDb, id);
+                Assert.Equal(full?.Song.Id, found?.SongId);
+                Assert.Equal(full?.Slice.IsSelf, found?.Slice.IsSelf);
+                if (full is { } own)
+                    owned.Add(new OwnedLookup(own.Song, own.Slice, found!));
             }
         }
 
-        // Grantee with library grant sees built non-duplicate non-synthetic (1) only; GrantorDisplayName is skipped (null)
-        await using (var friendDb = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
-        {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
-            var granted = await resolver.ResolveSongSliceAsync(friendDb, 1, CancellationToken.None);
-            Assert.NotNull(granted);
-            Assert.False(granted.IsSelf);
-            Assert.False(granted.ShowsHostDetails);
-            Assert.Equal(TestUsers.OwnerId, granted.GrantorUserId);
-            Assert.Null(granted.GrantorDisplayName);
+        // With the library grant: only the built song that is no duplicate and not synthetic.
+        var libraryGranted = await OnlyFoundByFriend(1);
 
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb, 2, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb, 3, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb, 4, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb, 5, CancellationToken.None));
-        }
-
-        // Revoke library grant, add Album grant for Homework (covers unbuilt song 2, drops song 1)
+        // Revoke it and grant the Homework album: covers unbuilt song 2, drops song 1.
         await using (var adminDb = new MusicHoarderDbContext(options))
         {
             var grant = await adminDb.LibraryShareGrants.SingleAsync();
@@ -472,18 +373,31 @@ public class LibraryScopeResolverTests
         }
         await Grant(options, ShareGrantScope.Album, artistKey: "daft punk", albumKey: "homework", granteeId: TestUsers.FriendId);
 
-        await using (var friendDb2 = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser)))
+        return new ScopePhases(owned, libraryGranted, await OnlyFoundByFriend(2));
+
+        async Task<ScopedLookup> OnlyFoundByFriend(int expectedId)
         {
-            var resolver = new LibraryScopeResolver(new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser), new SharedLibraryGrantResolver());
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb2, 1, CancellationToken.None));
-            var albumGranted = await resolver.ResolveSongSliceAsync(friendDb2, 2, CancellationToken.None);
-            Assert.NotNull(albumGranted);
-            Assert.False(albumGranted.IsSelf);
-            Assert.Equal(TestUsers.OwnerId, albumGranted.GrantorUserId);
-            Assert.Null(albumGranted.GrantorDisplayName);
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb2, 3, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb2, 4, CancellationToken.None));
-            Assert.Null(await resolver.ResolveSongSliceAsync(friendDb2, 5, CancellationToken.None));
+            var friend = new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser);
+            await using var db = new MusicHoarderDbContext(options, friend);
+            var resolver = new LibraryScopeResolver(friend, new SharedLibraryGrantResolver());
+            var found = new List<ScopedLookup>();
+            foreach (var id in new[] { 1, 2, 3, 4, 5 })
+            {
+                if (await lookup(resolver, db, id) is { } hit)
+                    found.Add(hit);
+            }
+
+            var only = Assert.Single(found);
+            Assert.Equal(expectedId, only.SongId);
+            Assert.False(only.Slice.IsSelf);
+            return only;
+        }
+
+        static SongMetadata Built(SongMetadata song)
+        {
+            song.LibraryBuildStatus = LibraryBuildStatus.Done;
+            song.DestinationPath = $"/dest/{song.Id}.flac";
+            return song;
         }
     }
 

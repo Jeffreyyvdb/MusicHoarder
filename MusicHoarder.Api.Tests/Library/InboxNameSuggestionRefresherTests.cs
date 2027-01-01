@@ -162,12 +162,7 @@ public class InboxNameSuggestionRefresherTests
     {
         var detector = new ScriptedDetector { Activity = "a", Stamp = [1], Clusters = 2 };
         using var services = Services(InMemory(), detector);
-        using (var scope = services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            SeedUsers(db);
-            await db.SaveChangesAsync();
-        }
+        await SeedOwners(services);
         var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
         await refresher.CountAsync(Owner);
 
@@ -204,12 +199,7 @@ public class InboxNameSuggestionRefresherTests
     {
         var detector = new ScriptedDetector { Activity = "a", Stamp = [1], Clusters = 2, ActivityFails = true };
         using var services = Services(InMemory(), detector);
-        using (var scope = services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            SeedUsers(db);
-            await db.SaveChangesAsync();
-        }
+        await SeedOwners(services);
         var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
         await refresher.CountAsync(Owner);
         (detector.Stamp, detector.Clusters) = ([2], 1);
@@ -503,6 +493,16 @@ public class InboxNameSuggestionRefresherTests
     }
 
     /// <summary>The owner is an admin and the demo account is the demo; a migrated database has both rows.</summary>
+    private static async Task SeedOwners(IServiceProvider services, Guid? secondAdmin = null)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        SeedUsers(db);
+        if (secondAdmin is { } id)
+            db.Users.Add(new User { Id = id, Email = "admin2@example.com", EmailNormalized = "ADMIN2@EXAMPLE.COM", Role = UserRole.Admin });
+        await db.SaveChangesAsync();
+    }
+
     private static void SeedUsers(MusicHoarderDbContext db)
     {
         if (!db.Users.IgnoreQueryFilters().Any(u => u.Id == Owner))
@@ -555,13 +555,7 @@ public class InboxNameSuggestionRefresherTests
             });
 
         using var services = Services(InMemory(), detector);
-        using (var scope = services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            SeedUsers(db);
-            db.Users.Add(new User { Id = secondOwner, Email = "admin2@example.com", EmailNormalized = "ADMIN2@EXAMPLE.COM", Role = UserRole.Admin });
-            await db.SaveChangesAsync();
-        }
+        await SeedOwners(services, secondOwner);
         var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
 
         // Seed initial stored rows for both owners without blocking.
@@ -619,12 +613,7 @@ public class InboxNameSuggestionRefresherTests
             });
 
         using var services = Services(InMemory(), detector, pollSeconds: 60, minRecheckSeconds: 60);
-        using (var scope = services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            SeedUsers(db);
-            await db.SaveChangesAsync();
-        }
+        await SeedOwners(services);
         var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
 
         // Initial detection (call 1) stores Artist 0 and Artist 1.
@@ -698,13 +687,7 @@ public class InboxNameSuggestionRefresherTests
             });
 
         using var services = Services(InMemory(), detector);
-        using (var scope = services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            SeedUsers(db);
-            db.Users.Add(new User { Id = secondAdmin, Email = "admin2@example.com", EmailNormalized = "ADMIN2@EXAMPLE.COM", Role = UserRole.Admin });
-            await db.SaveChangesAsync();
-        }
+        await SeedOwners(services, secondAdmin);
         var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
 
         // Seed split-album suggestions for both admins without blocking.
@@ -759,12 +742,7 @@ public class InboxNameSuggestionRefresherTests
             });
 
         using var services = Services(InMemory(), detector);
-        using (var scope = services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            SeedUsers(db);
-            await db.SaveChangesAsync();
-        }
+        await SeedOwners(services);
         var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
 
         // Two simultaneous cold-cache reads for the same owner coalesce into a single DetectAsync call.

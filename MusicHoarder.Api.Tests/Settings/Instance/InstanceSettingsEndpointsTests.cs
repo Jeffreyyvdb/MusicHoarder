@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
@@ -9,7 +8,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MusicHoarder.Api.Auth;
-using MusicHoarder.Api.Composition;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings.Instance;
@@ -43,14 +41,8 @@ public class InstanceSettingsEndpointsTests : IAsyncLifetime
             ["MusicEnricher:DestinationDirectory"] = "/d",
         });
         builder.Configuration.AddInMemoryCollection(environment);
-        builder.Configuration.AddInstanceSettings();
-        builder.Services.AddLogging();
         builder.Services.AddRouting();
-        builder.Services.AddSingleton<IServer, NoServer>();
-        var database = Guid.NewGuid().ToString("N");
-        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(database));
-        builder.Services.AddMusicHoarderOptions();
-        builder.Services.AddInstanceSettingsServices();
+        InstanceSettingsHarness.AddTo(builder);
         _app = builder.Build();
         _app.MapInstanceSettingsEndpoints();
 
@@ -255,14 +247,5 @@ public class InstanceSettingsEndpointsTests : IAsyncLifetime
     private sealed class HasBody : IHttpRequestBodyDetectionFeature
     {
         public bool CanHaveBody => true;
-    }
-
-    private sealed class NoServer : IServer
-    {
-        public IFeatureCollection Features { get; } = new FeatureCollection();
-        public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken)
-            where TContext : notnull => Task.CompletedTask;
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public void Dispose() { }
     }
 }

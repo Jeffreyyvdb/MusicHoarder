@@ -155,15 +155,10 @@ public sealed class DownloadPublicationTests : IDisposable
     {
         // Simulate Process A committing itemA (Downloaded) while its hosted .part file is still parked,
         // then Process B downloading the same bytes and hitting a failed SaveChangesAsync.
-        var stagedCopy = Path.Combine(_root, "committed-staged.opus");
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "silence.opus"), stagedCopy);
         string storedPath;
         await using (var db = NewContext())
         {
-            var registry = NewRegistry(StorageMode.Hosted);
-            var facts = (await registry.ReadAsync(stagedCopy, default))!;
-            var stored = await registry.StoreDownloadAsync(db, facts, default);
-            storedPath = stored.Path;
+            storedPath = await ParkHostedCopyAsync(db);
             var itemA = Pending();
             itemA.Status = WishlistItemStatus.Downloaded;
             itemA.DownloadedFilePath = storedPath;
@@ -189,26 +184,12 @@ public sealed class DownloadPublicationTests : IDisposable
     [Fact]
     public async Task A_same_path_redownload_keeping_its_song_link_is_still_published_on_recovery()
     {
-        var stagedCopy = Path.Combine(_root, "redownload-staged.opus");
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "silence.opus"), stagedCopy);
         string storedPath;
         await using (var db = NewContext())
         {
-            var registry = NewRegistry(StorageMode.Hosted);
-            var facts = (await registry.ReadAsync(stagedCopy, default))!;
-            var stored = await registry.StoreDownloadAsync(db, facts, default);
-            storedPath = stored.Path;
+            storedPath = await ParkHostedCopyAsync(db);
 
-            var song = new SongMetadata
-            {
-                OwnerUserId = Owner,
-                SourcePath = storedPath,
-                FileName = Path.GetFileName(storedPath),
-                Extension = ".opus",
-                FileSizeBytes = 1,
-                IndexedAtUtc = DateTime.UtcNow,
-                LastModifiedUtc = DateTime.UtcNow,
-            };
+            var song = SongAt(storedPath);
             db.Songs.Add(song);
             await db.SaveChangesAsync();
 
@@ -276,16 +257,7 @@ public sealed class DownloadPublicationTests : IDisposable
         await using (var db = NewContext())
         {
             var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-            var song = new SongMetadata
-            {
-                OwnerUserId = Owner,
-                SourcePath = item.DownloadedFilePath!,
-                FileName = Path.GetFileName(item.DownloadedFilePath!),
-                Extension = ".opus",
-                FileSizeBytes = 1,
-                IndexedAtUtc = DateTime.UtcNow,
-                LastModifiedUtc = DateTime.UtcNow,
-            };
+            var song = SongAt(item.DownloadedFilePath!);
             db.Songs.Add(song);
             await db.SaveChangesAsync();
             songId = song.Id;
@@ -305,31 +277,41 @@ public sealed class DownloadPublicationTests : IDisposable
             .Select(f => f.Replace('\\', '/'))
             .Where(f => !IndexService.HasHiddenSegment(f, IndexService.NormalizeRootPrefix(Downloads)));
 
-    private AudioAssetRegistry NewRegistry(StorageMode mode)
+    private AudioAssetRegistry NewRegistry(StorageMode mode) =>
+        new(Options(mode), TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+
+    private MutableOptionsMonitor<MusicEnricherOptions> Options(StorageMode mode) => new(new MusicEnricherOptions
     {
-        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
-        {
-            SourceDirectory = Path.Combine(_root, "source"),
-            DestinationDirectory = Path.Combine(_root, "destination"),
-            DownloadDirectory = Downloads,
-            DownloadProvider = "fake",
-            StorageMode = mode,
-        });
-        return new AudioAssetRegistry(options, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
+        SourceDirectory = Path.Combine(_root, "source"),
+        DestinationDirectory = Path.Combine(_root, "destination"),
+        DownloadDirectory = Downloads,
+        DownloadProvider = "fake",
+        StorageMode = mode,
+    });
+
+    /// <summary>Stores a downloaded file the hosted way, its copy still parked, and returns where it will be.</summary>
+    private async Task<string> ParkHostedCopyAsync(MusicHoarderDbContext db)
+    {
+        var stagedCopy = Path.Combine(_root, "staged.opus");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "silence.opus"), stagedCopy);
+        var registry = NewRegistry(StorageMode.Hosted);
+        var facts = (await registry.ReadAsync(stagedCopy, default))!;
+        return (await registry.StoreDownloadAsync(db, facts, default)).Path;
     }
 
-    private WishlistDownloadProcessor Processor(IDownloadProvider provider, StorageMode mode)
+    private static SongMetadata SongAt(string path) => new()
     {
-        var options = new MutableOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions
-        {
-            SourceDirectory = Path.Combine(_root, "source"),
-            DestinationDirectory = Path.Combine(_root, "destination"),
-            DownloadDirectory = Downloads,
-            DownloadProvider = "fake",
-            StorageMode = mode,
-        });
-        return TestWishlistDownloadProcessor.Create(options, [provider]);
-    }
+        OwnerUserId = Owner,
+        SourcePath = path,
+        FileName = Path.GetFileName(path),
+        Extension = ".opus",
+        FileSizeBytes = 1,
+        IndexedAtUtc = DateTime.UtcNow,
+        LastModifiedUtc = DateTime.UtcNow,
+    };
+
+    private WishlistDownloadProcessor Processor(IDownloadProvider provider, StorageMode mode) =>
+        TestWishlistDownloadProcessor.Create(Options(mode), [provider]);
 
     private MusicHoarderDbContext NewContext(params IInterceptor[] interceptors)
     {

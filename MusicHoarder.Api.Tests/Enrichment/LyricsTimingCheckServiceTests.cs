@@ -1,5 +1,4 @@
 using System.Data.Common;
-using MusicHoarder.Api.BackgroundWork;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -7,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -1024,19 +1024,21 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(LyricsProvenance.AiEnhanced, song.LyricsProvenance);
     }
 
+    private static SongMetadata BareSong() => new()
+    {
+        SourcePath = "/x.mp3",
+        FileName = "x.mp3",
+        Extension = ".mp3",
+        FileSizeBytes = 1,
+        LastModifiedUtc = DateTime.UtcNow,
+        IndexedAtUtc = DateTime.UtcNow,
+        LyricsStatus = LyricsStatus.NotFound,
+    };
+
     [Fact]
     public void a_transcription_aligned_to_words_the_song_did_not_hold_adopts_them_as_its_lyrics()
     {
-        var song = new SongMetadata
-        {
-            SourcePath = "/x.mp3",
-            FileName = "x.mp3",
-            Extension = ".mp3",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            LyricsStatus = LyricsStatus.NotFound,
-        };
+        var song = BareSong();
 
         LyricsResync.Apply(
             song, new TranscriptionResult(AlignedLrc, "line 0 words here", "whisper-test", AlignedToReference: true), wordsStampUtc: null, StorageMode.Folders);
@@ -1052,16 +1054,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public void words_the_transcriber_found_keep_their_lrclib_entry_so_a_correction_of_it_is_taken()
     {
-        var song = new SongMetadata
-        {
-            SourcePath = "/x.mp3",
-            FileName = "x.mp3",
-            Extension = ".mp3",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            LyricsStatus = LyricsStatus.NotFound,
-        };
+        var song = BareSong();
 
         LyricsResync.Apply(
             song,
@@ -1294,15 +1287,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
     [Fact]
     public void an_lrc_arriving_with_the_same_words_still_outdates_an_alignment_made_before_it()
     {
-        var song = new SongMetadata
-        {
-            SourcePath = "/x.mp3",
-            FileName = "x.mp3",
-            Extension = ".mp3",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-        };
+        var song = BareSong();
         song.ApplyLyricsResult(null, "line 0 words here", instrumental: false);
         var stampWhenStarted = song.LyricsTextChangedAtUtc;
 

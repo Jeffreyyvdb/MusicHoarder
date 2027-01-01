@@ -1,6 +1,5 @@
 using CsCheck;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Metadata;
@@ -56,7 +55,7 @@ public class WishlistDownloadProcessorPropertyTests
                     });
                     db.SaveChanges();
 
-                    Processor(new Provider(path)).ProcessBatchAsync(db, WellKnownUsers.OwnerId, default).GetAwaiter().GetResult();
+                    Processor(new NamedFakeProvider("fake", _ => DownloadResult.Ok(path))).ProcessBatchAsync(db, WellKnownUsers.OwnerId, default).GetAwaiter().GetResult();
 
                     using var file = TagLib.File.Create(path);
                     Assert.Equal([artist], file.Tag.Performers);
@@ -85,13 +84,5 @@ public class WishlistDownloadProcessorPropertyTests
             WishlistDownloadBatchSize = 20,
         });
         return TestWishlistDownloadProcessor.Create(options, [provider]);
-    }
-
-    private sealed class Provider(string producedFile) : IDownloadProvider
-    {
-        public string Name => "fake";
-
-        public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
-            => Task.FromResult(DownloadResult.Ok(producedFile));
     }
 }

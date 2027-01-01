@@ -96,12 +96,7 @@ public sealed class HotEndpointProjectionPostgresTests
 
             await VerifyEndpointAsync(database, Admin, "Owned LikeSong", async db =>
             {
-                var nav = new RecordingNavidromeEnqueuer();
-                var sync = new RecordingTrackSyncEnqueuer();
-                var spotify = new RecordingSpotifyLikeTrigger();
-                var res = await SongsEndpoints.LikeSong(
-                    songId, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                    nav, sync, spotify, CancellationToken.None);
+                var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songId, liked: true);
                 Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
                 Assert.Single(nav.Calls);
                 Assert.Single(sync.Calls);
@@ -110,12 +105,7 @@ public sealed class HotEndpointProjectionPostgresTests
 
             await VerifyEndpointAsync(database, Admin, "Owned UnlikeSong", async db =>
             {
-                var nav = new RecordingNavidromeEnqueuer();
-                var sync = new RecordingTrackSyncEnqueuer();
-                var spotify = new RecordingSpotifyLikeTrigger();
-                var res = await SongsEndpoints.UnlikeSong(
-                    songId, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                    nav, sync, spotify, CancellationToken.None);
+                var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songId, liked: false);
                 Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
                 Assert.Single(nav.Calls);
                 Assert.Single(sync.Calls);
@@ -148,12 +138,7 @@ public sealed class HotEndpointProjectionPostgresTests
 
             await VerifyEndpointAsync(database, Member, "Shared LikeSong", async db =>
             {
-                var nav = new RecordingNavidromeEnqueuer();
-                var sync = new RecordingTrackSyncEnqueuer();
-                var spotify = new RecordingSpotifyLikeTrigger();
-                var res = await SongsEndpoints.LikeSong(
-                    songId, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
-                    nav, sync, spotify, CancellationToken.None);
+                var (res, nav, sync, spotify) = await SetLikedAsync(db, Member, songId, liked: true);
                 Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
                 Assert.Empty(nav.Calls);
                 Assert.Empty(sync.Calls);
@@ -162,12 +147,7 @@ public sealed class HotEndpointProjectionPostgresTests
 
             await VerifyEndpointAsync(database, Member, "Shared UnlikeSong", async db =>
             {
-                var nav = new RecordingNavidromeEnqueuer();
-                var sync = new RecordingTrackSyncEnqueuer();
-                var spotify = new RecordingSpotifyLikeTrigger();
-                var res = await SongsEndpoints.UnlikeSong(
-                    songId, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member),
-                    nav, sync, spotify, CancellationToken.None);
+                var (res, nav, sync, spotify) = await SetLikedAsync(db, Member, songId, liked: false);
                 Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
                 Assert.Empty(nav.Calls);
                 Assert.Empty(sync.Calls);
@@ -206,12 +186,7 @@ public sealed class HotEndpointProjectionPostgresTests
         DateTime? firstLikedAt;
         await using (var db = database.NewContextFor(Admin))
         {
-            var nav = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            var spotify = new RecordingSpotifyLikeTrigger();
-            var res = await SongsEndpoints.LikeSong(
-                songId, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                nav, sync, spotify, CancellationToken.None);
+            var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songId, liked: true);
             Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
             firstLikedAt = LikedAtOf(res);
             Assert.NotNull(firstLikedAt);
@@ -239,12 +214,7 @@ public sealed class HotEndpointProjectionPostgresTests
         // 2. Repeated LikeSong is idempotent: returns original timestamp, no re-enqueue, no version bump.
         await using (var db = database.NewContextFor(Admin))
         {
-            var nav = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            var spotify = new RecordingSpotifyLikeTrigger();
-            var res = await SongsEndpoints.LikeSong(
-                songId, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                nav, sync, spotify, CancellationToken.None);
+            var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songId, liked: true);
             Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
             Assert.Equal(storedLikedAt, LikedAtOf(res));
             Assert.Empty(nav.Calls);
@@ -261,12 +231,7 @@ public sealed class HotEndpointProjectionPostgresTests
         // 3. First UnlikeSong clears LikedAtUtc, bumps ListVersion only, enqueues sync.
         await using (var db = database.NewContextFor(Admin))
         {
-            var nav = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            var spotify = new RecordingSpotifyLikeTrigger();
-            var res = await SongsEndpoints.UnlikeSong(
-                songId, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                nav, sync, spotify, CancellationToken.None);
+            var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songId, liked: false);
             Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
             Assert.Null(LikedAtOf(res));
             Assert.Equal([(songId, TestUsers.OwnerId)], nav.Calls);
@@ -286,12 +251,7 @@ public sealed class HotEndpointProjectionPostgresTests
         // 4. Repeated UnlikeSong is idempotent: no re-enqueue, no version bump.
         await using (var db = database.NewContextFor(Admin))
         {
-            var nav = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            var spotify = new RecordingSpotifyLikeTrigger();
-            var res = await SongsEndpoints.UnlikeSong(
-                songId, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                nav, sync, spotify, CancellationToken.None);
+            var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songId, liked: false);
             Assert.Equal(StatusCodes.Status200OK, StatusOf(res));
             Assert.Null(LikedAtOf(res));
             Assert.Empty(nav.Calls);
@@ -333,12 +293,7 @@ public sealed class HotEndpointProjectionPostgresTests
 
         await using (var db = database.NewContextFor(Admin, deleteBeforeLike))
         {
-            var nav = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            var spotify = new RecordingSpotifyLikeTrigger();
-            var res = await SongsEndpoints.LikeSong(
-                songForLike, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                nav, sync, spotify, CancellationToken.None);
+            var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songForLike, liked: true);
             Assert.Equal(StatusCodes.Status404NotFound, StatusOf(res));
             Assert.Empty(nav.Calls);
             Assert.Empty(sync.Calls);
@@ -355,12 +310,7 @@ public sealed class HotEndpointProjectionPostgresTests
 
         await using (var db = database.NewContextFor(Admin, deleteBeforeUnlike))
         {
-            var nav = new RecordingNavidromeEnqueuer();
-            var sync = new RecordingTrackSyncEnqueuer();
-            var spotify = new RecordingSpotifyLikeTrigger();
-            var res = await SongsEndpoints.UnlikeSong(
-                songForUnlike, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin),
-                nav, sync, spotify, CancellationToken.None);
+            var (res, nav, sync, spotify) = await SetLikedAsync(db, Admin, songForUnlike, liked: false);
             Assert.Equal(StatusCodes.Status404NotFound, StatusOf(res));
             Assert.Empty(nav.Calls);
             Assert.Empty(sync.Calls);
@@ -452,6 +402,19 @@ public sealed class HotEndpointProjectionPostgresTests
     {
         if (result is FileStreamHttpResult fs)
             await fs.FileStream.DisposeAsync();
+    }
+
+    private static async Task<(IResult Res, RecordingNavidromeEnqueuer Nav, RecordingTrackSyncEnqueuer Sync, RecordingSpotifyLikeTrigger Spotify)> SetLikedAsync(
+        MusicHoarderDbContext db, CurrentUser user, int songId, bool liked)
+    {
+        var nav = new RecordingNavidromeEnqueuer();
+        var sync = new RecordingTrackSyncEnqueuer();
+        var spotify = new RecordingSpotifyLikeTrigger();
+        var (scope, accessor) = (TestLibraryScope.For(user), new TestCurrentUserAccessor(user));
+        var res = liked
+            ? await SongsEndpoints.LikeSong(songId, db, scope, accessor, nav, sync, spotify, CancellationToken.None)
+            : await SongsEndpoints.UnlikeSong(songId, db, scope, accessor, nav, sync, spotify, CancellationToken.None);
+        return (res, nav, sync, spotify);
     }
 
     private sealed class SqlCaptureInterceptor : DbCommandInterceptor

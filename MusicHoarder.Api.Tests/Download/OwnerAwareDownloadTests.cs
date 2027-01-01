@@ -327,7 +327,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-1"),
             YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion, videoId: "fill-2"));
 
-        await using (var db = database.NewContext(null, new FailingSavesAfterSongCreation()))
+        await using (var db = database.NewContext(null, new FailingSavesAfterAdding<SongMetadata>()))
             await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
         await using (var db = database.NewContext())
@@ -336,7 +336,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        await using (var db = database.NewContext(null, new FailingSavesAfterSongCreation()))
+        await using (var db = database.NewContext(null, new FailingSavesAfterAdding<SongMetadata>()))
             await Record.ExceptionAsync(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
         await using var check = database.NewContext();
@@ -496,7 +496,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         var options = Options(StorageMode.Hosted);
         await SeedMemberAsync(database, YouTubeItem(Member, "vanished", "silence.opus"));
 
-        await using (var db = database.NewContext(null, new LosesParkedFilesAfterStoring(Downloads)))
+        await using (var db = database.NewContext(null, LosesParkedFilesAfterStoring()))
             await Processor(options).ProcessRoundAsync(db, [Member], 0, default);
 
         await using var check = database.NewContext();
@@ -512,7 +512,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         var options = Options(StorageMode.Hosted);
         await SeedMemberAsync(database, YouTubeItem(Member, "committed", "silence.opus"));
 
-        await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
+        await using (var db = database.NewContext(null, LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
         // Before recovery publishes the parked file, no member song row exists yet (so downstream
         // workers cannot fail on a missing path), while the committed Downloading claim holds the file.
@@ -544,7 +544,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         var options = Options(StorageMode.Hosted);
         await SeedMemberAsync(database, YouTubeItem(Member, "vanished-after-ack", "silence.opus"));
 
-        await using (var db = database.NewContext(null, new LostCommitAcknowledgement()))
+        await using (var db = database.NewContext(null, LostCommitAcknowledgement()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
         // Simulate the parked .part file disappearing before recovery runs.
@@ -808,7 +808,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await SeedMemberAsync(database, YouTubeItem(Member, "published-mid-crash", "silence.opus"));
 
         // Crash right after PublishParked before Save #2 writes the member's SongMetadata row.
-        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+        await using (var db = database.NewContext(null, new FailingSavesAfterAdding<AudioAsset>()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
         // The file is published on disk, no member song row exists yet, and a scan must not hand it to the owner.
@@ -898,7 +898,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options(StorageMode.Hosted);
         await SeedMemberAsync(database, YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
-        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+        await using (var db = database.NewContext(null, new FailingSavesAfterAdding<AudioAsset>()))
             await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
 
         var requestsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1482,8 +1482,18 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         }
     }
 
-    /// <summary>Deletes every file under <paramref name="root"/> once the save that records a stored file has committed.</summary>
-    private sealed class LosesParkedFilesAfterStoring(string root) : SaveChangesInterceptor
+    /// <summary>Deletes every downloaded file once the save that records a stored file has committed.</summary>
+    private AfterStoringSave LosesParkedFilesAfterStoring() => new(() =>
+    {
+        foreach (var file in Directory.EnumerateFiles(Downloads, "*", SearchOption.AllDirectories))
+            File.Delete(file);
+    });
+
+    private static AfterStoringSave LostCommitAcknowledgement() =>
+        new(() => throw new DbUpdateException("the commit was not acknowledged"));
+
+    /// <summary>Fails the save that records a newly stored file after it has committed.</summary>
+    private sealed class AfterStoringSave(Action afterSave) : SaveChangesInterceptor
     {
         private bool _storing;
 
@@ -1498,55 +1508,23 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
             if (_storing)
-                foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                    File.Delete(file);
+                afterSave();
             return base.SavedChangesAsync(eventData, result, cancellationToken);
         }
     }
 
-    /// <summary>Fails the save that records a newly stored file after it has committed.</summary>
-    private sealed class LostCommitAcknowledgement : SaveChangesInterceptor
+    /// <summary>Fails every save after the one that adds a <typeparamref name="TEntity"/>.</summary>
+    private sealed class FailingSavesAfterAdding<TEntity> : SaveChangesInterceptor
+        where TEntity : class
     {
-        private bool _storing;
+        private bool _added;
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            _storing = eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added);
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default) =>
-            _storing ? throw new DbUpdateException("the commit was not acknowledged") : base.SavedChangesAsync(eventData, result, cancellationToken);
-    }
-
-    /// <summary>Fails every save after the one that records a newly stored file.</summary>
-    private sealed class FailingSavesAfterStoring : SaveChangesInterceptor
-    {
-        private bool _stored;
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (_stored)
+            if (_added)
                 throw new DbUpdateException("a later save failed");
-            _stored = eventData.Context!.ChangeTracker.Entries<AudioAsset>().Any(e => e.State == EntityState.Added);
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
-
-    /// <summary>Fails every save after the one that writes a new song row.</summary>
-    private sealed class FailingSavesAfterSongCreation : SaveChangesInterceptor
-    {
-        private bool _created;
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (_created)
-                throw new DbUpdateException("a later save failed");
-            _created = eventData.Context!.ChangeTracker.Entries<SongMetadata>().Any(e => e.State == EntityState.Added);
+            _added = eventData.Context!.ChangeTracker.Entries<TEntity>().Any(e => e.State == EntityState.Added);
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }

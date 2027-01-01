@@ -3,7 +3,6 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.AppleMusic;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Assets;
@@ -16,10 +15,9 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
-using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.AppleMusic;
-using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.CleanEdits;
 using MusicHoarder.Api.Tests.Download;
 using MusicHoarder.Api.Tests.Persistence;
@@ -275,17 +273,17 @@ public class ProviderModulesIntegrationTests
         ]);
 
         var calls = new List<string>();
-        var spotiflac = new NamedFakeDownloadProvider("spotiflac", _ =>
+        var spotiflac = new NamedFakeProvider("spotiflac", _ =>
         {
             calls.Add("spotiflac");
             return DownloadResult.Ok("/dl/spotiflac.flac");
         });
-        var slskd = new NamedFakeDownloadProvider("slskd", _ =>
+        var slskd = new NamedFakeProvider("slskd", _ =>
         {
             calls.Add("slskd");
             return DownloadResult.Ok("/dl/slskd.flac");
         });
-        var ytdlp = new NamedFakeDownloadProvider("yt-dlp", _ =>
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ =>
         {
             calls.Add("yt-dlp");
             return DownloadResult.Ok("/dl/ytdlp.opus");
@@ -619,13 +617,6 @@ public class ProviderModulesIntegrationTests
         public Task<string?> ReadAsync(TimeSpan timeout, CancellationToken ct) => Task.FromResult<string?>(null);
         public void Release(string name) { }
         public int PendingCount => 0;
-    }
-
-    private sealed class NamedFakeDownloadProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IDownloadProvider
-    {
-        public string Name => name;
-        public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
-            => Task.FromResult(fn(req));
     }
 
     private sealed class FakeUpgradeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IUpgradeProvider

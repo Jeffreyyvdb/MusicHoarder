@@ -14,8 +14,8 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Tests.Auth;
-using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Endpoints;
+using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Sharing;
 using MusicHoarder.Api.Wishlist;
 using static MusicHoarder.Api.Endpoints.PlaylistsEndpoints;
@@ -638,7 +638,7 @@ public sealed class ListImportTests
         await using var db = Context(user);
         var options = Settings(storage, limit);
         return await PlaylistsEndpoints.PreviewImport(
-            Upload(fileName, content), new M3uPlaylistParser(),
+            PlaylistsEndpointsTests.MultipartRequest(fileName, Encoding.UTF8.GetBytes(content)), new M3uPlaylistParser(),
             new ListImporter(db, Accessor(user), TestLibraryScope.For(user), new M3uTrackMatcher(), options),
             Accessor(user), options, default);
     }
@@ -650,7 +650,7 @@ public sealed class ListImportTests
         await using var db = Context(user, interceptors);
         var options = Settings(storage, limit);
         return await PlaylistsEndpoints.ImportPlaylist(
-            Upload(fileName, content, ("request", request ? "true" : "false"), ("name", name ?? ""), ("excluded", excluded)),
+            PlaylistsEndpointsTests.MultipartRequest(fileName, Encoding.UTF8.GetBytes(content), ("request", request ? "true" : "false"), ("name", name ?? ""), ("excluded", excluded)),
             new M3uPlaylistParser(),
             new ListImporter(db, Accessor(user), TestLibraryScope.For(user), new M3uTrackMatcher(), options),
             Accessor(user), new TestOwnerLookupService(), options, new JobManager(), new LibraryPlaylistExportQueue(), default);
@@ -659,23 +659,6 @@ public sealed class ListImportTests
     private async Task<PlaylistImportResponse> Imported(
         CurrentUser user, string csv, bool request = true, string? name = null, int limit = 100) =>
         Value<PlaylistImportResponse>(await Import(user, "list.csv", csv, request, name, limit));
-
-    private static HttpRequest Upload(string fileName, string content, params (string Name, string Value)[] fields)
-    {
-        const string boundary = "----ImportTestBoundary";
-        var body = new StringBuilder();
-        foreach (var (name, value) in fields)
-            body.Append($"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n");
-        body.Append($"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{fileName}\"\r\n\r\n");
-        body.Append(content).Append($"\r\n--{boundary}--\r\n");
-
-        var http = new DefaultHttpContext();
-        http.Request.Method = HttpMethods.Post;
-        http.Request.ContentType = $"multipart/form-data; boundary={boundary}";
-        http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body.ToString()));
-        http.Request.ContentLength = http.Request.Body.Length;
-        return http.Request;
-    }
 
     private async Task<PlaylistDto> Playlist(CurrentUser user, int id)
     {

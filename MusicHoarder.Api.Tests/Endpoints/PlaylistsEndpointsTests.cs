@@ -804,7 +804,7 @@ public class PlaylistsEndpointsTests
     private static readonly IOptions<MusicEnricherOptions> Hosted =
         Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = StorageMode.Hosted });
 
-    private static HttpRequest MultipartRequest(string fileName, byte[] content, params (string Name, string Value)[] fields)
+    internal static HttpRequest MultipartRequest(string fileName, byte[] content, params (string Name, string Value)[] fields)
     {
         const string boundary = "----MusicHoarderTestBoundary";
         var ms = new MemoryStream();

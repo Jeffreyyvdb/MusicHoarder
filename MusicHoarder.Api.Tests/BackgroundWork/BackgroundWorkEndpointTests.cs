@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -74,19 +73,6 @@ public class BackgroundWorkEndpointTests
         public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct) => throw new InvalidOperationException("boom");
     }
 
-    private sealed class DelayingInsight(
-        string id,
-        Func<MusicHoarderDbContext, CancellationToken, Task<BackgroundJobSummaryDto>> run) : IBackgroundJobInsight
-    {
-        public string Id => id;
-
-        public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
-            => run(db, ct);
-
-        public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
-            => throw new NotSupportedException();
-    }
-
     [Fact]
     public async Task ReadSummariesAsync_RunsProvidersConcurrentlyWithinConfiguredBound()
     {
@@ -94,42 +80,28 @@ public class BackgroundWorkEndpointTests
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(dbName).Options;
         var factory = new ScopedMusicHoarderDbContextFactory(options);
 
-        var inFlight = 0;
-        var peakInFlight = 0;
+        var inFlight = new InFlightPeak();
         const int cap = 3;
 
-        var insights = BackgroundJobIds.All.Select(id => (IBackgroundJobInsight)new DelayingInsight(
+        var insights = BackgroundJobIds.All.Select(id => (IBackgroundJobInsight)new DelegateInsight(
             id,
             async (db, ct) =>
             {
-                var current = Interlocked.Increment(ref inFlight);
-                int observed;
-                do
-                {
-                    observed = peakInFlight;
-                } while (current > observed && Interlocked.CompareExchange(ref peakInFlight, current, observed) != observed);
-
-                try
-                {
-                    await db.Songs.AsNoTracking().CountAsync(ct);
-                    await Task.Delay(40, ct);
-                    var def = BackgroundJobDefinitions.All.Single(d => d.Id == id);
-                    return new BackgroundJobSummaryDto(
-                        def.Id, def.Title, def.Description,
-                        BackgroundJobState.Idle, "Nothing to do right now.", null, null,
-                        new BackgroundHeadlineDto(0, null, BackgroundFormat.Count, "", null, null),
-                        new double[TimeBuckets.TrendDays], "");
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref inFlight);
-                }
+                using var _ = inFlight.Enter();
+                await db.Songs.AsNoTracking().CountAsync(ct);
+                await Task.Delay(40, ct);
+                var def = BackgroundJobDefinitions.All.Single(d => d.Id == id);
+                return new BackgroundJobSummaryDto(
+                    def.Id, def.Title, def.Description,
+                    BackgroundJobState.Idle, "Nothing to do right now.", null, null,
+                    new BackgroundHeadlineDto(0, null, BackgroundFormat.Count, "", null, null),
+                    new double[TimeBuckets.TrendDays], "");
             })).ToList();
 
         var reads = await BackgroundWorkEndpoints.ReadSummariesAsync(
             factory, insights, NullLogger.Instance, CancellationToken.None, maxConcurrency: cap);
 
-        Assert.InRange(peakInFlight, 2, cap);
+        Assert.InRange(inFlight.Peak, 2, cap);
         Assert.Equal(BackgroundJobIds.All, reads.Select(r => r.Summary.Id));
         Assert.All(reads, r => Assert.True(r.Readable));
     }

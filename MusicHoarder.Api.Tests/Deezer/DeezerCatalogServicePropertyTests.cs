@@ -1,11 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using CsCheck;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Deezer.DeezerTestKit;
 
 namespace MusicHoarder.Api.Tests.Deezer;
 
@@ -26,16 +23,7 @@ public class DeezerCatalogServicePropertyTests
                         : new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
                     return response;
                 });
-                var service = new DeezerCatalogService(
-                    new HttpClient(handler),
-                    new MemoryCache(new MemoryCacheOptions()),
-                    Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-                    {
-                        SourceDirectory = "/s",
-                        DestinationDirectory = "/d",
-                        DeezerApiRequestsPerSecond = 20,
-                    }),
-                    NullLogger<DeezerCatalogService>.Instance);
+                var service = CreateService(handler);
                 using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
                 var thrown = Assert.ThrowsAsync<ProviderRateLimitedException>(() => service.SearchTracksAsync(query, patience.Token))

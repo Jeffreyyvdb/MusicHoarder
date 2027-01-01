@@ -1,12 +1,9 @@
-using MusicHoarder.Api.Tests.Spotify;
 using System.Reflection;
 using System.Text;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +13,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Spotify;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -48,43 +46,25 @@ public class WebAuthnChallengeSingleUseTests
     }
 
     [Theory]
-    [InlineData("https://music.example.com")]
-    [InlineData("  HTTPS://music.example.com")]
-    public async Task WebAuthn_challenge_cookies_are_secure_when_public_origin_is_https_even_on_plain_http_hop(string publicBaseUrl)
+    [InlineData("https://music.example.com", true)]
+    [InlineData("  HTTPS://music.example.com", true)]
+    [InlineData("http://localhost:3000", false)]
+    [InlineData("", false)]
+    public async Task WebAuthn_challenge_cookies_are_secure_exactly_when_the_public_origin_is_https(string publicBaseUrl, bool expectedSecure)
     {
         using var fixture = new Fixture(publicBaseUrl);
 
         var (authCookie, authBeginSetCookie) = await fixture.BeginAuthWithHeaderAsync();
-        Assert.True(SetCookieHeaderValue.Parse(authBeginSetCookie).Secure);
+        Assert.Equal(expectedSecure, SetCookieHeaderValue.Parse(authBeginSetCookie).Secure);
 
         var authCompleteSetCookie = await fixture.CompleteAuthWithHeaderAsync(authCookie);
-        Assert.True(SetCookieHeaderValue.Parse(authCompleteSetCookie).Secure);
+        Assert.Equal(expectedSecure, SetCookieHeaderValue.Parse(authCompleteSetCookie).Secure);
 
         var (regCookie, regBeginSetCookie) = await fixture.BeginRegistrationWithHeaderAsync();
-        Assert.True(SetCookieHeaderValue.Parse(regBeginSetCookie).Secure);
+        Assert.Equal(expectedSecure, SetCookieHeaderValue.Parse(regBeginSetCookie).Secure);
 
         var regCompleteSetCookie = await fixture.CompleteRegistrationWithHeaderAsync(regCookie);
-        Assert.True(SetCookieHeaderValue.Parse(regCompleteSetCookie).Secure);
-    }
-
-    [Theory]
-    [InlineData("http://localhost:3000")]
-    [InlineData("")]
-    public async Task WebAuthn_challenge_cookies_are_not_secure_when_public_origin_is_http_and_request_is_plain(string publicBaseUrl)
-    {
-        using var fixture = new Fixture(publicBaseUrl);
-
-        var (authCookie, authBeginSetCookie) = await fixture.BeginAuthWithHeaderAsync();
-        Assert.False(SetCookieHeaderValue.Parse(authBeginSetCookie).Secure);
-
-        var authCompleteSetCookie = await fixture.CompleteAuthWithHeaderAsync(authCookie);
-        Assert.False(SetCookieHeaderValue.Parse(authCompleteSetCookie).Secure);
-
-        var (regCookie, regBeginSetCookie) = await fixture.BeginRegistrationWithHeaderAsync();
-        Assert.False(SetCookieHeaderValue.Parse(regBeginSetCookie).Secure);
-
-        var regCompleteSetCookie = await fixture.CompleteRegistrationWithHeaderAsync(regCookie);
-        Assert.False(SetCookieHeaderValue.Parse(regCompleteSetCookie).Secure);
+        Assert.Equal(expectedSecure, SetCookieHeaderValue.Parse(regCompleteSetCookie).Secure);
     }
 
     private sealed class FakeWebAuthn : IWebAuthnService

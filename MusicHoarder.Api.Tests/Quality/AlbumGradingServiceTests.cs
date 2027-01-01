@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
@@ -185,7 +184,7 @@ public class AlbumGradingServiceTests
 
         string? sentModel = null;
         var chatClient = new OpenAiCompatibleChatClient(
-            new HttpClient(new CaptureAlbumModelHandler(m => sentModel = m)),
+            new HttpClient(new QualityGradingServiceTests.CaptureModelHandler(m => sentModel = m)),
             monitor,
             NullLogger<OpenAiCompatibleChatClient>.Instance);
         var enricher = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -523,23 +522,6 @@ public class AlbumGradingServiceTests
             var dossier = inner.Build(album, ownedSongs, latestSongVerdicts, titleThreshold);
             onBuild();
             return dossier;
-        }
-    }
-
-    private sealed class CaptureAlbumModelHandler(Action<string?> onModel) : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            using var doc = System.Text.Json.JsonDocument.Parse(body);
-            onModel(doc.RootElement.GetProperty("model").GetString());
-            const string reply = """
-            {"choices":[{"message":{"content":"{\"score\":85,\"verdict\":\"Good\",\"summary\":\"Clean\",\"issues\":[]}"},"finish_reason":"stop"}]}
-            """;
-            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-            {
-                Content = new StringContent(reply, System.Text.Encoding.UTF8, "application/json"),
-            };
         }
     }
 

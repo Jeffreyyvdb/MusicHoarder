@@ -54,8 +54,13 @@ public sealed class FakeDeezerCatalogService : IDeezerCatalogService
     public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
 
-    public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>(ArtistSearchResults);
+    public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default)
+    {
+        ArtistSearchCalls++;
+        return Task.FromResult<IReadOnlyList<DeezerArtistCandidate>>(ArtistSearchResults);
+    }
+
+    public int ArtistSearchCalls { get; private set; }
 
     public List<DeezerAlbumCandidate> AlbumSearchResults { get; } = [];
 

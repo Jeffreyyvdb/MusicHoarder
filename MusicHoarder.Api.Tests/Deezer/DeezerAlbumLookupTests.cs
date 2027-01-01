@@ -1,9 +1,6 @@
 using System.Net;
 using System.Text;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using MusicHoarder.Api.Deezer;
-using MusicHoarder.Api.Options;
+using static MusicHoarder.Api.Tests.Deezer.DeezerTestKit;
 
 namespace MusicHoarder.Api.Tests.Deezer;
 
@@ -146,17 +143,5 @@ public class DeezerAlbumLookupTests
                 Content = new StringContent(body(request.RequestUri!), Encoding.UTF8, "application/json"),
             });
         }
-    }
-
-    private static DeezerCatalogService CreateService(HttpMessageHandler handler)
-    {
-        var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
-        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/s",
-            DestinationDirectory = "/d",
-            DeezerApiRequestsPerSecond = 20,
-        });
-        return new DeezerCatalogService(httpClient, new MemoryCache(new MemoryCacheOptions()), opts, NullLogger<DeezerCatalogService>.Instance);
     }
 }

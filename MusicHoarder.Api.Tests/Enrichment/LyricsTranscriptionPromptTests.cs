@@ -42,7 +42,7 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
     [FfmpegFact]
     public async Task a_long_prompt_reaches_the_api_within_the_limit()
     {
-        var audio = MakeSilence();
+        var audio = MakeSilence(_tmpDir);
         var provider = new RecordingProvider(HttpStatusCode.OK);
 
         await Wire(provider).TranscribeClipAsync(audio, 0, 2, string.Join(' ', Enumerable.Repeat("lyrical", 150)));
@@ -54,7 +54,7 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
     [FfmpegFact]
     public async Task the_language_of_the_lyrics_is_sent_only_when_it_is_clear_and_not_english()
     {
-        var audio = MakeSilence();
+        var audio = MakeSilence(_tmpDir);
         var provider = new RecordingProvider(HttpStatusCode.OK);
         const string french = """
             Je marche dans la rue et je pense à toi
@@ -84,7 +84,7 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
     [FfmpegFact]
     public async Task a_400_is_not_retried()
     {
-        var audio = MakeSilence();
+        var audio = MakeSilence(_tmpDir);
         var provider = new RecordingProvider(HttpStatusCode.BadRequest);
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => Wire(provider).TranscribeClipAsync(audio, 0, 2, "hello"));
@@ -93,7 +93,7 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
         Assert.Equal(1, provider.Uploads);
     }
 
-    private static LyricsTranscriptionService Wire(HttpMessageHandler provider)
+    internal static LyricsTranscriptionService Wire(HttpMessageHandler provider)
     {
         var options = new MutableOptionsMonitor<LyricsTranscriptionOptions>(new LyricsTranscriptionOptions
         {
@@ -115,9 +115,9 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
             NullLogger<LyricsTranscriptionService>.Instance);
     }
 
-    private string MakeSilence()
+    internal static string MakeSilence(DirectoryInfo directory)
     {
-        var path = Path.Combine(_tmpDir.FullName, "clip.wav");
+        var path = Path.Combine(directory.FullName, "clip.wav");
         var psi = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
         foreach (var arg in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "2", path })
             psi.ArgumentList.Add(arg);

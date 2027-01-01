@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
@@ -6,6 +5,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Deezer;
 
 namespace MusicHoarder.Api.Tests.Artwork;
 
@@ -69,7 +69,7 @@ public class ArtistImageServiceTests
         prefetcher.Release("Daft Punk");
         Assert.Equal("https://i.scdn.example/dp.jpg", (await service.LookupAsync("Daft Punk")).Url);
         Assert.Equal(1, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         var row = Assert.Single(db.ArtistImages);
         Assert.Equal("spotify", row.Source);
         Assert.Equal("https://i.scdn.example/dp-xl.jpg", row.ImageUrlLarge);
@@ -138,7 +138,7 @@ public class ArtistImageServiceTests
         using var db = NewContext();
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db);
-        deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
+        deezer.ArtistSearchResults.Add(new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg"));
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
 
         await service.RefreshAsync("Daft Punk");
@@ -148,7 +148,7 @@ public class ArtistImageServiceTests
         Assert.Equal("spotify", row.Source);
         Assert.Equal("daft punk", row.NormalizedName);
         Assert.Equal(1, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
 
         // A fresh row is not re-fetched: the second pass is a no-op.
         await service.RefreshAsync("Daft Punk");
@@ -162,7 +162,7 @@ public class ArtistImageServiceTests
         SeedLibraryArtist(db, "Drake");
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.Candidates = [new SpotifyArtistCandidate("Drake Bell", "https://i.scdn.example/wrong.jpg")];
-        deezer.Candidates = [new DeezerArtistCandidate("Drake", "https://cdn.deezer.example/drake.jpg", PictureUrlLarge: "https://cdn.deezer.example/drake-xl.jpg")];
+        deezer.ArtistSearchResults.Add(new DeezerArtistCandidate("Drake", "https://cdn.deezer.example/drake.jpg", PictureUrlLarge: "https://cdn.deezer.example/drake-xl.jpg"));
 
         await service.RefreshAsync("Drake");
 
@@ -179,7 +179,7 @@ public class ArtistImageServiceTests
         SeedLibraryArtist(db, "Drake");
         var (service, _, deezer, spotify) = CreateService(db, hasSpotifyCredentials: false);
         spotify.Candidates = [new SpotifyArtistCandidate("Drake", "https://i.scdn.example/drake.jpg")];
-        deezer.Candidates = [new DeezerArtistCandidate("Drake", "https://cdn.deezer.example/drake.jpg")];
+        deezer.ArtistSearchResults.Add(new DeezerArtistCandidate("Drake", "https://cdn.deezer.example/drake.jpg"));
 
         await service.RefreshAsync("Drake");
 
@@ -187,7 +187,7 @@ public class ArtistImageServiceTests
         Assert.Equal("https://cdn.deezer.example/drake.jpg", row.ImageUrl);
         Assert.Equal("deezer", row.Source);
         Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(1, deezer.SearchCalls);
+        Assert.Equal(1, deezer.ArtistSearchCalls);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class ArtistImageServiceTests
 
         var (service, _, deezer, spotify) = CreateService(db, configure: o => o.ArtistImageRefreshDays = 0);
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
-        deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
+        deezer.ArtistSearchResults.Add(new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg"));
 
         await service.RefreshAsync("Daft Punk");
 
@@ -215,7 +215,7 @@ public class ArtistImageServiceTests
         Assert.Equal("spotify", row.Source);
         Assert.Equal("https://i.scdn.example/dp.jpg", row.ImageUrl);
         Assert.True(row.FetchedAtUtc > DateTime.UtcNow.AddMinutes(-1));
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
     }
 
     [Fact]
@@ -235,12 +235,11 @@ public class ArtistImageServiceTests
 
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.RateLimited = true;
-        deezer.Candidates = [];
 
         // Rate-limited with an existing cached URL: keep the row invalidated (no re-stamp), so the
         // next pass still tries Spotify.
         await service.RefreshAsync("Daft Punk");
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         Assert.Equal(DateTime.UnixEpoch, Assert.Single(db.ArtistImages).FetchedAtUtc);
 
         // Once the rate limit clears, the same pass upgrades to Spotify.
@@ -260,7 +259,7 @@ public class ArtistImageServiceTests
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db);
         spotify.RateLimited = true;
-        deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
+        deezer.ArtistSearchResults.Add(new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg"));
 
         await service.RefreshAsync("Daft Punk");
         var row = Assert.Single(db.ArtistImages);
@@ -274,7 +273,7 @@ public class ArtistImageServiceTests
         await service.RefreshAsync("Daft Punk");
         Assert.Equal("spotify", row.Source);
         Assert.Equal("https://i.scdn.example/dp.jpg", row.ImageUrl);
-        Assert.Equal(1, deezer.SearchCalls);
+        Assert.Equal(1, deezer.ArtistSearchCalls);
     }
 
     [Fact]
@@ -288,7 +287,7 @@ public class ArtistImageServiceTests
         await service.RefreshAsync("Garage Band Nobody Heard");
 
         Assert.Equal(1, spotify.SearchCalls);
-        Assert.Equal(1, deezer.SearchCalls);
+        Assert.Equal(1, deezer.ArtistSearchCalls);
         var row = Assert.Single(db.ArtistImages);
         Assert.Null(row.ImageUrl);
 
@@ -300,7 +299,7 @@ public class ArtistImageServiceTests
         await service.RefreshAsync("Garage Band Nobody Heard");
         Assert.Equal("https://i.scdn.example/ua.jpg", row.ImageUrl);
         Assert.Equal(2, spotify.SearchCalls);
-        Assert.Equal(1, deezer.SearchCalls);
+        Assert.Equal(1, deezer.ArtistSearchCalls);
     }
 
     [Fact]
@@ -319,7 +318,7 @@ public class ArtistImageServiceTests
         var map = await service.GetImagesMapAsync(["Unknown Artist", "Various Artists"]);
 
         Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         Assert.Empty(db.ArtistImages);
         Assert.False(lookup.Pending);
         Assert.All(map.Values, Assert.Null);
@@ -356,13 +355,13 @@ public class ArtistImageServiceTests
         SeedLibraryArtist(db, "Daft Punk");
         var (service, _, deezer, spotify) = CreateService(db, configure: o => o.EnableArtistImages = false);
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
-        deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
+        deezer.ArtistSearchResults.Add(new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg"));
 
         Assert.Null((await service.LookupAsync("Daft Punk")).Url);
         await service.RefreshAsync("Daft Punk");
 
         Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         Assert.Empty(db.ArtistImages);
     }
 
@@ -381,13 +380,13 @@ public class ArtistImageServiceTests
             Assert.Null((await service.LookupAsync($"zz made up artist {i:000}")).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         Assert.Equal(0, spotify.SearchCalls);
         Assert.Empty(db.ArtistImages);
 
         // Even a direct worker pass refuses them.
         await service.RefreshAsync("zz made up artist 000");
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         Assert.Equal(0, spotify.SearchCalls);
         Assert.Empty(db.ArtistImages);
     }
@@ -403,7 +402,7 @@ public class ArtistImageServiceTests
         Assert.Null((await service.LookupAsync(longName)).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
-        Assert.Equal(0, deezer.SearchCalls);
+        Assert.Equal(0, deezer.ArtistSearchCalls);
         Assert.Empty(db.ArtistImages);
     }
 
@@ -457,10 +456,8 @@ public class ArtistImageServiceTests
         db.SaveChanges();
     }
 
-    private static (ArtistImageService Service, ArtistImagePrefetcher Prefetcher, StubDeezer Deezer, StubSpotify Spotify) CreateService(
+    private static (ArtistImageService Service, ArtistImagePrefetcher Prefetcher, FakeDeezerCatalogService Deezer, StubSpotify Spotify) CreateService(
         MusicHoarderDbContext db,
-        StubDeezer? deezer = null,
-        StubSpotify? spotify = null,
         bool hasSpotifyCredentials = true,
         Action<MusicEnricherOptions>? configure = null)
     {
@@ -475,8 +472,8 @@ public class ArtistImageServiceTests
         var known = new KnownArtistIndex();
         known.RefreshAsync(db, CancellationToken.None).GetAwaiter().GetResult();
 
-        deezer ??= new StubDeezer();
-        spotify ??= new StubSpotify();
+        var deezer = new FakeDeezerCatalogService();
+        var spotify = new StubSpotify();
         var service = ArtistImageServices.FromCatalogs(
             db,
             deezer,
@@ -486,42 +483,6 @@ public class ArtistImageServiceTests
             prefetcher,
             Microsoft.Extensions.Options.Options.Create(options));
         return (service, prefetcher, deezer, spotify);
-    }
-
-    private sealed class StubDeezer : IDeezerCatalogService
-    {
-        public IReadOnlyList<DeezerArtistCandidate> Candidates { get; set; } = [];
-        public int SearchCalls { get; private set; }
-
-        public Task<IReadOnlyList<DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default)
-        {
-            SearchCalls++;
-            return Task.FromResult(Candidates);
-        }
-
-        public Task<DeezerCatalogTrack?> LookupByIsrcAsync(string isrc, CancellationToken ct = default)
-            => Task.FromResult<DeezerCatalogTrack?>(null);
-
-        public Task<IReadOnlyList<DeezerCatalogTrack>> SearchTracksAsync(string query, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<DeezerCatalogTrack>>([]);
-
-        public Task<DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default)
-            => Task.FromResult<DeezerCatalogTrack?>(null);
-
-        public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default)
-            => Task.FromResult<string?>(null);
-
-        public Task<IReadOnlyList<DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<DeezerAlbumCandidate>>([]);
-
-        public Task<DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default)
-            => Task.FromResult<DeezerAlbumDetail?>(null);
-
-        public Task<DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default)
-            => Task.FromResult<DeezerPlaylistSummary?>(null);
-
-        public Task<DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, CancellationToken ct = default)
-            => Task.FromResult(new DeezerPlaylistTracksResult([], IsComplete: true));
     }
 
     private sealed class StubSpotify : ISpotifyCatalogSearchService

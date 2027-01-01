@@ -1,6 +1,6 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,8 +19,8 @@ using MusicHoarder.Api.Tests.Artists;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Discover;
-using MusicHoarder.Api.Tests.Import;
 using MusicHoarder.Api.Tests.Endpoints;
+using MusicHoarder.Api.Tests.Import;
 using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Tests.Wishlist;
@@ -437,11 +437,7 @@ public sealed class MemberRequestTests
     {
         await using var db = TestDb.NewContext();
         db.ArtistCatalogLinks.Add(TrustedDaftPunkLink());
-        db.FollowedArtists.Add(new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "real", Name = "Daft Punk", ArtistKey = "daft punk",
-            FollowedAtUtc = DateTime.UtcNow,
-        });
+        db.FollowedArtists.Add(ArtistTestKit.DaftPunkFollow(Member, "real", DateTime.UtcNow));
         await db.SaveChangesAsync();
 
         var page = await Discography(db, DaftPunkCatalog(), MemberUser).BuildAsync("Daft Punk", default);
@@ -459,11 +455,7 @@ public sealed class MemberRequestTests
             ArtistKey = "daft punk", AlbumKey = "discovery", DisplayArtist = "Daft Punk", DisplayTitle = "Discovery",
             Status = CanonicalAlbumStatus.Fetched, ResolvedTrackCount = 14,
         });
-        db.FollowedArtists.Add(new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "real", Name = "Daft Punk", ArtistKey = "daft punk",
-            FollowedAtUtc = DateTime.UtcNow,
-        });
+        db.FollowedArtists.Add(ArtistTestKit.DaftPunkFollow(Member, "real", DateTime.UtcNow));
         await db.SaveChangesAsync();
 
         var member = await Discography(db, DaftPunkCatalog(), MemberUser).BuildAsync("Daft Punk", default);
@@ -477,11 +469,7 @@ public sealed class MemberRequestTests
     public async Task A_members_artist_page_counts_their_own_queued_wishlist_tracks()
     {
         await using var db = NewContext(MemberUser);
-        db.FollowedArtists.Add(new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "real", Name = "Daft Punk", ArtistKey = "daft punk",
-            FollowedAtUtc = DateTime.UtcNow,
-        });
+        db.FollowedArtists.Add(ArtistTestKit.DaftPunkFollow(Member, "real", DateTime.UtcNow));
         db.WishlistItems.AddRange(
             new WishlistItem
             {

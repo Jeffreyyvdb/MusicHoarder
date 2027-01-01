@@ -1,15 +1,13 @@
-using MusicHoarder.Api.Tests.Download;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Download;
 using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Tests.Wishlist;
@@ -241,7 +239,7 @@ public class WishlistSyncBackgroundServiceTests
                     member, UserRole.Member, Capability.DownloadMusic));
                 ctx.WishlistSources.Add(Source(member, WishlistSourceType.YouTubePlaylist, s => { s.YouTubePlaylistId = "PLonce"; s.AutoSync = false; }));
             });
-        var snapshot = new WishlistService(db, new FakeSpotifyApi(), new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService(),
+        var snapshot = new WishlistService(db, new WishlistServiceTests.FakeSpotifyApi(), new MusicHoarder.Api.Tests.Deezer.FakeDeezerCatalogService(),
             new MusicHoarder.Api.Tests.Discover.FakeSpotifyPlaylistArchive(), new MusicHoarder.Api.Tests.Deezer.FakeSpotifyIsrcResolver(),
             youTube, new MusicHoarder.Api.Tests.Import.FakeYouTubeMetadataResolver(),
             Microsoft.Extensions.Options.Options.Create(options), NullLogger<WishlistService>.Instance);
@@ -402,7 +400,7 @@ public class WishlistSyncBackgroundServiceTests
             seed.SaveChanges();
         }
 
-        var api = new FakeSpotifyApi { LikedSongs = liked, ThrowRateLimit = spotifyRateLimited, TimesOut = spotifyTimesOut };
+        var api = new WishlistServiceTests.FakeSpotifyApi { LikedSongs = liked, ThrowRateLimit = spotifyRateLimited, TimesOut = spotifyTimesOut };
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => scopeUser is null
@@ -435,32 +433,4 @@ public class WishlistSyncBackgroundServiceTests
 
     private static SpotifyTrackItem Track(string id, string title) =>
         new(id, title, "Artist", "Album", null, 200_000, DateTime.UtcNow, null);
-
-    private sealed class FakeSpotifyApi : ISpotifyApiService
-    {
-        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public List<SpotifyTrackItem> LikedSongs { get; set; } = [];
-        public bool ThrowRateLimit { get; set; }
-        public bool TimesOut { get; set; }
-
-        public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
-        {
-            if (ThrowRateLimit)
-                throw new SpotifyRateLimitException("rate limited");
-            if (TimesOut)
-                throw new TaskCanceledException("timeout", new TimeoutException());
-            var page = LikedSongs.Skip(offset).Take(limit).ToList();
-            return Task.FromResult(new SpotifyLikedSongsResponse(LikedSongs.Count, offset, limit, page));
-        }
-
-        public Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default) =>
-            Task.FromResult(new SpotifyPlaylistsResponse([]));
-
-        public Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default) =>
-            Task.FromResult(new SpotifyPlaylistTracksResponse(0, offset, limit, []));
-
-        public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default) =>
-            Task.FromResult(new SpotifyPlaylistLookupResult(false, null, true, "not found"));
-    }
 }

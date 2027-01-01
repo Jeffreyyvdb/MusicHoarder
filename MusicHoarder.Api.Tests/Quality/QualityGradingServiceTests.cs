@@ -1,7 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -280,7 +278,7 @@ public class QualityGradingServiceTests
         }
     }
 
-    private sealed class CaptureModelHandler(Action<string?> onModel) : HttpMessageHandler
+    internal sealed class CaptureModelHandler(Action<string?> onModel) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

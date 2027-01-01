@@ -170,22 +170,11 @@ public sealed class WavRangeInvariantTests : IDisposable
         long Frames, string Range, long Length, int Status, long? Start, long? End, string? ContentRange,
         long? ContentLength, long? DecoderFrame, int? Skip, long? SeekFrame, string? Ss);
 
-    private static string RepoFile(string relative)
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, relative);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-        throw new FileNotFoundException(relative);
-    }
-
     [Fact]
     public async Task The_smt_model_agrees_with_the_real_code_on_its_4000_random_cases()
     {
         var cases = JsonSerializer.Deserialize<List<ModelCase>>(
-            await File.ReadAllTextAsync(RepoFile("invariants/audio/wav_range_cases.json")),
+            await File.ReadAllTextAsync(RepoFiles.PathTo("invariants/audio/wav_range_cases.json")),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         Assert.Equal(4000, cases.Count);
 

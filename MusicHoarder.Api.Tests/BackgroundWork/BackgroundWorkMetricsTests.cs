@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
-using Microsoft.Extensions.Logging;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Persistence;
@@ -367,8 +366,7 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        var inFlight = 0;
-        var peakInFlight = 0;
+        var inFlight = new InFlightPeak();
         var seenOwners = new System.Collections.Concurrent.ConcurrentBag<Guid>();
 
         var services = new ServiceCollection();
@@ -384,27 +382,14 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
             new ScopedMusicHoarderDbContextFactory(options, sp.GetRequiredService<ICurrentUserAccessor>()));
         foreach (var id in BackgroundJobIds.All)
         {
-            services.AddScoped<IBackgroundJobInsight>(_ => new IsolatedDbFakeInsight(id, async (db, ct) =>
+            services.AddScoped<IBackgroundJobInsight>(_ => new DelegateInsight(id, async (db, ct) =>
             {
-                var current = Interlocked.Increment(ref inFlight);
-                int observed;
-                do
-                {
-                    observed = peakInFlight;
-                } while (current > observed && Interlocked.CompareExchange(ref peakInFlight, current, observed) != observed);
-
-                try
-                {
-                    var songs = await db.Songs.AsNoTracking().ToListAsync(ct);
-                    foreach (var s in songs)
-                        seenOwners.Add(s.OwnerUserId);
-                    await Task.Delay(40, ct);
-                    return Row(id, BackgroundJobState.Idle, songs.Count);
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref inFlight);
-                }
+                using var _ = inFlight.Enter();
+                var songs = await db.Songs.AsNoTracking().ToListAsync(ct);
+                foreach (var s in songs)
+                    seenOwners.Add(s.OwnerUserId);
+                await Task.Delay(40, ct);
+                return Row(id, BackgroundJobState.Idle, songs.Count);
             }));
         }
         services.AddSingleton<BackgroundWorkMetrics>();
@@ -415,21 +400,9 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
         await Refreshed(metrics);
         var points = Collect(metrics);
 
-        Assert.InRange(peakInFlight, 2, BackgroundWorkEndpoints.DefaultMaxProviderConcurrency);
+        Assert.InRange(inFlight.Peak, 2, BackgroundWorkEndpoints.DefaultMaxProviderConcurrency);
         Assert.Equal(BackgroundJobIds.All.Count, seenOwners.Count);
         Assert.All(seenOwners, owner => Assert.Equal(WellKnownUsers.OwnerId, owner));
         Assert.Equal(BackgroundJobIds.All.Count, points.Count(p => p.Instrument == "mh.background.job.headline" && p.Value == 1));
-    }
-
-    private sealed class IsolatedDbFakeInsight(
-        string id,
-        Func<MusicHoarderDbContext, CancellationToken, Task<BackgroundJobSummaryDto>> run) : IBackgroundJobInsight
-    {
-        public string Id => id;
-
-        public Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext db, CancellationToken ct)
-            => run(db, ct);
-
-        public Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 }
