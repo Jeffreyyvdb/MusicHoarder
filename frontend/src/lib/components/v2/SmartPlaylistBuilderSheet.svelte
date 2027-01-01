@@ -20,6 +20,7 @@
     type SmartRuleSortDirection
   } from '#lib/api/playlists.ts';
   import { formatDuration } from '#lib/formatters.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import {
     addConditionToGroup,
     addSubgroupToGroup,
@@ -104,6 +105,13 @@
       previewError = null;
     }
   });
+
+  /** Rating is offered only with star ratings on, or where this playlist already uses it. */
+  function offeredFields(current: SmartRuleField | null | undefined) {
+    return SMART_FIELDS.filter(
+      (f) => f.value !== 'rating' || ratingPrefs.enabled || current === 'rating'
+    );
+  }
 
   const effectiveLimit = $derived.by((): number | null => {
     if (!limitEnabled) return null;
@@ -374,7 +382,7 @@
               }}
               class={cn(nativeSelectVariants({ size: 'sm' }), 'min-w-[120px] flex-1 sm:flex-none')}
             >
-              {#each SMART_FIELDS as f (f.value)}
+              {#each offeredFields(field) as f (f.value)}
                 <option value={f.value}>{f.label}</option>
               {/each}
             </select>
@@ -528,7 +536,7 @@
           onchange={(e) => (rules = { ...rules, sortBy: e.currentTarget.value as SmartRuleField })}
           class={nativeSelectVariants({ size: 'sm' })}
         >
-          {#each SMART_FIELDS as f (f.value)}
+          {#each offeredFields(rules.sortBy) as f (f.value)}
             <option value={f.value}>{f.label}</option>
           {/each}
         </select>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { setRatingWithToast } from '#lib/library/set-rating.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import { untrack, type Snippet } from 'svelte';
   import { ArrowDown, ArrowUp, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -253,20 +254,29 @@
 
   // Desktop table columns. The header and row templates must stay identical per tier; the last
   // column is the row's ⋯ menu. The leading checkbox column is there only in selection mode. From
-  // @4xl the artist line under the title becomes its own column.
+  // @4xl the artist line under the title becomes its own column. The 120px Rating column is there
+  // only when star ratings are turned on.
   const GRID = $derived(
     (selection?.active
       ? [
           'grid-cols-[28px_36px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[28px_40px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-          '@2xl:grid-cols-[28px_40px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]',
-          '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
+          ratingPrefs.enabled
+            ? '@2xl:grid-cols-[28px_40px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]'
+            : '@2xl:grid-cols-[28px_40px_40px_minmax(0,1.5fr)_minmax(0,1fr)_28px_52px_32px]',
+          ratingPrefs.enabled
+            ? '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
+            : '@4xl:grid-cols-[28px_40px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
         ]
       : [
           'grid-cols-[40px_40px_minmax(0,1fr)_28px_52px_32px]',
           '@xl:grid-cols-[44px_40px_minmax(0,1.6fr)_minmax(0,1fr)_28px_52px_32px]',
-          '@2xl:grid-cols-[44px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]',
-          '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
+          ratingPrefs.enabled
+            ? '@2xl:grid-cols-[44px_40px_minmax(0,1.5fr)_minmax(0,1fr)_120px_28px_52px_32px]'
+            : '@2xl:grid-cols-[44px_40px_minmax(0,1.5fr)_minmax(0,1fr)_28px_52px_32px]',
+          ratingPrefs.enabled
+            ? '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_120px_28px_52px_32px]'
+            : '@4xl:grid-cols-[44px_40px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_28px_52px_32px]'
         ]
     ).join(' ')
   );
@@ -332,7 +342,9 @@
         {@render sortHead('title', 'Title')}
         <span class="hidden @4xl:block">{@render sortHead('artist', 'Artist')}</span>
         <span class="hidden @xl:block">{@render sortHead('album', 'Album')}</span>
-        <span class="hidden @2xl:block">{@render sortHead('rating', 'Rating')}</span>
+        {#if ratingPrefs.enabled}
+          <span class="hidden @2xl:block">{@render sortHead('rating', 'Rating')}</span>
+        {/if}
         <span></span>
         <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static "Sort by duration" prefix and appends sort direction -->
         <button
@@ -634,20 +646,22 @@
                 <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>
               {/if}
               <!-- rating -->
-              <div class="relative z-10 hidden items-center @2xl:flex">
-                <StarRating
-                  value={rating}
-                  size="xs"
-                  disabled={!offlineStore.canMutate}
-                  label="Rate {titleOf(song)}"
-                  onchange={(next) => void setRatingWithToast(song.id, next)}
-                  class={
-                    rating == null
-                      ? 'opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
-                      : undefined
-                  }
-                />
-              </div>
+              {#if ratingPrefs.enabled}
+                <div class="relative z-10 hidden items-center @2xl:flex">
+                  <StarRating
+                    value={rating}
+                    size="xs"
+                    disabled={!offlineStore.canMutate}
+                    label="Rate {titleOf(song)}"
+                    onchange={(next) => void setRatingWithToast(song.id, next)}
+                    class={
+                      rating == null
+                        ? 'opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
+                        : undefined
+                    }
+                  />
+                </div>
+              {/if}
               <!-- like -->
               <FavouriteButton
                 liked={isLiked}

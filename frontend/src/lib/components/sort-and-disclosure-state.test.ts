@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSong, ArtistDiscography, ArtistRelease } from '#lib/api-client.ts';
 import { ArtistPageState } from '#lib/stores/artist-page.svelte.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
 import { createTrackListView, type SortKey } from '#lib/track-list-view.svelte.ts';
 import { createTrackSelection } from '#lib/track-selection.svelte.ts';
 
@@ -152,27 +153,42 @@ describe('TrackList desktop accessibility state', () => {
   it('exposes aria-pressed="true" and sr-only direction text on active text column headers', () => {
     const ascHead = extractTracksHead(renderTrackList('title', 'asc'));
     expect(ascHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
+    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
     expect(ascHead).toContain('<span class="sr-only">, sorted ascending</span>');
     expect(ascHead).not.toContain(', sorted descending');
     expect(ascHead).toContain('aria-label="Sort by duration"');
 
     const descHead = extractTracksHead(renderTrackList('title', 'desc'));
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
+    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
     expect(descHead).toContain('<span class="sr-only">, sorted descending</span>');
     expect(descHead).not.toContain(', sorted ascending');
+  });
+
+  it('has the Rating column and its stars only while star ratings are turned on', () => {
+    const off = renderTrackList('title', 'asc');
+    expect(extractTracksHead(off)).not.toContain('Rating');
+    expect(off).not.toContain('Rate ');
+
+    ratingPrefs.setEnabled(true);
+    try {
+      const on = renderTrackList('title', 'asc');
+      expect(extractTracksHead(on)).toContain('Rating');
+      expect(on).toContain('Rate ');
+    } finally {
+      ratingPrefs.setEnabled(false);
+    }
   });
 
   it('updates aria-pressed and dynamic aria-label on the duration sort button', () => {
     const ascHead = extractTracksHead(renderTrackList('dur', 'asc'));
     expect(ascHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
+    expect(ascHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
     expect(ascHead).toContain('aria-label="Sort by duration, sorted ascending"');
 
     const descHead = extractTracksHead(renderTrackList('dur', 'desc'));
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
-    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(4);
+    expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
     expect(descHead).toContain('aria-label="Sort by duration, sorted descending"');
   });
 });

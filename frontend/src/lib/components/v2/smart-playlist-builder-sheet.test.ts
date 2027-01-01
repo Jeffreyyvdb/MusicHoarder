@@ -2,6 +2,7 @@ import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SmartPlaylistRules } from '#lib/api/playlists.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
 import {
   MAX_SMART_CONDITIONS,
   prepareAddNodeFocusHandoff,
@@ -75,6 +76,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   liveAnnouncer.reset();
+  ratingPrefs.setEnabled(false);
+});
+
+describe('SmartPlaylistBuilderSheet rating field', () => {
+  const ratingOptions = (rules: SmartPlaylistRules | null) => {
+    const { body } = render(SmartPlaylistBuilderSheet, {
+      props: { open: true, initialRules: rules, onsubmit: vi.fn() }
+    });
+    return body.match(/<option value="rating"/g)?.length ?? 0;
+  };
+
+  it('offers Rating as a rule field and a sort only with star ratings on', () => {
+    expect(ratingOptions(null)).toBe(0);
+    ratingPrefs.setEnabled(true);
+    expect(ratingOptions(null)).toBe(2);
+  });
+
+  it('keeps Rating on a rule that already uses it while star ratings are off', () => {
+    expect(
+      ratingOptions({
+        root: {
+          match: 'all',
+          rules: [{ type: 'condition', field: 'rating', operator: 'gte', value: 4 }]
+        },
+        sortBy: 'acquiredAtUtc',
+        sortDirection: 'desc'
+      })
+    ).toBe(1);
+  });
 });
 
 describe('SmartPlaylistBuilderSheet accessibility markup', () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { setRatingWithToast } from '#lib/library/set-rating.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import {
     Heart,
     Info,
@@ -1025,7 +1026,7 @@
   headerRight={moreMenu}
   {condensedRight}
   {titleBlock}
-  {ratingControl}
+  ratingControl={ratingPrefs.enabled ? ratingControl : undefined}
   {consoleLike}
   {transport}
   {bottomRow}

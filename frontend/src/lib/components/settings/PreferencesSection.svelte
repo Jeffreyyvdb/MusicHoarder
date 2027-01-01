@@ -10,6 +10,7 @@
   import { trackingChoice } from '#lib/analytics/tracking-choice.svelte.ts';
   import { shortcutHelp } from '#lib/stores/shortcut-help.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
@@ -137,6 +138,19 @@
 {#if user && !demo}
   <ScrobblingCard {admin} {settingsState} />
 {/if}
+
+<GroupedList.Section
+  headingLevel={2}
+  header="Star ratings"
+  footer="Saved in this browser. Ratings you already gave are kept while this is off."
+>
+  <SwitchRow
+    label="Show star ratings"
+    sublabel="Rate songs from 1 to 5 stars, and use ratings to sort and in smart playlists"
+    checked={ratingPrefs.enabled}
+    onCheckedChange={(v) => ratingPrefs.setEnabled(v)}
+  />
+</GroupedList.Section>
 
 <GroupedList.Section
   headingLevel={2}

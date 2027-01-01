@@ -2,6 +2,7 @@
   import PlaybackGlyph from '#lib/components/PlaybackGlyph.svelte';
   import { toggleLikeWithToast } from '#lib/library/toggle-like.ts';
   import { setRatingWithToast } from '#lib/library/set-rating.ts';
+  import { ratingPrefs } from '#lib/stores/rating-prefs.svelte.ts';
   import {
     Cast,
     Disc3,
@@ -712,7 +713,7 @@
           }}
         >
           {#if librarySong}
-            {#if online}
+            {#if online && ratingPrefs.enabled}
               <div class="flex items-center justify-between gap-3 px-2.5 py-1.5">
                 <span class="text-muted-foreground text-xs font-medium">Rate track</span>
                 <StarRating
@@ -1073,7 +1074,7 @@
           {#if canLike}
             <!-- Disabled, not missing, until the song's library row arrives (a session picked up
                  before the library loaded): its arrival must not move the buttons beside it. -->
-            {#if !streamsFromCatalog}
+            {#if !streamsFromCatalog && ratingPrefs.enabled}
               <StarRating
                 value={rating}
                 size="xs"
