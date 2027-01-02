@@ -532,7 +532,23 @@ public sealed class StoredTrackReuseTests : IDisposable
         ("from a link to a closed video, and upgraded since", true, d =>
         {
             d.FetchFrom(d.Closed);
-            d.Db.UpgradeRequests.Add(new UpgradeRequest { Song = d.Song, OwnerUserId = Holder, Status = UpgradeRequestStatus.Completed });
+            d.Db.UpgradeRequests.Add(new UpgradeRequest
+            {
+                Song = d.Song, OwnerUserId = Holder, Status = UpgradeRequestStatus.Completed, DownloadedFilePath = d.Asset.StoragePath,
+            });
+        }),
+        ("from a link to a closed video, and another provider failed to fetch it again", false, d =>
+        {
+            d.FetchFrom(d.Closed);
+            (d.Fetched.Status, d.Fetched.DownloadProvider) = (WishlistItemStatus.NotFound, "slskd");
+        }),
+        ("an upgraded song moved on to a file nobody knows the source of", false, d =>
+        {
+            (d.Fetched.DownloadProvider, d.Fetched.DownloadedSourceId) = (null, null);
+            d.Db.UpgradeRequests.Add(new UpgradeRequest
+            {
+                Song = d.Song, OwnerUserId = Holder, Status = UpgradeRequestStatus.Completed, DownloadedFilePath = "/elsewhere/upgrade.flac",
+            });
         }),
         ("from a link to a closed video, which another member was given", false, d =>
         {

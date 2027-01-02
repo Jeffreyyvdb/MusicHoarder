@@ -45,29 +45,30 @@ internal sealed record StoredFileSource(bool IsKnown, IReadOnlySet<string> Video
                 .ToListAsync(ct))
             .ToLookup(f => f.Id, f => f.Request);
 
-        // An upgrade is searched for. The request of an upgraded song names the source of the file it had before.
-        var upgrades = db.UpgradeRequests.IgnoreQueryFilters().Where(u => u.Status == UpgradeRequestStatus.Completed);
-        var upgradedFiles = (await songs.Where(s => upgrades.Any(u => u.SongId == s.Id)).Select(s => s.AudioAssetId!.Value).ToListAsync(ct))
-            .Concat(await assets
-                .Join(db.Songs.IgnoreQueryFilters().Where(s => upgrades.Any(u => u.SongId == s.Id)), a => a.StoragePath, s => s.SourcePath, (a, s) => a.Id)
+        // An upgrade is searched for, and the request of an upgraded song names the source of the file it had before.
+        // By path, as the song can have moved on to yet another file since.
+        var upgrades = db.UpgradeRequests.IgnoreQueryFilters()
+            .Where(u => u.Status == UpgradeRequestStatus.Completed && u.DownloadedFilePath != null);
+        var upgraded = (await assets
+                .Join(upgrades, a => a.StoragePath, u => u.DownloadedFilePath, (a, u) => new { a.Id, Path = u.DownloadedFilePath })
                 .ToListAsync(ct))
-            .ToHashSet();
-        var requestedSongs = fetched.SelectMany(f => f).Select(w => w.DownloadedSongId).OfType<int>().Distinct().ToList();
-        var upgradedSongs = (await upgrades.Where(u => requestedSongs.Contains(u.SongId)).Select(u => u.SongId).ToListAsync(ct)).ToHashSet();
+            .Concat(await songs
+                .Join(upgrades, s => s.SourcePath, u => u.DownloadedFilePath, (s, u) => new { Id = s.AudioAssetId!.Value, Path = u.DownloadedFilePath })
+                .ToListAsync(ct))
+            .ToLookup(u => u.Id, u => u.Path);
 
         return files.DistinctBy(f => f.AssetId).ToDictionary(f => f.AssetId, file =>
         {
-            var known = !IsDownload(file, options) || upgradedFiles.Contains(file.AssetId);
+            var known = !IsDownload(file, options) || upgraded.Contains(file.AssetId);
             var videos = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var request in fetched[file.AssetId])
+            foreach (var request in fetched[file.AssetId].Where(r => r.DownloadedFilePath is null || !upgraded[file.AssetId].Contains(r.DownloadedFilePath)))
             {
-                if (request.DownloadedSongId is { } songId && upgradedSongs.Contains(songId))
-                    continue;
-                if (request.DownloadProvider is not (null or YtDlpDownloadProvider.ProviderName))
+                // A failed retry leaves the file it fetched before, under the name of the provider that failed.
+                var provider = request.Status == WishlistItemStatus.Downloaded ? request.DownloadProvider : null;
+                if (provider is not null
+                    && (provider != YtDlpDownloadProvider.ProviderName || string.IsNullOrWhiteSpace(request.SourceUrl)))
                     known = true;
-                else if (request.Status == WishlistItemStatus.Downloaded && string.IsNullOrWhiteSpace(request.SourceUrl))
-                    // Without a provider it is a file reused for a member, whose source another request has to tell.
-                    known |= request.DownloadProvider is not null || LibraryOwner.Owns(request.OwnerUserId);
+                // Without a provider or a link it is a file another account's request fetched, which has to tell.
                 else if (VideoIdOf(request) is { } video)
                 {
                     known = true;
@@ -89,10 +90,14 @@ internal sealed record StoredFileSource(bool IsKnown, IReadOnlySet<string> Video
         || (SongOriginResolver.IsUnder(file.StoragePath, options.DownloadDirectory)
             && !SongOriginResolver.IsUnder(file.StoragePath, options.ResolvedUploadDirectory));
 
-    // The link of a request being retried may be a new one, which its stored file did not come from.
-    private static string? VideoIdOf(WishlistItem request) =>
-        request.DownloadedSourceId is { } source ? source
-        : request.Status != WishlistItemStatus.Downloaded ? null
-        : ImportUrlParser.TryParse(request.SourceUrl, out var kind, out var id) && kind == ImportUrlKind.YouTube ? id
-        : request.YouTubeVideoId;
+    // The link alone only tells for a finished download: a request being retried may have a new one, and one
+    // without a provider may have moved on to another file.
+    private static string? VideoIdOf(WishlistItem request)
+    {
+        if (request.DownloadedSourceId is { } source)
+            return source;
+        if (request is not { Status: WishlistItemStatus.Downloaded, DownloadProvider: YtDlpDownloadProvider.ProviderName })
+            return null;
+        return ImportUrlParser.TryParse(request.SourceUrl, out var kind, out var id) && kind == ImportUrlKind.YouTube ? id : null;
+    }
 }
