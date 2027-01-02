@@ -46,6 +46,8 @@
 # Optional env (provision; PREVIEW_MAX_STACKS also for room):
 #   PREVIEW_SOURCE_DIR   default /srv/mh-preview/sample-source  (shared, read-only sample library)
 #   PREVIEW_MAX_STACKS   default 5  (skip provisioning if this many pr-* composes already exist)
+#   PREVIEW_DEPLOY_TIMEOUT_SECONDS  default 1200 (20m)  max wait for Dokploy deployment completion
+#   PREVIEW_READY_TIMEOUT_SECONDS   default 600  (10m)  max wait for https://<host>/login readiness
 #   PREVIEW_SPOTIFY_CLIENT_ID / PREVIEW_SPOTIFY_CLIENT_SECRET   Spotify app creds so the preview can complete the
 #                                   OAuth token exchange. Empty → Spotify connect disabled in the preview.
 #   PREVIEW_SPOTIFY_OAUTH_RELAY_URL  the single registered relay URL (https://<prod-frontend>/api/spotify/relay),
@@ -167,7 +169,11 @@ latest_deployment() {
 # is shared with every other app on the server, and one stuck job holds up all of them).
 wait_for_deploy() {
   local compose_id="$1" before="$2" url="$3"
-  local timeout="${PREVIEW_DEPLOY_TIMEOUT_SECONDS:-1200}" waited=0 latest="" id="" status=""
+  local timeout="${PREVIEW_DEPLOY_TIMEOUT_SECONDS:-1200}"
+  local ready_timeout="${PREVIEW_READY_TIMEOUT_SECONDS:-600}"
+  local poll_interval="${PREVIEW_POLL_INTERVAL_SECONDS:-15}"
+  local deploy_start="$SECONDS" elapsed=0 remaining=0 sleep_for=0
+  local latest="" id="" status=""
   echo "Waiting for the deployment to finish (up to ${timeout}s)..."
   while :; do
     latest="$(latest_deployment "$compose_id" || true)"
@@ -181,24 +187,54 @@ wait_for_deploy() {
           return 1 ;;
       esac
     fi
-    if (( waited >= timeout )); then
+    elapsed=$((SECONDS - deploy_start))
+    if (( elapsed >= timeout )); then
       local state="not started yet"
       [[ -n "$id" && "$id" != "$before" ]] && state="$status"
       echo "::error::The preview deployment did not finish in ${timeout}s (state: ${state}). Dokploy runs one deployment at a time; check its queue for a stuck job." >&2
       return 1
     fi
-    sleep 15
-    waited=$((waited + 15))
+    remaining=$((timeout - elapsed))
+    sleep_for="$poll_interval"
+    (( remaining < sleep_for )) && sleep_for="$remaining"
+    sleep "$sleep_for"
   done
 
-  echo "Deployment ${id} done; waiting for ${url} to answer..."
-  local answered=0
-  for _ in $(seq 1 40); do
-    if curl -fsS -o /dev/null --max-time 10 "${url}/login"; then answered=1; break; fi
-    sleep 15
+  echo "Deployment ${id} done; waiting for ${url} to answer (up to ${ready_timeout}s)..."
+  local ready_start="$SECONDS" answered=0
+  local err_file http_code curl_rc
+  local last_http_code="" last_curl_rc=0 last_curl_err=""
+  err_file="$(mktemp)"
+  while :; do
+    curl_rc=0
+    http_code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 10 "${url}/login" 2>"$err_file")" || curl_rc=$?
+    if (( curl_rc == 0 )); then
+      answered=1
+      break
+    fi
+    last_http_code="${http_code:-000}"
+    last_curl_rc="$curl_rc"
+    last_curl_err="$(tr '\r\n' '  ' < "$err_file" | sed -e 's/[[:space:]]\+/ /g' -e 's/^ //; s/ $//')"
+    elapsed=$((SECONDS - ready_start))
+    if (( elapsed >= ready_timeout )); then
+      break
+    fi
+    remaining=$((ready_timeout - elapsed))
+    sleep_for="$poll_interval"
+    (( remaining < sleep_for )) && sleep_for="$remaining"
+    sleep "$sleep_for"
   done
+  rm -f "$err_file"
+
   if (( ! answered )); then
-    echo "::error::${url}/login did not answer within 10 minutes of the deployment finishing." >&2
+    local projects c_status="unknown"
+    if projects="$(CURL_ERROR_LEVEL=warning get project.all)"; then
+      c_status="$(compose_status "$compose_id" <<<"$projects")" || c_status="unknown"
+    fi
+    if [[ -z "$last_curl_err" ]]; then
+      last_curl_err="curl exited ${last_curl_rc}"
+    fi
+    echo "::error::${url}/login did not answer within ${ready_timeout}s of deployment ${id} finishing (HTTP status: ${last_http_code:-unknown}, curl error: ${last_curl_err}, composeStatus: ${c_status})." >&2
     return 1
   fi
 }
@@ -282,7 +318,7 @@ EOF
 )"
 
   # One project.all fetch serves both the existing-stack lookup and the cap count.
-  local projects compose_id
+  local projects compose_id created=0
   projects="$(get project.all)"
   compose_id="$(printf '%s' "$projects" | find_compose_id)"
 
@@ -305,16 +341,20 @@ EOF
       echo "::error::compose.create did not return a composeId" >&2
       return 1
     fi
+    created=1
   else
     echo "Reusing existing compose '${NAME}' (${compose_id}) — redeploying."
   fi
 
   echo "Updating compose source + env (isolated)..."
-  api compose.update "$(jq -n \
+  if ! api compose.update "$(jq -n \
     --arg id "$compose_id" --arg file "$compose_file" --arg env "$env_block" \
     '{composeId:$id, sourceType:"raw", composeType:"docker-compose",
       composeFile:$file, env:$env,
-      isolatedDeployment:true, isolatedDeploymentsVolume:true, randomize:false}')" >/dev/null
+      isolatedDeployment:true, isolatedDeploymentsVolume:true, randomize:false}')" >/dev/null; then
+    (( created )) && { rollback_new_compose "$compose_id" || true; }
+    return 1
+  fi
 
   # Attach the PR domain to the frontend service (idempotent: ignore "already exists").
   echo "Ensuring domain ${host} -> frontend:8001 ..."
@@ -326,19 +366,32 @@ EOF
 
   # The newest deployment before this one, so the wait below can tell ours apart from it.
   # A failed read must not pass for "no deployment yet", or the previous one would count as ours.
-  local before i
+  local before="" i before_ok=0
   for i in 1 2 3; do
-    before="$(latest_deployment "$compose_id" | jq -r '.deploymentId // empty')" && break
-    (( i < 3 )) || { echo "::error::Could not read the deployments of '${NAME}' before deploying." >&2; return 1; }
-    sleep 5
+    if before="$(latest_deployment "$compose_id" | jq -r '.deploymentId // empty')"; then
+      before_ok=1
+      break
+    fi
+    (( i < 3 )) && sleep 5
   done
+  if (( ! before_ok )); then
+    echo "::error::Could not read the deployments of '${NAME}' before deploying." >&2
+    (( created )) && { rollback_new_compose "$compose_id" || true; }
+    return 1
+  fi
 
   echo "Deploying..."
-  api compose.deploy "$(jq -n --arg id "$compose_id" '{composeId:$id}')" >/dev/null
+  if ! api compose.deploy "$(jq -n --arg id "$compose_id" '{composeId:$id}')" >/dev/null; then
+    (( created )) && { rollback_new_compose "$compose_id" || true; }
+    return 1
+  fi
 
   # compose.deploy only queues the deployment. Dokploy runs one deployment at a time, so wait for
   # ours to finish and for the site to answer before calling the preview ready.
-  wait_for_deploy "$compose_id" "$before" "$public_url"
+  if ! wait_for_deploy "$compose_id" "$before" "$public_url"; then
+    (( created )) && { rollback_new_compose "$compose_id" || true; }
+    return 1
+  fi
 
   echo "Preview ready: ${public_url}"
   # Surface the URL to the workflow (for the in-job PR comment) and a non-secret flag for the
@@ -384,7 +437,7 @@ list_preview_resources() {
 # Removes a Docker network by name through Dokploy, which only removes networks it tracks: import it
 # first when it is not tracked yet. Docker refuses while anything is still attached to it.
 remove_network() {
-  local name="$1" pr="$2" sync tracked id found
+  local name="$1" pr="$2" require_closed="${3:-1}" sync tracked id found
   CURL_ERROR_LEVEL=notice api network.import "$(jq -n --arg n "$name" '{names:[$n]}')" >/dev/null || true
   # Untracked first, then tracked: a network only moves from untracked to tracked (an import running
   # beside this one), so one missing from both lists, read in this order, is gone from Docker.
@@ -397,7 +450,9 @@ remove_network() {
     echo "::warning::network ${name} could not be imported into Dokploy" >&2
     return 1
   fi
-  check_closed "$pr" || return $?
+  if (( require_closed )); then
+    check_closed "$pr" || return $?
+  fi
   CURL_ERROR_LEVEL=warning api network.remove "$(jq -n --arg id "$id" '{networkId:$id}')" >/dev/null
 }
 
@@ -405,7 +460,9 @@ remove_network() {
 # then the network they were attached to. A network that still has endpoints (a compose.delete
 # that is still stopping the stack) is retried for two minutes before giving up.
 purge_leftovers() {
-  local pr="$1" all projects live resources kind name ref failed=0 networks=()
+  local pr="$1" require_closed="${2:-1}" all projects live resources kind name ref failed=0 networks=()
+  local net_retry_interval="${PREVIEW_CLEANUP_POLL_INTERVAL_SECONDS:-10}"
+  local net_max_attempts="${PREVIEW_NETWORK_REMOVE_ATTEMPTS:-12}"
   all="$(list_preview_resources)" || return 1
   # Read after the inventory: a pr-<n> compose that exists now belongs to a PR reopened since its
   # old stack was deleted, and anything listed may be part of its new stack. Leave all of it; the
@@ -416,12 +473,14 @@ purge_leftovers() {
     echo "::warning::${NAME} has a compose again (${live}); leaving its Docker resources alone." >&2
     return 10
   fi
-  # Every removal below comes right after a read of the PR's state, however long the one before
-  # it took, so a PR reopened part-way keeps what is left.
+  # Every removal below comes right after a read of the PR's state (when require_closed=1),
+  # however long the one before it took, so a PR reopened part-way keeps what is left.
   resources="$(awk -F'\t' -v pr="$pr" '$2 == pr' <<<"$all")"
   [[ -n "$resources" ]] || { echo "No Docker leftovers for ${NAME}."; return 0; }
   while IFS=$'\t' read -r kind _ name ref; do
-    [[ "$kind" == network ]] || check_closed "$pr" || return $?
+    if (( require_closed )); then
+      [[ "$kind" == network ]] || check_closed "$pr" || return $?
+    fi
     case "$kind" in
       container)
         echo "Removing leftover container ${name}"
@@ -436,17 +495,72 @@ purge_leftovers() {
   for net in "${networks[@]}"; do
     echo "Removing network ${net}"
     local rc
-    for i in $(seq 1 12); do
+    for i in $(seq 1 "$net_max_attempts"); do
       rc=0
-      remove_network "$net" "$pr" || rc=$?
+      remove_network "$net" "$pr" "$require_closed" || rc=$?
       (( rc == 0 )) && continue 2
       (( rc == 10 )) && return 10
-      sleep 10
+      (( i < net_max_attempts )) && sleep "$net_retry_interval"
     done
     echo "::error::network ${net} is still there two minutes after its stack was deleted." >&2
     failed=1
   done
   return "$failed"
+}
+
+# Deletes a compose with deleteVolumes:true and confirms it is gone from project.all.
+# compose.delete stops the stack and removes its volumes before it answers, which can outlast the
+# proxy in front of Dokploy (520 at ~30s while the delete finishes), so project.all is authoritative.
+delete_compose_and_confirm() {
+  local compose_id="$1"
+  local poll_interval="${PREVIEW_CLEANUP_POLL_INTERVAL_SECONDS:-10}"
+  local max_attempts="${PREVIEW_DELETE_CONFIRM_ATTEMPTS:-24}"
+  local projects left i gone=0
+
+  echo "Deleting compose '${NAME}' (${compose_id}) and its volumes..."
+  if CURL_ERROR_LEVEL=warning api compose.delete "$(jq -n --arg id "$compose_id" '{composeId:$id, deleteVolumes:true}')" >/dev/null; then
+    if projects="$(CURL_ERROR_LEVEL=warning get project.all)" && left="$(find_compose_id <<<"$projects")" && [[ -z "$left" ]]; then
+      echo "Compose '${NAME}' deleted."
+      return 0
+    fi
+  else
+    echo "compose.delete gave no clean answer; checking whether '${NAME}' is gone..."
+  fi
+
+  for i in $(seq 1 "$max_attempts"); do
+    sleep "$poll_interval"
+    # A failed or unreadable read prints nothing, which must not pass for "gone".
+    if ! projects="$(CURL_ERROR_LEVEL=warning get project.all)" || ! left="$(find_compose_id <<<"$projects")"; then
+      continue
+    fi
+    if [[ -z "$left" ]]; then
+      gone=1
+      break
+    fi
+  done
+  if (( ! gone )); then
+    echo "::error::Preview '${NAME}' (${compose_id}) still exists 4 minutes after compose.delete." >&2
+    return 1
+  fi
+  echo "Compose '${NAME}' deleted."
+}
+
+# Rolls back a newly created preview stack when provisioning or readiness fails, so failed
+# first-time deploys do not leak preview slots or Docker resources. Runs without check_closed
+# because the pull request is still open.
+rollback_new_compose() {
+  local compose_id="$1"
+  echo "::warning::Provisioning failed for newly created preview '${NAME}' (${compose_id}); rolling back..." >&2
+  CURL_ERROR_LEVEL=warning api compose.cleanQueues "$(jq -n --arg id "$compose_id" '{composeId:$id}')" >/dev/null || true
+  if ! delete_compose_and_confirm "$compose_id"; then
+    echo "::warning::Rollback could not confirm deletion of '${NAME}' (${compose_id}); leaving Docker leftovers to cleanup." >&2
+    return 1
+  fi
+  if ! purge_leftovers "$PR" 0; then
+    echo "::warning::Rollback deleted compose '${NAME}' (${compose_id}) but could not remove all Docker leftovers." >&2
+    return 1
+  fi
+  echo "Rolled back newly created preview '${NAME}' (${compose_id})."
 }
 
 # The PR's state on GitHub right now: OPEN, CLOSED, MERGED, or UNKNOWN when it cannot be read.
@@ -470,7 +584,7 @@ check_closed() {
 destroy() {
   : "${GH_TOKEN:?GH_TOKEN is required}"
   : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
-  local projects compose_id gone=1
+  local projects compose_id
   check_closed "$PR" || return $?
   projects="$(get project.all)" || return 1
   compose_id="$(find_compose_id <<<"$projects")" || return 1
@@ -536,29 +650,7 @@ destroy() {
     fi
     # Asked again after the wait: a PR reopened meanwhile redeploys this same compose.
     check_closed "$PR" || return $?
-    echo "Deleting compose '${NAME}' (${compose_id}) and its volumes..."
-    # compose.delete stops the stack and removes its volumes before it answers, which takes longer
-    # than the proxy in front of Dokploy waits: the proxy answers 520 at ~30s while the delete
-    # carries on and completes. So the reply alone proves nothing either way — the compose being
-    # gone from project.all is what counts.
-    if ! CURL_ERROR_LEVEL=warning api compose.delete "$(jq -n --arg id "$compose_id" '{composeId:$id, deleteVolumes:true}')" >/dev/null; then
-      echo "compose.delete gave no clean answer; checking whether '${NAME}' is gone..."
-      local i left
-      gone=0
-      for i in $(seq 1 24); do
-        sleep 10
-        # A failed or unreadable read prints nothing, which must not pass for "gone".
-        if ! projects="$(get project.all)" || ! left="$(find_compose_id <<<"$projects")"; then
-          continue
-        fi
-        if [[ -z "$left" ]]; then gone=1; break; fi
-      done
-      if (( ! gone )); then
-        echo "::error::Preview '${NAME}' (${compose_id}) still exists 4 minutes after compose.delete." >&2
-        return 1
-      fi
-    fi
-    echo "Compose '${NAME}' deleted."
+    delete_compose_and_confirm "$compose_id" || return 1
   fi
   # Also when there was no compose: a delete that failed half-way, or one made before this cleanup
   # existed, leaves the network (and maybe containers and volumes) with nothing pointing at them.

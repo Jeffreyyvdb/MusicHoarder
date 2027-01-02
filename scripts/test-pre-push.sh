@@ -213,6 +213,10 @@ run_hook_case "route-lint-shell-and-workflows" \
   "scripts/lint-shell-and-workflows.sh" \
   "scripts/test-pre-push.sh"
 
+run_hook_case "route-dokploy-preview-and-workflow" \
+  ".github/workflows/pr-preview.yml,scripts/dokploy-preview.sh" \
+  "scripts/test-dokploy-preview-room.sh,scripts/test-dokploy-preview-provision.sh"
+
 run_hook_case "route-dotnet-test-shard" \
   "scripts/dotnet-test-shard.sh" \
   "scripts/check-looping-verify-parity.sh,scripts/test-dotnet-test-shard.sh"
