@@ -12,7 +12,7 @@ public static class YtDlpErrors
 
     /// <summary>
     /// Why a video opened with the instance's cookies is refused to another account (<see cref="YouTubeVisibility"/>).
-    /// It says nothing about the video itself, and is shown to members as it is.
+    /// It says nothing about the video itself.
     /// </summary>
     public const string NotOpenToEverybody = "That video is private or limited to certain viewers.";
 

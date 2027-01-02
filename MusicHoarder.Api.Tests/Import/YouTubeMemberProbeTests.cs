@@ -51,7 +51,11 @@ public sealed class YouTubeMemberProbeTests : IDisposable
         var outcome = await resolver.ProbeAsync(Url, TestUsers.FriendId);
 
         Assert.Equal(YouTubeProbeOutcome.Failed(YtDlpErrors.NotOpenToEverybody, null), outcome);
-        Assert.Equal(YtDlpErrors.NotOpenToEverybody, MemberRequests.UnreadableVideo(outcome));
+        // The same sentence as for a video the cookies cannot open either.
+        Assert.Equal(
+            MemberRequests.UnreadableVideo(YouTubeProbeOutcome.Failed(null, "ERROR: [youtube] x: Private video")),
+            MemberRequests.UnreadableVideo(outcome));
+        Assert.Contains("private", MemberRequests.UnreadableVideo(outcome));
     }
 
     [Theory]

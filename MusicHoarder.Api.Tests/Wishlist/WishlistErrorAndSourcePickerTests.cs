@@ -86,7 +86,8 @@ public class WishlistErrorAndSourcePickerTests
     [InlineData("Failed", "yt-dlp: Sign in to confirm you’re not a bot. Use --cookies", MemberRequests.YouTubeBlocked)]
     [InlineData("Failed", "spotiflac unavailable: yt-dlp failed: YouTube is asking this server to sign in (exited 1: ERROR: Sign in to confirm you’re not a bot.)", MemberRequests.YouTubeBlocked)]
     [InlineData("Failed", "ERROR: [youtube] x: Requested format is not available", MemberRequests.YouTubeBlocked)]
-    [InlineData("Failed", "spotiflac unavailable: yt-dlp failed: " + YtDlpErrors.NotOpenToEverybody, YtDlpErrors.NotOpenToEverybody)]
+    [InlineData("Failed", "spotiflac unavailable: yt-dlp failed: " + YtDlpErrors.NotOpenToEverybody, MemberRequests.PrivateSource)]
+    [InlineData("Failed", "ERROR: [youtube] x: Join this channel to get access to members-only content", MemberRequests.PrivateSource)]
     [InlineData("NotFound", "yt-dlp search returned no match", MemberRequests.NothingFound)]
     [InlineData("Failed", "yt-dlp exited 1: ERROR: unable to open /srv/music/cookies.txt", MemberRequests.DownloadFailed)]
     public void WithoutHostDetails_returns_safe_categorized_errors_and_strips_provider_attempts(

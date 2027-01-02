@@ -30,7 +30,7 @@ public static class MemberRequests
     public const string RateLimited = "Downloads are temporarily rate-limited. Try again later.";
     public const string GeoBlocked = "This track is blocked in the server's region.";
     public const string AgeRestricted = "This track is age-restricted and could not be downloaded.";
-    public const string PrivateSource = "This track's source is private or no longer available.";
+    public const string PrivateSource = "This track's source is private, limited to certain viewers or no longer available.";
     public const string YouTubeBlocked = "YouTube is temporarily blocking this server. Try again later.";
     public const string TimedOut = "The download timed out. Try again later.";
 
@@ -54,8 +54,11 @@ public static class MemberRequests
             var raw = lastError;
 
             // First: a download that fell back to YouTube also carries the outage of the source before it.
-            if (raw.Contains(YtDlpErrors.NotOpenToEverybody, StringComparison.Ordinal))
-                return YtDlpErrors.NotOpenToEverybody;
+            // A video refused here reads like one YouTube refused, or it would tell what the instance's account can open.
+            if (raw.Contains(YtDlpErrors.NotOpenToEverybody, StringComparison.Ordinal)
+                || raw.Contains("members-only", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("join this channel", StringComparison.OrdinalIgnoreCase))
+                return PrivateSource;
 
             if (YtDlpErrors.LooksLikeBotCheck(raw) || YtDlpErrors.LooksLikeNoUsableFormats(raw))
                 return YouTubeBlocked;
@@ -113,9 +116,8 @@ public static class MemberRequests
     /// <summary>Why a pasted YouTube video could not be read, for a caller who may not see the host.</summary>
     public static string UnreadableVideo(YouTubeProbeOutcome probe) => ReasonFor(probe.Hint, probe.Detail) switch
     {
-        var open when open == YtDlpErrors.NotOpenToEverybody => open,
         YouTubeBlocked or RateLimited => YouTubeBlocked,
-        PrivateSource => "That video is private or no longer available.",
+        PrivateSource => "That video is private, limited to certain viewers or no longer available.",
         AgeRestricted => "That video is age-restricted and cannot be added.",
         GeoBlocked => "That video is blocked in the server's region.",
         TimedOut => "YouTube took too long to answer. Try again in a moment.",
