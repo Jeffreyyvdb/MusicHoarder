@@ -67,6 +67,26 @@ public sealed class YouTubeCookieScopeTests
         Assert.Contains("youtube:player_client=web", owner.ArgumentList);
     }
 
+    [Fact]
+    public void Lent_cookies_come_with_no_operator_argument_that_can_hide_a_videos_visibility()
+    {
+        var opts = new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dest",
+            YtDlpPath = "/nonexistent/yt-dlp",
+            YtDlpExtraArgs = "--parse-metadata public:%(availability)s --proxy=http://proxy --match-filters duration<600 "
+                + "--download-archive done.txt --extractor-args youtube:player_client=web --print title",
+        };
+
+        var lent = MusicHoarder.Api.Download.YtDlpProcess.CreateWithLentCookies(opts, "/lease.txt", includeThrottle: false);
+
+        Assert.Equal(
+            ["--ignore-config", "--no-playlist", "--no-progress", "--cookies", "/lease.txt",
+                "--proxy=http://proxy", "--extractor-args", "youtube:player_client=web"],
+            lent.ArgumentList);
+    }
+
     private sealed class CountingJar : IYtDlpCookieJar
     {
         public int Acquired { get; private set; }

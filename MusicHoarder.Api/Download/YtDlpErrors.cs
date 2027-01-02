@@ -11,6 +11,19 @@ public static class YtDlpErrors
         ["Video unavailable", "This video is not available", "Private video", "video has been removed", "available in your country"];
 
     /// <summary>
+    /// Why a video opened with the instance's cookies is refused to another account (<see cref="YouTubeVisibility"/>).
+    /// It says nothing about the video itself.
+    /// </summary>
+    public const string NotOpenToEverybody = "That video is private or limited to certain viewers.";
+
+    /// <summary>
+    /// True when YouTube wants this server to sign in before it answers, whatever the video. An age limit
+    /// ("Sign in to confirm your age") is about the video and does not count.
+    /// </summary>
+    public static bool LooksLikeBotCheck(string? stderr) =>
+        stderr?.Contains("not a bot", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
     /// True when yt-dlp resolved the video but offered nothing downloadable. This is an environment
     /// problem (bot check / missing PO token / client set), never a property of the track: the same
     /// video downloads fine from a client YouTube still serves plain HTTPS formats to.

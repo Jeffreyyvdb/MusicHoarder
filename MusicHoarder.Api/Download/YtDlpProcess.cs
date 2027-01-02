@@ -57,6 +57,35 @@ internal static class YtDlpProcess
         return psi;
     }
 
+    // What the operator may have set to get through to YouTube at all.
+    private static readonly string[] ConnectionOptions =
+        ["--extractor-args", "--js-runtimes", "--remote-components", "--proxy"];
+
+    /// <summary>
+    /// A command that lends the instance's cookies to another account. Like an anonymous one it ignores yt-dlp
+    /// config files and the operator's extra arguments, except <see cref="ConnectionOptions"/>: any other could
+    /// add a filter, change the metadata or skip the video, and the run must report its availability truly.
+    /// </summary>
+    public static ProcessStartInfo CreateWithLentCookies(MusicEnricherOptions opts, string cookiesPath, bool includeThrottle)
+    {
+        var psi = Create(opts, cookiesPath: null, includeThrottle, anonymous: true);
+        psi.ArgumentList.Add("--cookies");
+        psi.ArgumentList.Add(cookiesPath);
+
+        string[] extra = [.. YtDlpDownloadProvider.SplitArgs(opts.YtDlpExtraArgs)];
+        for (var i = 0; i < extra.Length; i++)
+        {
+            if (ConnectionOptions.Any(option => extra[i].StartsWith(option + "=", StringComparison.Ordinal)))
+                psi.ArgumentList.Add(extra[i]);
+            else if (ConnectionOptions.Contains(extra[i]) && i + 1 < extra.Length)
+            {
+                psi.ArgumentList.Add(extra[i]);
+                psi.ArgumentList.Add(extra[++i]);
+            }
+        }
+        return psi;
+    }
+
     /// <summary>
     /// Runs yt-dlp to completion. On cancellation the process is KILLED rather than abandoned:
     /// awaiting with a token only stops us waiting, it does not stop yt-dlp, and an abandoned

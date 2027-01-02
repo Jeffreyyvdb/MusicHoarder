@@ -125,11 +125,11 @@ public sealed class YtDlpAudioLocator(
     }
 
     /// <summary>
-    /// The second line printed. <c>needs_auth</c> is an age limit, which any account passes; what yt-dlp
-    /// could not tell ("NA") does not count as open.
+    /// Reads the second line printed (<see cref="YouTubeVisibility"/>).
     /// </summary>
     internal static bool IsOpenToEverybody(string stdout) =>
-        stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [_, "public" or "unlisted" or "needs_auth", ..];
+        stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [_, var availability, ..]
+        && YouTubeVisibility.IsOpenToEverybody(availability);
 
     /// <summary>The last line printed: a unix time in seconds, or yt-dlp's "NA".</summary>
     internal static DateTimeOffset? AvailableAtOf(string stdout)

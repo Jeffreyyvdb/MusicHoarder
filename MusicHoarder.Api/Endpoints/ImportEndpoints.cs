@@ -112,7 +112,7 @@ public static class ImportEndpoints
                     return Results.UnprocessableEntity(new
                     {
                         error = probe.BinaryMissing ? "youtube_unavailable" : "youtube_probe_failed",
-                        message = hostDetails ? probe.Hint ?? generic : generic,
+                        message = hostDetails ? probe.Hint ?? generic : MemberRequests.UnreadableVideo(probe),
                         detail = hostDetails ? probe.Detail : null,
                     });
                 }
@@ -279,8 +279,8 @@ public static class ImportEndpoints
             sourceUrl = ImportUrlParser.YouTubeWatchUrl(vid);
             youTubeVideoId = vid;
 
-            // Establish public visibility anonymously before queueing a member's direct YouTube video
-            // URL, so a video readable only by the library owner's cookies cannot be imported by id.
+            // Establish that a member's direct YouTube video is open to everybody before queueing it, so a
+            // video readable only by the library owner's cookies cannot be imported by id.
             if (!LibraryOwner.Owns(currentUser.UserId))
             {
                 var probe = youTubeProbe is null ? null : await youTubeProbe.ProbeAsync(sourceUrl, currentUser.UserId, ct);
@@ -288,7 +288,7 @@ public static class ImportEndpoints
                 {
                     return Results.Problem(
                         title: "Video not available",
-                        detail: "That YouTube video is not publicly available.",
+                        detail: MemberRequests.UnreadableVideo(probe ?? YouTubeProbeOutcome.Failed(null, null)),
                         statusCode: StatusCodes.Status422UnprocessableEntity,
                         extensions: new Dictionary<string, object?> { ["errorCode"] = "youtube_video_unavailable" });
                 }

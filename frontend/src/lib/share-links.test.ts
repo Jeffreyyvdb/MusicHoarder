@@ -36,6 +36,14 @@ function view(over: Partial<SongShareView>): SongShareView {
   };
 }
 
+// The links below carry fixed expiry dates, and an expired link is not offered.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T12:00:00.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('pickExistingShare', () => {
   it('matches the scope, ignoring links for the other scope', () => {
     const shares = [view({ id: 1, songId: 5, scope: 'Album' }), view({ id: 2, songId: 5 })];
