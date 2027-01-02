@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Assets;
+using MusicHoarder.Api.Common;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
@@ -29,8 +32,11 @@ internal sealed record StoredFileSource(bool IsKnown, IReadOnlySet<string> Video
         MusicHoarderDbContext db, IReadOnlyCollection<StoredTrack> files, MusicEnricherOptions options, CancellationToken ct)
     {
         var ids = files.Select(f => f.AssetId).Distinct().ToList();
-        // In any status: a request that is being retried still names the source of the file it fetched before.
-        var requests = db.WishlistItems.IgnoreQueryFilters().AsNoTracking();
+        if (ids.Count == 0)
+            return [];
+        // A request that is being retried still names the source of the file it fetched before. One that was
+        // answered with a song already in the library never fetched that song's file.
+        var requests = db.WishlistItems.IgnoreQueryFilters().AsNoTracking().Where(w => w.Status != WishlistItemStatus.SkippedOwned);
         var assets = db.AudioAssets.Where(a => ids.Contains(a.Id));
         var songs = db.Songs.IgnoreQueryFilters().Where(s => s.AudioAssetId != null && ids.Contains(s.AudioAssetId.Value));
         // A join per column: with them in one condition the database compares every request to every file.
@@ -50,18 +56,18 @@ internal sealed record StoredFileSource(bool IsKnown, IReadOnlySet<string> Video
         var upgrades = db.UpgradeRequests.IgnoreQueryFilters()
             .Where(u => u.Status == UpgradeRequestStatus.Completed && u.DownloadedFilePath != null);
         var upgraded = (await assets
-                .Join(upgrades, a => a.StoragePath, u => u.DownloadedFilePath, (a, u) => new { a.Id, Path = u.DownloadedFilePath })
+                .Join(upgrades, a => a.StoragePath, u => u.DownloadedFilePath, (a, u) => new { a.Id, Path = u.DownloadedFilePath, u.CandidateInfoJson })
                 .ToListAsync(ct))
             .Concat(await songs
-                .Join(upgrades, s => s.SourcePath, u => u.DownloadedFilePath, (s, u) => new { Id = s.AudioAssetId!.Value, Path = u.DownloadedFilePath })
+                .Join(upgrades, s => s.SourcePath, u => u.DownloadedFilePath, (s, u) => new { Id = s.AudioAssetId!.Value, Path = u.DownloadedFilePath, u.CandidateInfoJson })
                 .ToListAsync(ct))
-            .ToLookup(u => u.Id, u => u.Path);
+            .ToLookup(u => u.Id);
 
         return files.DistinctBy(f => f.AssetId).ToDictionary(f => f.AssetId, file =>
         {
-            var known = !IsDownload(file, options) || upgraded.Contains(file.AssetId);
+            var known = !IsDownload(file, options) || upgraded[file.AssetId].Any(u => !IsFromYouTube(u.CandidateInfoJson));
             var videos = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var request in fetched[file.AssetId].Where(r => r.DownloadedFilePath is null || !upgraded[file.AssetId].Contains(r.DownloadedFilePath)))
+            foreach (var request in fetched[file.AssetId].Where(r => r.DownloadedFilePath is null || upgraded[file.AssetId].All(u => u.Path != r.DownloadedFilePath)))
             {
                 // A failed retry leaves the file it fetched before, under the name of the provider that failed.
                 var provider = request.Status == WishlistItemStatus.Downloaded ? request.DownloadProvider : null;
@@ -81,14 +87,25 @@ internal sealed record StoredFileSource(bool IsKnown, IReadOnlySet<string> Video
         });
     }
 
+    // An upgrade does not record which video it took, so nobody can ask whether that one is open.
+    private static bool IsFromYouTube(string? upgradeCandidate)
+    {
+        if (string.IsNullOrWhiteSpace(upgradeCandidate))
+            return false;
+        using var candidate = JsonDocument.Parse(upgradeCandidate);
+        return candidate.RootElement.StringOrNull("provider") == YtDlpDownloadProvider.ProviderName;
+    }
+
     /// <summary>
     /// Whether the app fetched the file. One registered in the library folder is the copy of a download whose
     /// staged file was released. Uploads share the download folder, but somebody brought those.
     /// </summary>
-    private static bool IsDownload(StoredTrack file, MusicEnricherOptions options) =>
-        SongOriginResolver.IsUnder(file.StoragePath, options.DestinationDirectory)
-        || (SongOriginResolver.IsUnder(file.StoragePath, options.DownloadDirectory)
-            && !SongOriginResolver.IsUnder(file.StoragePath, options.ResolvedUploadDirectory));
+    private static bool IsDownload(StoredTrack file, MusicEnricherOptions options)
+    {
+        bool IsIn(string folder) => SongOriginResolver.IsUnder(file.StoragePath, AudioAssetRegistry.NormalizePath(folder));
+        return IsIn(options.DestinationDirectory)
+            || (IsIn(options.DownloadDirectory) && !IsIn(options.ResolvedUploadDirectory));
+    }
 
     // The link alone only tells for a finished download: a request being retried may have a new one, and one
     // without a provider may have moved on to another file.

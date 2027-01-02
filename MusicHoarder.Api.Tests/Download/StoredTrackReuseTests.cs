@@ -542,6 +542,11 @@ public sealed class StoredTrackReuseTests : IDisposable
             d.FetchFrom(d.Closed);
             (d.Fetched.Status, d.Fetched.DownloadProvider) = (WishlistItemStatus.NotFound, "slskd");
         }),
+        ("an upgrade that came from YouTube", false, d => d.Db.UpgradeRequests.Add(new UpgradeRequest
+        {
+            Song = d.Song, OwnerUserId = Holder, Status = UpgradeRequestStatus.Completed, DownloadedFilePath = d.Asset.StoragePath,
+            CandidateInfoJson = """{"provider":"yt-dlp","file":"song.opus"}""",
+        })),
         ("an upgraded song moved on to a file nobody knows the source of", false, d =>
         {
             (d.Fetched.DownloadProvider, d.Fetched.DownloadedSourceId) = (null, null);
@@ -558,6 +563,11 @@ public sealed class StoredTrackReuseTests : IDisposable
             given.SpotifyTrackId = d.Asked.SpotifyTrackId;
             d.Db.WishlistItems.Add(given);
         }),
+        ("a request that was answered with the song it does not know", false, d =>
+        {
+            d.Fetched.DownloadedSourceId = d.Open;
+            (d.Fetched.Status, d.Fetched.DownloadedFilePath) = (WishlistItemStatus.SkippedOwned, null);
+        }),
         ("the request for it was removed", false, d => d.Db.WishlistItems.Remove(d.Fetched)),
         ("in somebody's own music folder", true, d => { d.Db.WishlistItems.Remove(d.Fetched); d.MoveTo(d.Test.Source); }),
         ("an upload", true, d => { d.Db.WishlistItems.Remove(d.Fetched); d.MoveTo(Path.Combine(d.Test.Downloads, "uploads")); }),
@@ -568,7 +578,7 @@ public sealed class StoredTrackReuseTests : IDisposable
     public async Task A_file_fetched_from_a_link_is_reused_only_while_its_video_is_open_to_everybody()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
-        var options = Options();
+        var options = Options(o => o.WishlistDownloadBatchSize = Downloaded.Length);
         await using (var db = database.NewContext())
         {
             AddMembers(db);
