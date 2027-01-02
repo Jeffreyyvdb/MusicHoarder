@@ -62,7 +62,8 @@ public sealed class YouTubeMetadataResolver(
         await using var cookies = forOwner ? await cookieJar.AcquireAsync(ct) : null;
         try
         {
-            var (timedOut, exitCode, stdout, stderr) = await RunAsync(opts, url, cookies?.Path, anonymous: !forOwner, ct);
+            var (timedOut, exitCode, stdout, stderr) = await RunAsync(
+                YtDlpProcess.Create(opts, cookies?.Path, includeThrottle: false, anonymous: !forOwner), url, ct);
 
             if (!forOwner && !timedOut && Parse(stdout) is null && YtDlpErrors.LooksLikeBotCheck(stderr))
             {
@@ -70,7 +71,8 @@ public sealed class YouTubeMetadataResolver(
                 if (lease is not null)
                 {
                     logger.LogInformation("YouTube asked the server to sign in for {Url}; retrying with the cookies", LogSanitizer.ForLog(url));
-                    (timedOut, exitCode, stdout, stderr) = await RunAsync(opts, url, lease.Path, anonymous: false, ct);
+                    (timedOut, exitCode, stdout, stderr) = await RunAsync(
+                        YtDlpProcess.CreateWithLentCookies(opts, lease.Path, includeThrottle: false), url, ct);
                     if (Parse(stdout) is not null && !IsOpenToEverybody(stdout))
                     {
                         logger.LogInformation("{Url} is not known to be open to everybody; refused", LogSanitizer.ForLog(url));
@@ -116,9 +118,8 @@ public sealed class YouTubeMetadataResolver(
     }
 
     private static Task<(bool TimedOut, int ExitCode, string Stdout, string Stderr)> RunAsync(
-        MusicEnricherOptions opts, string url, string? cookiesPath, bool anonymous, CancellationToken ct)
+        ProcessStartInfo psi, string url, CancellationToken ct)
     {
-        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous);
         psi.ArgumentList.Add("--dump-single-json");
         psi.ArgumentList.Add("--skip-download");
         psi.ArgumentList.Add("--no-warnings");

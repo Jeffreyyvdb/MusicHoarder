@@ -15,8 +15,8 @@ internal static class YouTubeVisibility
 
     /// <summary>
     /// Makes yt-dlp skip any other video before it downloads something: it then exits 0 without printing or
-    /// writing anything. A filter in the operator's own arguments widens this one, so the caller still has to
-    /// check the availability that was printed.
+    /// writing anything. yt-dlp takes a video that passes any one of its filters, so the caller also checks the
+    /// availability that was printed.
     /// </summary>
     public static void AddFilters(ICollection<string> arguments)
     {

@@ -223,7 +223,9 @@ public class YtDlpDownloadProvider(
         var stem = Guid.NewGuid().ToString("N");
         var outputTemplate = Path.Combine(req.DestinationDirectory, stem + ".%(ext)s");
 
-        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: true, anonymous: login == Login.None);
+        var psi = login == Login.Lent
+            ? YtDlpProcess.CreateWithLentCookies(opts, cookiesPath!, includeThrottle: true)
+            : YtDlpProcess.Create(opts, cookiesPath, includeThrottle: true, anonymous: login == Login.None);
         // Never backdate the staged file to YouTube's Last-Modified header: recovery uses mtime to
         // tell abandoned staging leftovers from an overlapping deploy's active batch.
         psi.ArgumentList.Add("--no-mtime");

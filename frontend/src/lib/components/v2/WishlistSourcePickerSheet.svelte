@@ -65,7 +65,9 @@
     if (!item) return null;
     // Anyone but an admin is sent a finished sentence, which the patterns for raw output would misread.
     if (item.lastError)
-      return admin ? describeDownloadError(item.lastError) : { summary: item.lastError, next: null };
+      return admin
+        ? describeDownloadError(item.lastError)
+        : { summary: item.lastError, next: null };
     if (admin && item.providerAttempts && item.providerAttempts.length > 0) {
       const attemptText = item.providerAttempts
         .map((attempt) => `${attempt.status} ${attempt.error ?? ''}`)
