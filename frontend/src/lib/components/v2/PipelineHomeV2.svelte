@@ -1022,7 +1022,7 @@
              leading column; the selected row opens its figures under its label. The rows are a
              selection (one is always chosen, like the flow's nodes), so they announce pressed
              rather than a disclosure that a second tap would not close. -->
-        <div class="lg:hidden">
+        <div class="rounded-[inherit] lg:hidden">
           {#each stages as st, i (st.id)}
             {@const isActive = activeStage === st.id}
             <GroupedList.Row onclick={() => (activeStage = st.id)} aria-pressed={isActive}>

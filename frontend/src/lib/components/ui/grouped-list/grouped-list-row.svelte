@@ -87,6 +87,9 @@
 	share a line, the value wraps below; long words (an email, a path) still wrap within the row.
 	The focus ring is the full-strength tint: it is the row's only focus indicator (no border), and a
 	50% ring measured 2.2–2.7:1 against the cell, under the 3:1 non-text minimum.
+	The first and last rows take the corners of the section's rounded container: that container clips
+	them, and a square ring would lose its corners to it. The section hands them on through a
+	wrapper around the rows (a radio group, a disclosure panel).
 -->
 <svelte:element
   this={tag}
@@ -104,6 +107,7 @@
   onclick={disabled ? undefined : busy ? suppressClick : onclick}
   class={cn(
     'group/grouped-row relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left focus-visible:outline-hidden',
+    'first:rounded-t-[inherit] last:rounded-b-[inherit]',
     sublabel ? 'min-h-14' : 'min-h-11',
     'after:bg-separator after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden',
     'has-[:is(input,textarea)[aria-invalid="true"]]:ring-ring-destructive has-[:is(input,textarea)[aria-invalid="true"]]:ring-1 has-[:is(input,textarea)[aria-invalid="true"]]:ring-inset',

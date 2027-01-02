@@ -15,7 +15,8 @@
   bind:ref
   data-slot="input-group-control"
   class={cn(
-    'h-full flex-1 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 aria-invalid:ring-0 md:h-full',
+    // The group around it draws the focus ring.
+    'h-full flex-1 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 focus-visible:outline-hidden aria-invalid:ring-0 md:h-full',
     className
   )}
   bind:value
