@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -19,11 +20,16 @@ namespace MusicHoarder.Api.Download;
 /// an old library copy) is copied there first and hashed on the way, so the requester's song never depends
 /// on a folder somebody else may change, and its path never shows one.
 /// </para>
+/// <para>
+/// A file fetched from a YouTube link is only handed on while that video is open to everybody, which is asked
+/// for the requester: the library owner's cookies may have opened a private one (<see cref="StoredFileSource"/>).
+/// </para>
 /// </summary>
 public sealed class StoredTrackReuse(
     AudioAssetRegistry assetRegistry,
     DownloadedSongRows songRows,
     EnrichmentPipelineChannel enrichmentChannel,
+    IYouTubeMetadataResolver youTube,
     IOptions<MusicEnricherOptions> options,
     ILogger<StoredTrackReuse> logger)
 {
@@ -34,7 +40,7 @@ public sealed class StoredTrackReuse(
     /// Downloading by the caller, and returns the items that no longer need a download. A second request
     /// that lands on a file this batch just gave them goes back to Pending: the next round finds the song
     /// in their library. An item whose files all turn out to be gone is left for the providers, and so is one
-    /// whose files are all what the account <paramref name="reported"/> for its track.
+    /// whose files are all what the account <paramref name="reported"/> for its track, or may not be handed on.
     /// </summary>
     internal async Task<(HashSet<int> Settled, int Reused)> ReuseAsync(
         MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<WishlistItem> items,
@@ -54,6 +60,23 @@ public sealed class StoredTrackReuse(
         if (matches.Count == 0)
             return (settled, 0);
 
+        var sources = await StoredFileSource.FindAsync(db, [.. matches.SelectMany(m => m.Value)], opts, ct);
+        // The video a request is pinned to may have been closed since the file was fetched.
+        var pinned = items.Where(i => i.SourceUrl is not null).ToDictionary(i => i.Id, i => i.YouTubeVideoId);
+        var openVideos = new ConcurrentDictionary<string, Lazy<Task<bool>>>(StringComparer.Ordinal);
+        async Task<bool> MayHaveAsync(int itemId, StoredTrack track, CancellationToken token)
+        {
+            var source = sources[track.AssetId];
+            if (!source.IsKnown)
+                return false;
+            foreach (var video in pinned.GetValueOrDefault(itemId) is { } link ? source.Videos.Append(link) : source.Videos)
+            {
+                if (!await openVideos.GetOrAdd(video, id => new(() => IsOpenToAsync(ownerId, id, token))).Value)
+                    return false;
+            }
+            return true;
+        }
+
         var stored = new ConcurrentDictionary<int, Lazy<Task<bool>>>();
         var chosen = new ConcurrentDictionary<int, StoredTrack>();
         var hasCover = new ConcurrentDictionary<int, bool>();
@@ -64,6 +87,8 @@ public sealed class StoredTrackReuse(
             {
                 foreach (var track in match.Value)
                 {
+                    if (!await MayHaveAsync(match.Key, track, token))
+                        continue;
                     if (!await stored.GetOrAdd(track.AssetId, _ => new(() => EnsureStoredAsync(track, token))).Value)
                         continue;
                     hasCover.GetOrAdd(track.AssetId, _ => HasEmbeddedCover(PathOf(track), track.Container));
@@ -159,6 +184,11 @@ public sealed class StoredTrackReuse(
         logger.LogInformation("Answered {Count} request(s) with files already stored", added.Count);
         return (settled, added.Count);
     }
+
+    /// <summary>Whether <paramref name="requesterId"/> could open the video without the library owner's account.</summary>
+    private async Task<bool> IsOpenToAsync(Guid requesterId, string videoId, CancellationToken ct) =>
+        ImportUrlParser.IsYouTubeVideoId(videoId)
+        && (await youTube.ProbeAsync(ImportUrlParser.YouTubeWatchUrl(videoId), requesterId, ct)).Ok;
 
     internal string PathOf(StoredTrack track) => assetRegistry.ContentPath(track.Sha256, track.Container);
 
