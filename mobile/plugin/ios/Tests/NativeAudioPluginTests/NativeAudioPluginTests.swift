@@ -363,7 +363,10 @@ final class NativeAudioPluginTests: XCTestCase {
             title: "Widget Song", artist: "Widget Artist", album: "Widget Album",
             artworkUrl: nil, songId: 99, accountId: "acct"
         )
-        engine.load(track, position: 0, autoplay: false, loadId: 1, seq: 1)
+        let delegate = RecordingAudioEngineDelegate()
+        loadAndWait(engine, delegate: delegate, track: track, autoplay: false, loadId: 1)
+        // Exercise the native widget fallback after the track has loaded and the page detaches.
+        engine.delegate = nil
 
         let done = expectation(description: "widget command done")
         engine.widgetCommand(.pause) { carriedOut in

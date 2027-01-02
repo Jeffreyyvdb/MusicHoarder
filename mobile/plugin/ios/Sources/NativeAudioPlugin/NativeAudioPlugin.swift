@@ -39,7 +39,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
 
     override public func load() {
         DispatchQueue.main.async {
-            let engine = AudioEngine()
+            let engine = AudioEngine.shared
             engine.delegate = self
             self.engine = engine
             // A Home Screen widget's buttons reach the engine through here: their intent lives in
@@ -49,16 +49,18 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
                 engine.widgetCommand(command, done: done)
             }
         }
-        // Another server was chosen: the app builds a new web view, whose plugin starts its own
-        // engine. This one must let go of the audio and the lock screen first.
+        // Another server was chosen: the app builds a new web view, whose plugin reattaches to
+        // the shared engine. Stop playback from the old server and detach this plugin delegate.
         NotificationCenter.default.addObserver(
             forName: ShellServerPlugin.changedNotification, object: nil, queue: .main
         ) { [weak self] _ in
             SkipOutboxCoordinator.shared.forgetAll()
             guard let self, let engine = self.engine else { return }
-            engine.shutdown()
+            engine.stop()
+            if engine.delegate === self {
+                engine.delegate = nil
+            }
             self.engine = nil
-            WidgetCommandRouter.shared.player = nil
         }
     }
 
