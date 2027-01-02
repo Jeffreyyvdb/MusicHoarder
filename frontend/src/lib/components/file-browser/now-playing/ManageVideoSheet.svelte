@@ -500,7 +500,10 @@
             void onFetchLink();
           }}
         >
-          <InputGroup.Root class="h-11 rounded-xl bg-transparent md:h-11">
+          <!-- The focus outline is drawn inside: the section clips anything outside the cell. -->
+          <InputGroup.Root
+            class="h-11 rounded-xl bg-transparent has-[[data-slot=input-group-control]:focus-visible]:-outline-offset-2 md:h-11"
+          >
             <InputGroup.Input
               bind:value={urlInput}
               type="url"

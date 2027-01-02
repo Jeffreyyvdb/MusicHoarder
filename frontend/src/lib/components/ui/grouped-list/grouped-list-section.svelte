@@ -71,7 +71,12 @@
     role="group"
     aria-labelledby={header ? headerId : undefined}
     data-slot="grouped-list-content"
-    class={cn('bg-card text-card-foreground overflow-hidden rounded-xl', contentClass)}
+    class={cn(
+      'bg-card text-card-foreground overflow-hidden rounded-xl',
+      // A wrapper around rows has the card's corners too, for the rows' focus rings to follow.
+      '[&>:has(>[data-slot=grouped-list-row])]:first:rounded-t-[inherit] [&>:has(>[data-slot=grouped-list-row])]:last:rounded-b-[inherit]',
+      contentClass
+    )}
   >
     {@render children()}
   </div>
