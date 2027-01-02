@@ -1,15 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Import;
 using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Wishlist;
@@ -31,6 +34,7 @@ public sealed class StoredTrackReuseTests : IDisposable
     private const int OpusDurationMs = 1_001;
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"mh-reuse-{Guid.NewGuid():N}");
+    private readonly FakeYouTubeMetadataResolver _youTube = new();
     private readonly EnrichmentPipelineChannel _enrichment = new(new JobManager(), new EnrichmentProgressTracker());
     private readonly List<DownloadRequest> _downloads = [];
 
@@ -473,6 +477,115 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.Equal(reused, await db.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member && s.ReusedStoredFile));
     }
 
+    /// <summary>
+    /// A song the library owner downloaded from YouTube (<paramref name="Fetched"/> is their request for it), and
+    /// a member's <paramref name="Asked"/> for the same track.
+    /// </summary>
+    private sealed record Download(
+        MusicHoarderDbContext Db, SongMetadata Song, AudioAsset Asset, WishlistItem Fetched, WishlistItem Asked, string Open, string Closed,
+        StoredTrackReuseTests Test)
+    {
+        public void FetchFrom(string video) =>
+            (Fetched.SourceUrl, Fetched.YouTubeVideoId, Fetched.DownloadedSourceId) = (ImportUrlParser.YouTubeWatchUrl(video), video, video);
+
+        public void AskFor(string video) =>
+            (Asked.SourceUrl, Asked.YouTubeVideoId, Asked.SpotifyTrackId, Asked.Isrc) = (ImportUrlParser.YouTubeWatchUrl(video), video, null, null);
+
+        public void MoveTo(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, Path.GetFileName(Asset.StoragePath)).Replace('\\', '/');
+            File.Move(Asset.StoragePath, path);
+            Asset.StoragePath = path;
+        }
+    }
+
+    private static readonly (string Name, bool Reused, Action<Download>? Change)[] Downloaded =
+    [
+        ("found by a search", true, null),
+        ("found by a search, before the video was recorded", true, d => d.Fetched.DownloadedSourceId = null),
+        ("fetched by another provider", true, d =>
+        {
+            d.FetchFrom(d.Closed);
+            (d.Fetched.DownloadProvider, d.Fetched.DownloadedSourceId) = ("slskd", "a-file");
+        }),
+        ("from a link to an open video", true, d => d.FetchFrom(d.Open)),
+        ("from a link to an open video, asked for by that link", true, d => { d.FetchFrom(d.Open); d.AskFor(d.Open); }),
+        ("from a link to a closed video", false, d => d.FetchFrom(d.Closed)),
+        ("from a link to a closed video, asked for by that link", false, d => { d.FetchFrom(d.Closed); d.AskFor(d.Closed); }),
+        ("from a link to a closed video, before the video was recorded", false, d => { d.FetchFrom(d.Closed); d.Fetched.DownloadedSourceId = null; }),
+        ("found by a search and closed since, asked for by its link", false, d => { d.Fetched.DownloadedSourceId = d.Closed; d.AskFor(d.Closed); }),
+        ("from a link to a page that is no video", false, d => d.Fetched.SourceUrl = "https://example.com/track"),
+        ("from a link to a closed video, now being fetched from an open one", false, d =>
+        {
+            d.FetchFrom(d.Closed);
+            d.Fetched.Status = WishlistItemStatus.Failed;
+            d.Fetched.SourceUrl = ImportUrlParser.YouTubeWatchUrl(d.Open);
+        }),
+        ("from a link to a closed video, and known by its path only", false, d => { d.FetchFrom(d.Closed); d.Fetched.DownloadedSong = null; }),
+        ("from a link to a closed video, and its library copy is the only one left", false, d =>
+        {
+            d.FetchFrom(d.Closed);
+            d.Fetched.DownloadedSong = null;
+            d.MoveTo(d.Test.Destination);
+        }),
+        ("from a link to a closed video, and upgraded since", true, d =>
+        {
+            d.FetchFrom(d.Closed);
+            d.Db.UpgradeRequests.Add(new UpgradeRequest { Song = d.Song, OwnerUserId = Holder, Status = UpgradeRequestStatus.Completed });
+        }),
+        ("from a link to a closed video, which another member was given", false, d =>
+        {
+            d.FetchFrom(d.Closed);
+            var given = Request(SecondMember, 0);
+            (given.Status, given.Title, given.DownloadedFilePath) = (WishlistItemStatus.Downloaded, d.Song.Title!, d.Asset.StoragePath);
+            given.SpotifyTrackId = d.Asked.SpotifyTrackId;
+            d.Db.WishlistItems.Add(given);
+        }),
+        ("the request for it was removed", false, d => d.Db.WishlistItems.Remove(d.Fetched)),
+        ("in somebody's own music folder", true, d => { d.Db.WishlistItems.Remove(d.Fetched); d.MoveTo(d.Test.Source); }),
+        ("an upload", true, d => { d.Db.WishlistItems.Remove(d.Fetched); d.MoveTo(Path.Combine(d.Test.Downloads, "uploads")); }),
+    ];
+
+    /// <summary>The library owner's cookies open their private videos, and a member must not get one through its stored file.</summary>
+    [PostgresFact]
+    public async Task A_file_fetched_from_a_link_is_reused_only_while_its_video_is_open_to_everybody()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options();
+        await using (var db = database.NewContext())
+        {
+            AddMembers(db);
+            foreach (var (n, (_, _, change)) in Downloaded.Index())
+            {
+                var (song, asset) = Stored(n);
+                var path = Path.Combine(Downloads, $"{n}.flac").Replace('\\', '/');
+                File.Copy(Path.Combine(FixtureDir, "silence.flac"), path);
+                await File.AppendAllTextAsync(path, $"#{n}");
+                (song.SourcePath, asset.StoragePath) = (path, path);
+                asset.Sha256 = (await AudioAssetRegistry.HashAsync(path, default)).Sha256;
+                var fetched = Request(Holder, n);
+                (fetched.Status, fetched.DownloadProvider) = (WishlistItemStatus.Downloaded, "yt-dlp");
+                (fetched.DownloadedSourceId, fetched.DownloadedSong, fetched.DownloadedFilePath) = ($"found{n:D6}", song, path);
+                var asked = Request(Member, n);
+                db.AddRange(song, fetched, asked);
+                var open = $"open{n:D7}";
+                _youTube.Videos[ImportUrlParser.YouTubeWatchUrl(open)] = new YouTubeProbeResult("Title", "Artist", null, 1_000, null);
+                change?.Invoke(new Download(db, song, asset, fetched, asked, open, $"shut{n:D7}", this));
+            }
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        await using var check = database.NewContext();
+        var reused = await check.Songs.IgnoreQueryFilters()
+            .Where(s => s.OwnerUserId == Member && s.ReusedStoredFile).Select(s => s.Title).ToListAsync();
+        Assert.Equal(
+            Downloaded.Select(d => $"{d.Name}: {d.Reused}"),
+            Downloaded.Select((d, n) => $"{d.Name}: {reused.Contains($"Song {n}")}"));
+        Assert.Equal(Downloaded.Count(d => !d.Reused), _downloads.Count);
+    }
+
     private static Task<WishlistItem> MemberRequestAsync(MusicHoarderDbContext db) =>
         db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == Member);
 
@@ -866,7 +979,7 @@ public sealed class StoredTrackReuseTests : IDisposable
             options,
             NullLogger<WishlistDownloadProcessor>.Instance,
             TestProviderChains.Downloads(options.CurrentValue, providers),
-            storedTracks: new StoredTrackReuse(registry, rows, _enrichment, options, NullLogger<StoredTrackReuse>.Instance));
+            storedTracks: new StoredTrackReuse(registry, rows, _enrichment, _youTube, options, NullLogger<StoredTrackReuse>.Instance));
         var owners = await DownloadOwners.EligibleAsync(db, options.Value.StorageMode, default);
         return await processor.ProcessRoundAsync(db, owners, 0, default);
     }

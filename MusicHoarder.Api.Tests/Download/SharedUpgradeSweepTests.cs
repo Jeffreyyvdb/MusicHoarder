@@ -16,6 +16,7 @@ using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Import;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Download;
@@ -121,6 +122,16 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             DownloadProvider = "yt-dlp", DownloadedFromPickedProvider = true, DownloadedSongId = s.Song.Id, DownloadedFilePath = s.Song.SourcePath,
         })),
         ("the better file was picked by hand", false, s => s.Db.WishlistItems.Add(Picked(s.Better))),
+        ("nothing tells where the better file was downloaded from", false, s => s.Test.MoveToDownloads(s.Better)),
+        ("the better file was found by a search", true, s =>
+        {
+            s.Test.MoveToDownloads(s.Better);
+            s.Db.WishlistItems.Add(new WishlistItem
+            {
+                OwnerUserId = s.Better.OwnerUserId, Title = s.Better.Title!, Artist = s.Better.Artist!, Status = WishlistItemStatus.Downloaded,
+                DownloadProvider = "yt-dlp", DownloadedSong = s.Better, DownloadedFilePath = s.Better.SourcePath,
+            });
+        }),
         ("the song was kept by hand over a duplicate", false, s => s.Song.DuplicateKeeperPinnedAtUtc = LongAgo),
         ("the song is in somebody's own music folder", false, s =>
         {
@@ -515,9 +526,17 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         var registry = TestAudioAssets.Registry(options);
         var reuse = new StoredTrackReuse(
             registry, TestDownloadedSongRows.Create(), new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker()),
-            options, NullLogger<StoredTrackReuse>.Instance);
+            new FakeYouTubeMetadataResolver(), options, NullLogger<StoredTrackReuse>.Instance);
         return await new SharedUpgradeSweep(
             db, registry, reuse, _fpcalc, _decoder, options, TimeProvider.System, NullLogger<SharedUpgradeSweep>.Instance).SweepAsync(default);
+    }
+
+    private void MoveToDownloads(SongMetadata song)
+    {
+        Directory.CreateDirectory(Downloads);
+        var path = Path.Combine(Downloads, Path.GetFileName(song.SourcePath));
+        File.Move(song.SourcePath, path);
+        song.SourcePath = song.AudioAsset!.StoragePath = path;
     }
 
     private Task ScanAsync(MusicHoarderDbContext db) =>

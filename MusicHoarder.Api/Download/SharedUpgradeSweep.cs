@@ -27,6 +27,7 @@ namespace MusicHoarder.Api.Download;
 /// (<see cref="WholeTrackMatch"/>).</item>
 /// <item>Neither file was picked by hand, and the song's own file is one the app stored: a file in somebody's
 /// own music folder is left alone.</item>
+/// <item>A member only gets a file that is known to be open to everybody (<see cref="StoredFileSource"/>).</item>
 /// <item>The other file is clearly better (<see cref="IsClearlyBetter"/>).</item>
 /// </list>
 /// <para>
@@ -206,6 +207,12 @@ internal sealed class SharedUpgradeSweep(
             var trusted = await TrustedFilesAsync(ProviderIdentity.NormalizeIsrc(song.Isrc), [own, .. pairs.Select(p => p.Better)], ct);
             var theirs = await FilesOfAsync(song, [.. pairs.Select(p => p.Better)], ct);
             pairs.RemoveAll(p => !trusted.Contains(p.Own.AssetId) || !trusted.Contains(p.Better.AssetId) || theirs.Contains(p.Better.AssetId));
+            if (pairs.Count > 0 && !LibraryOwner.Owns(song.OwnerUserId))
+            {
+                // Nobody asked for this file, so YouTube is not asked about it either.
+                var sources = await StoredFileSource.FindAsync(db, [.. pairs.Select(p => p.Better)], options.CurrentValue, ct);
+                pairs.RemoveAll(p => !sources[p.Better.AssetId].IsOpenToEverybody);
+            }
             if (pairs.Count > 0)
                 better[song.Id] = pairs;
         }
