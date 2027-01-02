@@ -45,7 +45,9 @@
   let artist = $state('');
   let album = $state('');
   let error = $state<ImportError | null>(null);
-  const errorId = $props.id();
+  const uid = $props.id();
+  const errorId = `${uid}-error`;
+  const hintId = `${uid}-hint`;
   let submitting = $state(false);
   let done = $state<string | null>(null);
   let downloadVideo = $state(false);
@@ -171,6 +173,18 @@
   const duration = $derived(resolved ? formatDuration(resolved.durationMs) : null);
   const canAdd = $derived(resolved != null && !submitting && title.trim().length > 0);
 
+  // Only until a link resolves, so it is gone while a song is being filled in.
+  const showHint = $derived(!resolved && !playlist && !done);
+  // The library owner's reads are signed in with the instance's cookies, which can open a private playlist.
+  const hint = $derived(
+    `To sync a hidden YouTube playlist, set it to Unlisted on YouTube and paste its link. Private playlists can’t be read${
+      admin ? ' without YouTube cookies' : ''
+    }, and anyone with the link can see an unlisted one.`
+  );
+  const urlDescribedBy = $derived(
+    [error?.field === 'url' && errorId, showHint && hintId].filter(Boolean).join(' ') || undefined
+  );
+
   // A borderless field that fills its cell, as in an iOS form; the enclosing GroupedList.Row draws
   // the inset focus-visible and invalid rings.
   const cellInput =
@@ -196,6 +210,9 @@
       <CircleCheck class="text-primary mt-px size-4 shrink-0" />
       <span>{done}</span>
     </span>
+  {/if}
+  {#if showHint}
+    <span id={hintId} class={['block', error && 'mt-1.5']}>{hint}</span>
   {/if}
 {/snippet}
 
@@ -239,7 +256,7 @@
   {/snippet}
 
   <div class="flex flex-col gap-7 pt-1">
-    <GroupedList.Section footer={error || done ? status : undefined}>
+    <GroupedList.Section footer={error || done || showHint ? status : undefined}>
       <GroupedList.Row>
         <span class="flex items-center gap-2">
           <input
@@ -257,7 +274,7 @@
             disabled={resolving}
             aria-label="Track or playlist link"
             aria-invalid={error?.field === 'url' || undefined}
-            aria-describedby={error?.field === 'url' ? errorId : undefined}
+            aria-describedby={urlDescribedBy}
           />
           <BottomSheet.Action
             onclick={onResolve}
