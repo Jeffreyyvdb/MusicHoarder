@@ -1,5 +1,7 @@
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Discover;
+using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -29,6 +31,7 @@ public static class MemberRequests
     public const string GeoBlocked = "This track is blocked in the server's region.";
     public const string AgeRestricted = "This track is age-restricted and could not be downloaded.";
     public const string PrivateSource = "This track's source is private or no longer available.";
+    public const string YouTubeBlocked = "YouTube is temporarily blocking this server. Try again later.";
     public const string TimedOut = "The download timed out. Try again later.";
 
     /// <summary>
@@ -49,6 +52,13 @@ public static class MemberRequests
         if (!string.IsNullOrWhiteSpace(lastError))
         {
             var raw = lastError;
+
+            // First: a download that fell back to YouTube also carries the outage of the source before it.
+            if (raw.Contains(YtDlpErrors.NotOpenToEverybody, StringComparison.Ordinal))
+                return YtDlpErrors.NotOpenToEverybody;
+
+            if (YtDlpErrors.LooksLikeBotCheck(raw) || YtDlpErrors.LooksLikeNoUsableFormats(raw))
+                return YouTubeBlocked;
 
             if (raw.Contains("429", StringComparison.OrdinalIgnoreCase)
                 || raw.Contains("too many requests", StringComparison.OrdinalIgnoreCase)
@@ -99,6 +109,29 @@ public static class MemberRequests
 
         return DownloadFailed;
     }
+
+    /// <summary>Why a pasted YouTube video could not be read, for a caller who may not see the host.</summary>
+    public static string UnreadableVideo(YouTubeProbeOutcome probe) => ReasonFor(probe.Hint, probe.Detail) switch
+    {
+        var open when open == YtDlpErrors.NotOpenToEverybody => open,
+        YouTubeBlocked or RateLimited => YouTubeBlocked,
+        PrivateSource => "That video is private or no longer available.",
+        AgeRestricted => "That video is age-restricted and cannot be added.",
+        GeoBlocked => "That video is blocked in the server's region.",
+        TimedOut => "YouTube took too long to answer. Try again in a moment.",
+        _ => "Could not read that YouTube video. It may be private, age-restricted or unavailable.",
+    };
+
+    /// <summary>Why a pasted YouTube playlist could not be read, for a caller who may not see the host.</summary>
+    public static string UnreadablePlaylist(YouTubePlaylistOutcome read) => ReasonFor(read.Hint, read.Detail) switch
+    {
+        YouTubeBlocked or RateLimited => YouTubeBlocked,
+        TimedOut => "YouTube took too long to answer. Try again in a moment.",
+        _ => "Could not read that YouTube playlist. It may be private or no longer exist.",
+    };
+
+    private static string ReasonFor(string? hint, string? detail) =>
+        CategorizeError(detail ?? hint, nameof(WishlistItemStatus.Failed));
 
     /// <summary>
     /// The same rule as <see cref="DownloadOwners"/>: outside hosted storage a download is built into

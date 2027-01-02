@@ -83,6 +83,10 @@ public class WishlistErrorAndSourcePickerTests
     [InlineData("Failed", "yt-dlp: Private video. Sign in if you've been granted access", MemberRequests.PrivateSource)]
     [InlineData("Failed", "yt-dlp timed out after 120s", MemberRequests.TimedOut)]
     [InlineData("Failed", "spotiflac unavailable (Connection refused to http://spotiflac:8080)", MemberRequests.ProviderUnavailable)]
+    [InlineData("Failed", "yt-dlp: Sign in to confirm you’re not a bot. Use --cookies", MemberRequests.YouTubeBlocked)]
+    [InlineData("Failed", "spotiflac unavailable: yt-dlp failed: YouTube is asking this server to sign in (exited 1: ERROR: Sign in to confirm you’re not a bot.)", MemberRequests.YouTubeBlocked)]
+    [InlineData("Failed", "ERROR: [youtube] x: Requested format is not available", MemberRequests.YouTubeBlocked)]
+    [InlineData("Failed", "spotiflac unavailable: yt-dlp failed: " + YtDlpErrors.NotOpenToEverybody, YtDlpErrors.NotOpenToEverybody)]
     [InlineData("NotFound", "yt-dlp search returned no match", MemberRequests.NothingFound)]
     [InlineData("Failed", "yt-dlp exited 1: ERROR: unable to open /srv/music/cookies.txt", MemberRequests.DownloadFailed)]
     public void WithoutHostDetails_returns_safe_categorized_errors_and_strips_provider_attempts(

@@ -159,6 +159,7 @@ public sealed class MemberRequestTests
 
         Assert.Equal((StatusCodes.Status422UnprocessableEntity, "youtube_probe_failed"), (member.Status, member.Error));
         Assert.NotEqual(ServerHint, member.Text("message"));
+        Assert.DoesNotContain("yt-dlp", member.Text("message"));
         Assert.False(string.IsNullOrWhiteSpace(member.Text("message")));
         Assert.Null(member.Text("detail"));
         Assert.Equal((ServerHint, RawError), (admin.Text("message"), admin.Text("detail")));
@@ -176,6 +177,7 @@ public sealed class MemberRequestTests
 
         Assert.Equal((StatusCodes.Status422UnprocessableEntity, "youtube_playlist_unreadable"), (member.Status, member.Error));
         Assert.NotEqual(ServerHint, member.Text("message"));
+        Assert.DoesNotContain("yt-dlp", member.Text("message"));
         Assert.Null(member.Text("detail"));
         Assert.Equal((ServerHint, RawError), (admin.Text("message"), admin.Text("detail")));
     }

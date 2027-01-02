@@ -163,7 +163,7 @@ public static class DiscoverEndpoints
                         return Results.UnprocessableEntity(new
                         {
                             error = "youtube_playlist_unreadable",
-                            message = hostDetails ? read.Hint ?? generic : generic,
+                            message = hostDetails ? read.Hint ?? generic : MemberRequests.UnreadablePlaylist(read),
                             detail = hostDetails ? read.Detail : null,
                         });
                     }

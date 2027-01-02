@@ -49,8 +49,19 @@ public class YtDlpDownloadProvider(
     internal const string FormatChain =
         "bestaudio[ext=webm]/bestaudio/best*[acodec!=none][height<=?480]/best*[acodec!=none]";
 
+    /// <summary>Whose login a run of yt-dlp uses, and whom its result is for.</summary>
+    private enum Login
+    {
+        /// <summary>The library owner's own run: their cookies, if any, and the operator's arguments.</summary>
+        Owner,
+        /// <summary>For another account, without any login.</summary>
+        None,
+        /// <summary>The instance's cookies for another account: only a video open to everybody is taken.</summary>
+        Lent,
+    }
+
     /// <summary>One yt-dlp invocation: its exit code, both streams, and the file it produced (if any).</summary>
-    private sealed record Attempt(int ExitCode, string Stdout, string Stderr, string? ProducedFile)
+    private sealed record Attempt(int ExitCode, string Stdout, string Stderr, string? ProducedFile, bool Refused = false)
     {
         public bool Succeeded => ProducedFile is not null;
     }
@@ -149,7 +160,23 @@ public class YtDlpDownloadProvider(
         MusicEnricherOptions opts, DownloadRequest req, string target, string? cookiesPath, CancellationToken ct)
     {
         var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
-        var attempt = await RunAsync(opts, req, format, target, cookiesPath, ct);
+        var attempt = await RunAsync(opts, req, format, target, cookiesPath, req.IsLibraryOwner ? Login.Owner : Login.None, ct);
+
+        // YouTube asks a server to sign in before it answers, so another account borrows the cookies then.
+        if (!req.IsLibraryOwner && !attempt.Succeeded && YtDlpErrors.LooksLikeBotCheck(attempt.Stderr))
+        {
+            await using var lease = await cookieJar.AcquireAsync(ct);
+            if (lease is not null)
+            {
+                logger.LogInformation("YouTube asked the server to sign in for '{Target}'; retrying with the cookies", LogSanitizer.ForLog(target));
+                attempt = await RunAsync(opts, req, format, target, lease.Path, Login.Lent, ct);
+                if (attempt.Refused)
+                {
+                    logger.LogInformation("'{Target}' is not known to be open to everybody; refused", LogSanitizer.ForLog(target));
+                    return DownloadResult.Failed(YtDlpErrors.NotOpenToEverybody);
+                }
+            }
+        }
 
         // Authenticated cookies make yt-dlp drop every player client that can't carry them
         // (android_vr, tv_simply, ios…), leaving only the web clients — which YouTube now gates
@@ -162,7 +189,7 @@ public class YtDlpDownloadProvider(
             logger.LogInformation(
                 "yt-dlp had no usable formats for '{Target}' with cookies (the authenticated clients are PO-token gated); retrying anonymously",
                 LogSanitizer.ForLog(target));
-            var anonymous = await RunAsync(opts, req, format, target, null, ct);
+            var anonymous = await RunAsync(opts, req, format, target, null, Login.Owner, ct);
             if (anonymous.Succeeded)
                 attempt = anonymous;
         }
@@ -189,14 +216,14 @@ public class YtDlpDownloadProvider(
     /// Each run gets its own output stem so a retry can never pick up the previous run's leftovers.
     /// </summary>
     private async Task<Attempt> RunAsync(
-        MusicEnricherOptions opts, DownloadRequest req, string format, string target, string? cookiesPath, CancellationToken ct)
+        MusicEnricherOptions opts, DownloadRequest req, string format, string target, string? cookiesPath, Login login, CancellationToken ct)
     {
         // Unique stem so concurrent downloads never collide and we can locate the produced file
         // deterministically (yt-dlp writes <stem>.<format> after audio extraction).
         var stem = Guid.NewGuid().ToString("N");
         var outputTemplate = Path.Combine(req.DestinationDirectory, stem + ".%(ext)s");
 
-        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: true, anonymous: !req.IsLibraryOwner);
+        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: true, anonymous: login == Login.None);
         // Never backdate the staged file to YouTube's Last-Modified header: recovery uses mtime to
         // tell abandoned staging leftovers from an overlapping deploy's active batch.
         psi.ArgumentList.Add("--no-mtime");
@@ -207,6 +234,12 @@ public class YtDlpDownloadProvider(
         psi.ArgumentList.Add("--no-simulate");
         psi.ArgumentList.Add("--print");
         psi.ArgumentList.Add("%(id)s");
+        if (login == Login.Lent)
+        {
+            psi.ArgumentList.Add("--print");
+            psi.ArgumentList.Add("%(availability)s");
+            YouTubeVisibility.AddFilters(psi.ArgumentList);
+        }
         psi.ArgumentList.Add("-f");
         psi.ArgumentList.Add(FormatChain);
         psi.ArgumentList.Add("-x");
@@ -219,11 +252,17 @@ public class YtDlpDownloadProvider(
 
         var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
 
-        return new Attempt(
-            exitCode,
-            stdout,
-            stderr,
-            LocateProducedFile(req.DestinationDirectory, stem));
+        var produced = LocateProducedFile(req.DestinationDirectory, stem);
+        // A filtered video leaves no file and exit code 0. The availability is read from the run that fetched
+        // the file, so a video made private since it was queued is refused too.
+        if (login == Login.Lent && (produced is not null || exitCode == 0) && !PrintedOpenToEverybody(stdout))
+        {
+            foreach (var file in Directory.EnumerateFiles(req.DestinationDirectory, stem + ".*"))
+                File.Delete(file);
+            return new Attempt(exitCode, stdout, stderr, ProducedFile: null, Refused: true);
+        }
+
+        return new Attempt(exitCode, stdout, stderr, produced);
     }
 
     /// <summary>
@@ -316,6 +355,11 @@ public class YtDlpDownloadProvider(
         if (current.Length > 0)
             yield return current.ToString();
     }
+
+    /// <summary>Exactly the id and the availability this run asked for; anything else printed counts as unknown.</summary>
+    private static bool PrintedOpenToEverybody(string stdout) =>
+        stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [_, var availability]
+        && YouTubeVisibility.IsOpenToEverybody(availability);
 
     /// <summary>First non-empty stdout line — the `--print "%(id)s"` output — or null.</summary>
     internal static string? ParseFirstLine(string stdout) =>

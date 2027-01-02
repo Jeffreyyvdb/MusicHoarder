@@ -112,6 +112,128 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         Assert.DoesNotContain("--netrc", call);
     }
 
+    private const string BotCheck = "echo 'ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies' >&2; exit 1";
+
+    /// <summary>YouTube's bot check without cookies; with them, <paramref name="signedIn"/>.</summary>
+    private static string BotCheckUnlessSignedIn(string signedIn) => $"""
+        case " $args " in
+          *" --cookies "*) ;;
+          *) {BotCheck} ;;
+        esac
+        {signedIn}
+        """;
+
+    /// <summary>A yt-dlp that downloads whatever the video's availability, as when other filters widen ours.</summary>
+    private static string WritesAudioOf(string availability) => $"{WritesAudio}\necho '{availability}'";
+
+    private DownloadRequest MemberRequest(bool pasted = true) => Request() with
+    {
+        IsLibraryOwner = false,
+        SourceUrl = pasted ? "https://www.youtube.com/watch?v=dQw4w9WgXcQ" : null,
+    };
+
+    private LendingCookieJar Jar() => new(Path.Combine(tempDir, "cookies.txt"));
+
+    [Theory]
+    [InlineData("public")]
+    [InlineData("unlisted")]
+    [InlineData("needs_auth")]
+    public async Task Member_download_passes_the_bot_check_with_the_cookies(string availability)
+    {
+        var jar = Jar();
+        var provider = Provider(search: "exit 1", download: BotCheckUnlessSignedIn(WritesAudioOf(availability)), cookieJar: jar);
+
+        var result = await provider.DownloadAsync(MemberRequest(), default);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("dQw4w9WgXcQ", result.SourceId);
+        Assert.Equal(1, jar.Acquired);
+        var calls = Calls();
+        Assert.Equal(2, calls.Length);
+        Assert.Contains("--ignore-config", calls[0]);
+        Assert.DoesNotContain("--cookies", calls[0]);
+        Assert.Contains(
+            "--match-filters availability=public --match-filters availability=unlisted --match-filters availability=needs_auth",
+            calls[1]);
+    }
+
+    [Theory]
+    [InlineData("private")]
+    [InlineData("premium_only")]
+    [InlineData("subscriber_only")]
+    [InlineData("something_new")]
+    [InlineData("NA")]
+    [InlineData("")]
+    public async Task Member_download_refuses_and_deletes_a_video_not_known_to_be_open(string availability)
+    {
+        var provider = Provider(search: "exit 1", download: BotCheckUnlessSignedIn(WritesAudioOf(availability)), cookieJar: Jar());
+
+        var result = await provider.DownloadAsync(MemberRequest(), default);
+
+        Assert.Equal(DownloadResult.Failed(YtDlpErrors.NotOpenToEverybody), result);
+        Assert.Empty(Directory.EnumerateFiles(DownloadDir));
+    }
+
+    [Fact]
+    public async Task Member_download_skipped_by_the_filter_is_refused_without_naming_the_video()
+    {
+        var provider = Provider(search: "exit 1",
+            download: BotCheckUnlessSignedIn("echo 'Secret Song does not pass filter' >&2"), cookieJar: Jar());
+
+        var result = await provider.DownloadAsync(MemberRequest(), default);
+
+        Assert.Equal(DownloadResult.Failed(YtDlpErrors.NotOpenToEverybody), result);
+    }
+
+    [Fact]
+    public async Task Member_search_stays_without_cookies_when_its_pick_needs_them()
+    {
+        var provider = Provider(search: Answer(MakeHerSaySearch), download: BotCheckUnlessSignedIn(WritesAudioOf("public")), cookieJar: Jar());
+
+        var result = await provider.DownloadAsync(MemberRequest(pasted: false), default);
+
+        Assert.True(result.Success, result.Error);
+        var calls = Calls();
+        Assert.Equal(3, calls.Length);
+        Assert.Contains("ytsearch10:", calls[0]);
+        Assert.DoesNotContain("--cookies", calls[0]);
+        Assert.EndsWith("watch?v=N4yOHlNKcxs", calls[2]);
+    }
+
+    [Fact]
+    public async Task Member_download_that_works_without_a_login_never_touches_the_cookies()
+    {
+        var jar = Jar();
+        var provider = Provider(search: "exit 1", download: WritesAudio, cookieJar: jar);
+
+        Assert.True((await provider.DownloadAsync(MemberRequest(), default)).Success);
+        Assert.Equal(0, jar.Acquired);
+        Assert.Single(Calls());
+    }
+
+    [Fact]
+    public async Task Member_download_the_cookies_do_not_help_reports_the_bot_check()
+    {
+        var provider = Provider(search: "exit 1", download: BotCheck, cookieJar: Jar());
+
+        var result = await provider.DownloadAsync(MemberRequest(), default);
+
+        Assert.False(result.FallsThrough);
+        Assert.True(YtDlpErrors.LooksLikeBotCheck(result.Error));
+        Assert.Equal(2, Calls().Length);
+    }
+
+    [Fact]
+    public async Task Library_owner_download_is_signed_in_from_the_start_and_not_filtered()
+    {
+        var provider = Provider(search: "exit 1", download: BotCheckUnlessSignedIn(WritesAudio), cookieJar: Jar());
+
+        var result = await provider.DownloadAsync(MemberRequest() with { IsLibraryOwner = true }, default);
+
+        Assert.True(result.Success, result.Error);
+        Assert.DoesNotContain("availability", Assert.Single(Calls()));
+    }
+
     [Fact]
     public async Task Download_Cancellation_KillsTheProcessTree()
     {

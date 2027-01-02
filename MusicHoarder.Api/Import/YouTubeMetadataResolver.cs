@@ -32,8 +32,9 @@ public interface IYouTubeMetadataResolver
     /// <summary>
     /// Probes a YouTube URL for a title/artist/duration/thumbnail guess so the URL-import preview can be
     /// pre-filled (the owner then edits before confirming). Returns a <see cref="YouTubeProbeOutcome"/> that
-    /// is either a success or a classified failure the caller can surface. Only the library owner's probes
-    /// (<paramref name="requestedBy"/>) are signed in with the instance's cookies.
+    /// is either a success or a classified failure the caller can surface. The library owner's probes
+    /// (<paramref name="requestedBy"/>) are signed in with the instance's cookies. Anyone else's are only when
+    /// YouTube asks the server to sign in, and then tell nothing about a video that is not open to everybody.
     /// </summary>
     Task<YouTubeProbeOutcome> ProbeAsync(string url, Guid requestedBy, CancellationToken ct = default);
 }
@@ -59,16 +60,25 @@ public sealed class YouTubeMetadataResolver(
 
         var forOwner = LibraryOwner.Owns(requestedBy);
         await using var cookies = forOwner ? await cookieJar.AcquireAsync(ct) : null;
-        var cookiesPath = cookies?.Path;
         try
         {
-            var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous: !forOwner);
-            psi.ArgumentList.Add("--dump-single-json");
-            psi.ArgumentList.Add("--skip-download");
-            psi.ArgumentList.Add("--no-warnings");
-            psi.ArgumentList.Add(url.Trim());
+            var (timedOut, exitCode, stdout, stderr) = await RunAsync(opts, url, cookies?.Path, anonymous: !forOwner, ct);
 
-            var (timedOut, exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ProbeTimeout, ct);
+            if (!forOwner && !timedOut && Parse(stdout) is null && YtDlpErrors.LooksLikeBotCheck(stderr))
+            {
+                await using var lease = await cookieJar.AcquireAsync(ct);
+                if (lease is not null)
+                {
+                    logger.LogInformation("YouTube asked the server to sign in for {Url}; retrying with the cookies", LogSanitizer.ForLog(url));
+                    (timedOut, exitCode, stdout, stderr) = await RunAsync(opts, url, lease.Path, anonymous: false, ct);
+                    if (Parse(stdout) is not null && !IsOpenToEverybody(stdout))
+                    {
+                        logger.LogInformation("{Url} is not known to be open to everybody; refused", LogSanitizer.ForLog(url));
+                        return YouTubeProbeOutcome.Failed(YtDlpErrors.NotOpenToEverybody, null);
+                    }
+                }
+            }
+
             if (timedOut)
             {
                 logger.LogWarning("yt-dlp probe timed out after {Seconds}s for {Url}", ProbeTimeout.TotalSeconds, LogSanitizer.ForLog(url));
@@ -103,6 +113,23 @@ public sealed class YouTubeMetadataResolver(
             logger.LogWarning(ex, "yt-dlp probe failed for {Url}", LogSanitizer.ForLog(url));
             return YouTubeProbeOutcome.Failed(null, ex.Message);
         }
+    }
+
+    private static Task<(bool TimedOut, int ExitCode, string Stdout, string Stderr)> RunAsync(
+        MusicEnricherOptions opts, string url, string? cookiesPath, bool anonymous, CancellationToken ct)
+    {
+        var psi = YtDlpProcess.Create(opts, cookiesPath, includeThrottle: false, anonymous);
+        psi.ArgumentList.Add("--dump-single-json");
+        psi.ArgumentList.Add("--skip-download");
+        psi.ArgumentList.Add("--no-warnings");
+        psi.ArgumentList.Add(url.Trim());
+        return YtDlpProcess.RunAsync(psi, ProbeTimeout, ct);
+    }
+
+    private static bool IsOpenToEverybody(string videoJson)
+    {
+        using var doc = JsonDocument.Parse(videoJson);
+        return YouTubeVisibility.IsOpenToEverybody(doc.RootElement.StringOrNull("availability"));
     }
 
     internal static YouTubeProbeResult? Parse(string json)
